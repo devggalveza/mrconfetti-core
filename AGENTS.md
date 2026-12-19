@@ -35,6 +35,7 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | Módulos | En `apps/server/src/modules/<módulo>/index.ts`, importar el contrato de `@mrconfetti-core/api`, envolverlo con `createRoute` y registrarlo con `app.openapi`, sin duplicar definiciones inline. |
 | Documentación HTTP | `/openapi.json` sirve `createOpenApiDocument()` y `/docs` usa Scalar; mantener la paridad con el contrato compartido. |
 | Pruebas | Vitest en `apps/tests/unit` (contratos) y `apps/tests/integration` (app HTTP); Playwright en `apps/tests/e2e`. |
+| Persistencia | Convenciones de valores y reglas de integridad documentadas en [Persistencia](docs/planificacion/09-persistencia.md); sin migraciones ni tablas comerciales. |
 | Alcance | Código en inglés y sin comentarios; documentación en español. Solo preparación técnica: no implementar módulos comerciales sin autorización. |
 
 ## Manager y prompt de shadcn
