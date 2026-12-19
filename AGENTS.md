@@ -10,7 +10,7 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 
 1. Leé el [índice de planificación](docs/planificacion/README.md) antes de proponer cambios de negocio.
 2. Distinguí lo **confirmado** de lo **propuesto** y lo **pendiente**; no deduzcas decisiones desde el código existente.
-3. La preparación técnica está autorizada. Los módulos comerciales quedan para la siguiente etapa.
+3. La preparación técnica está autorizada. Los módulos comerciales quedan para la siguiente etapa. Para perfiles e invitaciones del personal, revisá [Acceso interno](docs/planificacion/10-acceso-interno.md).
 
 ## Reglas confirmadas para el desarrollo
 
@@ -48,7 +48,7 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | --- | --- |
 | Continuación de «no puedes …» | **Pendiente:** la respuesta original quedó truncada; no se deduce ni se completa. |
 | Módulos comerciales | **Pendiente:** autorización para iniciar el desarrollo comercial; catálogo, inventario, pedidos, compras, precios, clientes y ventas no se implementan todavía. |
-| Funcionalidades del Manager | **Pendiente:** autorización para iniciar el desarrollo comercial y confirmar alcance y permisos. |
+| Funcionalidades del Manager | **Parcial:** perfiles e invitación del personal confirmados en [Acceso interno](docs/planificacion/10-acceso-interno.md); faltan la matriz detallada de permisos, la validación de pagos por rol, el ciclo de vida de invitaciones y cuentas, y la creación de la primera cuenta de Administración. El desarrollo comercial sigue pendiente de autorización. |
 
 ## Project Overview
 

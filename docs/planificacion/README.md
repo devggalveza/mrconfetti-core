@@ -13,6 +13,7 @@
 7. Para consultar las preguntas y respuestas originales, revisá el [Historial de preguntas y respuestas](07-historial-preguntas.md).
 8. Para conocer las reglas acordadas para el desarrollo futuro (pruebas, linter, worktree y PR), revisá [Reglas de desarrollo](08-desarrollo.md).
 9. Para identificadores, dinero, fechas, relaciones y transacciones técnicas, revisá [Persistencia](09-persistencia.md).
+10. Para perfiles del personal, invitaciones y alcance técnico del acceso interno, revisá [Acceso interno](10-acceso-interno.md).
 
 Los asistentes tienen un resumen en [AGENTS.md](../../AGENTS.md).
 
