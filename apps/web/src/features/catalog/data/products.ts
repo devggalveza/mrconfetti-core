@@ -6,6 +6,13 @@ export const products: readonly Product[] = [
     id: 1, name: "Globo gigante negro \"Boy or Girl?\" para revelación de género", category: "Revelación de género", brand: "Mr. Confetti",
     price: 149, original: 199, rating: 4.9, reviews: 312, freeShipping: true,
     image: "/products/p01.webp", width: 736, height: 920, stock: 18,
+    // Preview angles for the multi-image gallery. These files belong to other rows,
+    // so they are stand-ins: replace each one with a real shot of this product.
+    gallery: [
+      { image: "/products/p03.webp", width: 736, height: 736, label: "Vista lateral" },
+      { image: "/products/p05.webp", width: 512, height: 512, label: "Detalle del confeti" },
+      { image: "/products/p07.webp", width: 800, height: 800, label: "Ambiente de fiesta" },
+    ],
     description: "Globo de látex natural de 45 cm de diámetro que carga el confeti incluido y estalla para revelar el sexo del bebé. Se sujeta con la cinta que viene en el paquete y su acabado negro grafito combina con la decoración de la fiesta.",
     highlights: [
       "Estalla con el confeti y anuncia el sexo del bebé en segundos.",

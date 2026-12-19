@@ -12,10 +12,10 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
-    "@mrconfetti-ecommerce/api": "workspace:*",
-    "@mrconfetti-ecommerce/auth": "workspace:*",
-    "@mrconfetti-ecommerce/db": "workspace:*",
-    "@mrconfetti-ecommerce/env": "workspace:*",
+    "@mrconfetti-core/api": "workspace:*",
+    "@mrconfetti-core/auth": "workspace:*",
+    "@mrconfetti-core/db": "workspace:*",
+    "@mrconfetti-core/env": "workspace:*",
     "@scalar/hono-api-reference": "^0.11.16",
     "better-auth": "catalog:",
     "dotenv": "catalog:",
@@ -24,7 +24,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@mrconfetti-ecommerce/config": "workspace:*",
+    "@mrconfetti-core/config": "workspace:*",
     "@types/bun": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "@vitest/ui": "catalog:",

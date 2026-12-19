@@ -1,5 +1,5 @@
 {
-  "name": "@mrconfetti-ecommerce/env",
+  "name": "@mrconfetti-core/env",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@mrconfetti-ecommerce/config": "workspace:*",
+    "@mrconfetti-core/config": "workspace:*",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   }

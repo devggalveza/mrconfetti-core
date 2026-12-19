@@ -1,4 +1,4 @@
-# mrconfetti-ecommerce
+# mrconfetti-core
 
 Created with [Better Fullstack](https://github.com/Marve10s/Better-Fullstack).
 

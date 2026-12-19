@@ -31,3 +31,11 @@ export const DEFAULT_SHIPPING_METHOD: ShippingMethod = "standard";
 
 /** Minimum discount (in percent) for a product to count as a deal. */
 export const DEAL_MIN_DISCOUNT_PERCENT = 30;
+
+/**
+ * WhatsApp number of the shop, in international format with digits only (no `+`,
+ * spaces or dashes), because it is interpolated straight into a `wa.me` link.
+ *
+ * TODO: replace with the shop's real number before going live.
+ */
+export const WHATSAPP_PHONE = "50200000000";

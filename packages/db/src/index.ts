@@ -1,5 +1,5 @@
 import { createClient } from "@libsql/client";
-import { env } from "@mrconfetti-ecommerce/env/server";
+import { env } from "@mrconfetti-core/env/server";
 import { drizzle } from "drizzle-orm/libsql";
 
 import * as schema from "./schema/index";

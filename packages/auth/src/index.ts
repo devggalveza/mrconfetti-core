@@ -1,6 +1,6 @@
-import { db } from "@mrconfetti-ecommerce/db";
-import * as schema from "@mrconfetti-ecommerce/db/schema/auth";
-import { env } from "@mrconfetti-ecommerce/env/server";
+import { db } from "@mrconfetti-core/db";
+import * as schema from "@mrconfetti-core/db/schema/auth";
+import { env } from "@mrconfetti-core/env/server";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 

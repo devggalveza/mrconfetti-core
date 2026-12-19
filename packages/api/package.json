@@ -1,5 +1,5 @@
 {
-  "name": "@mrconfetti-ecommerce/api",
+  "name": "@mrconfetti-core/api",
   "type": "module",
   "exports": {
     ".": {
@@ -16,15 +16,15 @@
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^8.5.0",
-    "@mrconfetti-ecommerce/auth": "workspace:*",
-    "@mrconfetti-ecommerce/db": "workspace:*",
-    "@mrconfetti-ecommerce/env": "workspace:*",
+    "@mrconfetti-core/auth": "workspace:*",
+    "@mrconfetti-core/db": "workspace:*",
+    "@mrconfetti-core/env": "workspace:*",
     "dotenv": "catalog:",
     "hono": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@mrconfetti-ecommerce/config": "workspace:*",
+    "@mrconfetti-core/config": "workspace:*",
     "@vitest/coverage-v8": "catalog:",
     "@vitest/ui": "catalog:",
     "jsdom": "catalog:",

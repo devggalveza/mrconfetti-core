@@ -96,6 +96,32 @@ The spacing scale in use is **4 / 8 / 16 / 24 / 32 px** (`gap-1`, `gap-2`, `gap-
   inset the close control by **16px** (`top-4 right-4`) with the header reserving its 44px box
   (`pr-16`). The dialog's `DialogFooter` bleeds to the edges with `-mx-6 -mb-6` to match.
 
+## Product detail
+
+- **Gallery stage**: the large image sits on `--background` with **no frame** and fills the square
+  edge to edge: `object-contain` keeps its proportions, so a taller or wider shot letterboxes inside
+  the stage instead of leaving an even inset around it. The stage carries **no badge**: the bargain
+  belongs to the price row, which already prints it in figures, and the zoom is announced by the
+  stage button's own name (`Ampliar imagen · <product>`) rather than by a visible hint chip.
+  Thumbnails stay framed: they are small product image frames, each clipping its picture to the
+  72px square with `object-contain` so a long photo shrinks instead of escaping the box.
+- **Gallery angles**: the cover is always `product.image`; the optional `product.gallery` adds extra
+  angles after it. Every thumbnail is a pressed-state button named `<label> · imagen N de M`, so a
+  gallery never repeats one accessible name, and the `N / M` counter appears only when there is more
+  than one angle. The list stays vertical on desktop and turns into a scrollable row below 768px.
+- **Buy box**: colour swatches only. There is no pack selector, so the catalogue price is the price
+  the page shows, charges and sends to WhatsApp.
+- **Detail tabs**: a pill rail on `--surface` (`TabsList`), never a rule under the tabs. The active
+  pill is `--accent` with `--accent-foreground`; each panel is a `--surface` card with the 24px pad,
+  capped at 820px so the readings keep one comfortable measure. Specifications stay a `<table>`
+  whose label/definition pairing is semantic; the rows walk in zebra (`--background` on odd rows)
+  instead of drawing hairlines.
+- **Order by WhatsApp**: a secondary action under the stock line, styled with `--success`
+  (`border-success/40 text-success`) plus the chat icon and the visible label, so the channel is
+  never carried by colour alone. Its hidden name tail adds the product, and its prefilled message
+  repeats the quantity and colour on screen. The number lives in `WHATSAPP_PHONE`
+  (`src/lib/constants.ts`), digits only.
+
 ## Stacking
 
 One documented scale, monotonically increasing. Never reuse a step for two different layers: two nodes

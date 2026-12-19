@@ -1,5 +1,5 @@
 {
-  "name": "@mrconfetti-ecommerce/db",
+  "name": "@mrconfetti-core/db",
   "type": "module",
   "exports": {
     ".": {
@@ -19,14 +19,14 @@
   },
   "dependencies": {
     "@libsql/client": "catalog:",
-    "@mrconfetti-ecommerce/env": "workspace:*",
+    "@mrconfetti-core/env": "workspace:*",
     "dotenv": "catalog:",
     "drizzle-orm": "^0.45.3",
     "libsql": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@mrconfetti-ecommerce/config": "workspace:*",
+    "@mrconfetti-core/config": "workspace:*",
     "drizzle-kit": "^0.31.11",
     "typescript": "catalog:"
   }

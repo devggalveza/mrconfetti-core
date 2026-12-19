@@ -30,7 +30,7 @@ export function createOpenApiDocument() {
   return {
     openapi: "3.1.0",
     info: {
-      title: "mrconfetti-ecommerce API",
+      title: "mrconfetti-core API",
       version: "0.1.0",
     },
     servers: [

@@ -28,6 +28,7 @@ export const CART_COPY = Object.freeze({
   loading: "Cargando tu carrito",
 
   freeShipping: {
+    heading: "Envío gratis",
     /** Accessible name of the `role="progressbar"` meter. */
     progressLabel: "Progreso hacia el envío gratis",
     /** Announced while the cart is short of the free-shipping threshold. */
@@ -37,14 +38,12 @@ export const CART_COPY = Object.freeze({
   },
 
   line: {
-    /** Visible label above the unit price, e.g. `Precio unitario: Q.35`. */
-    unitPriceLabel: "Precio unitario",
-    /** Accessible name of the icon-only remove control. */
+    /** Accessible labels for the row amount and native quantity selector. */
+    quantityLabel: (productName: string) => `Cantidad de ${productName}`,
+    subtotalLabel: "Subtotal",
+    remove: "Eliminar",
+    /** Product-specific accessible name of the remove control. */
     removeLabel: (productName: string) => `Quitar ${productName} del carrito`,
-    /** Visible label of the save-for-later action. */
-    save: "Guardar para después",
-    /** Accessible name of the save-for-later action, which repeats the visible label. */
-    saveLabel: (productName: string) => `Guardar para después: ${productName}`,
     /** `alt` text of the line thumbnail. */
     thumbnailAlt: (productName: string) => `Imagen de ${productName}`,
   },

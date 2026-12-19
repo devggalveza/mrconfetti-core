@@ -20,19 +20,20 @@ import {
   PRODUCT_GALLERY_COPY,
   PRODUCT_INSTALMENTS_COPY,
   PRODUCT_NOT_FOUND_COPY,
-  PRODUCT_OPTION_COPY,
   PRODUCT_QUANTITY_COPY,
   PRODUCT_RELATED_COPY,
   PRODUCT_REVIEWS_COPY,
   PRODUCT_STICKY_BAR_COPY,
   PRODUCT_STOCK_COPY,
   PRODUCT_TABS_COPY,
+  PRODUCT_WHATSAPP_COPY,
 } from "@/features/catalog/data/product-detail-content";
 import { products } from "@/features/catalog/data/products";
-import { instalments, priceWithPack, quantityLimit } from "@/features/catalog/lib/product-detail";
+import { instalments, quantityLimit } from "@/features/catalog/lib/product-detail";
 import { relatedProducts } from "@/features/catalog/lib/selectors";
+import { whatsappOrderHref } from "@/features/catalog/lib/whatsapp";
 import { productsSearchSchema } from "@/features/catalog/schemas/products-search";
-import { MAX_QUANTITY } from "@/lib/constants";
+import { MAX_QUANTITY, WHATSAPP_PHONE } from "@/lib/constants";
 import { formatMoney, formatRating, formatRatingValue, formatReviewCount } from "@/lib/format";
 import { parseSearchParams, stringifySearchParams } from "@/lib/search-params";
 import { routeTree } from "@/routeTree.gen";
@@ -253,7 +254,7 @@ describe("/products/$productId route", () => {
     expect(
       within(buyBox).getByText(
         PRODUCT_INSTALMENTS_COPY.line(
-          formatMoney(instalments(priceWithPack(product, product.packs[0]), PRODUCT_INSTALMENTS_COPY.planCount)),
+          formatMoney(instalments(product.price, PRODUCT_INSTALMENTS_COPY.planCount)),
         ),
       ),
     ).toBeTruthy();
@@ -266,14 +267,50 @@ describe("/products/$productId route", () => {
   });
 
   it("keeps the page's only tablist in the detail tabs, with the thumbnail as a pressed button", async () => {
+    const user = userEvent.setup();
     const product = products[0];
     await renderDetail(`/products/${product.id}`);
 
-    const thumbnail = await screen.findByRole("button", { name: product.name });
-    expect(thumbnail.getAttribute("aria-pressed")).toBe("true");
+    // The cover plus whatever extra angles the row carries, each one named after its
+    // view and its position, so the list never repeats a single accessible name.
+    const views = 1 + (product.gallery?.length ?? 0);
+    const thumbnails = await screen.findByRole("list", {
+      name: PRODUCT_GALLERY_COPY.thumbnailsLabel,
+    });
+    expect(within(thumbnails).getAllByRole("button")).toHaveLength(views);
+
+    const cover = within(thumbnails).getByRole("button", {
+      name: PRODUCT_GALLERY_COPY.thumbnailLabel(product.name, 1, views),
+    });
+    expect(cover.getAttribute("aria-pressed")).toBe("true");
+
+    // Pressing an extra angle swaps the stage image and moves the pressed state.
+    const firstExtra = product.gallery?.[0];
+
+    if (firstExtra === undefined) {
+      throw new Error("test fixture expects product 1 to carry a gallery");
+    }
+
+    await user.click(
+      within(thumbnails).getByRole("button", {
+        name: PRODUCT_GALLERY_COPY.thumbnailLabel(
+          firstExtra.label ?? product.name,
+          2,
+          views,
+        ),
+      }),
+    );
+
     expect(
-      screen.getByRole("list", { name: PRODUCT_GALLERY_COPY.thumbnailsLabel }),
-    ).toBeTruthy();
+      within(
+        screen.getByRole("button", {
+          name: PRODUCT_GALLERY_COPY.stageLabel(product.name, false),
+        }),
+      )
+        .getByRole("img")
+        .getAttribute("src"),
+    ).toBe(firstExtra.image);
+    expect(cover.getAttribute("aria-pressed")).toBe("false");
 
     const tablists = screen.getAllByRole("tablist");
     expect(tablists).toHaveLength(1);
@@ -484,6 +521,70 @@ describe("/products/$productId route", () => {
     ).toHaveLength(0);
   });
 
+  it("does not offer a pack selector in the buy box", async () => {
+    const product = products[0];
+    await renderDetail(`/products/${product.id}`);
+
+    const buyBox = await screen.findByRole("region", { name: product.name });
+
+    expect(within(buyBox).getAllByRole("radiogroup")).toHaveLength(1);
+    expect(within(buyBox).queryByText("Paquete")).toBeNull();
+  });
+
+  it("offers an order-by-WhatsApp link that carries the product, quantity and colour", async () => {
+    const user = userEvent.setup();
+    const product = products[0];
+    const [firstColor, secondColor] = product.colors;
+
+    if (firstColor === undefined || secondColor === undefined) {
+      throw new Error("test fixture expects at least two colours");
+    }
+
+    await renderDetail(`/products/${product.id}`);
+
+    const buyBox = await screen.findByRole("region", { name: product.name });
+    const link = within(buyBox).getByRole("link", {
+      name: new RegExp(`^${PRODUCT_WHATSAPP_COPY.label}`),
+    });
+
+    expect(link.textContent).toContain(PRODUCT_WHATSAPP_COPY.label);
+    expect(link.textContent).toContain(product.name);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+    expect(link.getAttribute("href")).toBe(
+      whatsappOrderHref(
+        WHATSAPP_PHONE,
+        PRODUCT_WHATSAPP_COPY.message({
+          productName: product.name,
+          quantity: 1,
+          colorName: firstColor.name,
+        }),
+      ),
+    );
+
+    // The link follows the buy box: one more unit and another swatch rebuild it.
+    await user.click(
+      within(buyBox).getByRole("button", { name: PRODUCT_QUANTITY_COPY.increaseLabel }),
+    );
+    const colors = within(buyBox).getByRole("radiogroup", { name: /^Color/ });
+    await user.click(within(colors).getByRole("radio", { name: secondColor.name }));
+
+    expect(
+      within(buyBox)
+        .getByRole("link", { name: new RegExp(`^${PRODUCT_WHATSAPP_COPY.label}`) })
+        .getAttribute("href"),
+    ).toBe(
+      whatsappOrderHref(
+        WHATSAPP_PHONE,
+        PRODUCT_WHATSAPP_COPY.message({
+          productName: product.name,
+          quantity: 2,
+          colorName: secondColor.name,
+        }),
+      ),
+    );
+  });
+
   it("names the gallery stage after the product and the zoom state", async () => {
     const user = userEvent.setup();
     const product = products[0];
@@ -502,7 +603,7 @@ describe("/products/$productId route", () => {
     expect(zoomed.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("resets the quantity, the pack and the status when the rail moves to another product", async () => {
+  it("resets the quantity and the status when the rail moves to another product", async () => {
     const user = userEvent.setup();
     const highStock = products.find((product) => product.id === 10);
     const lowStock = products.find((product) => product.id === 36);
@@ -515,23 +616,9 @@ describe("/products/$productId route", () => {
     expect(quantityLimit(highStock)).toBe(MAX_QUANTITY);
     expect(lowStock.stock).toBe(3);
 
-    const paidPack = highStock.packs.find((pack) => pack.extra !== 0);
-
-    if (paidPack === undefined) {
-      throw new Error("test fixture expects a pack with a surcharge");
-    }
-
     await renderDetail(`/products/${highStock.id}`);
 
     const buyBox = await screen.findByRole("region", { name: highStock.name });
-    const packs = within(buyBox).getByRole("radiogroup", { name: PRODUCT_OPTION_COPY.packLabel });
-    await user.click(
-      within(packs).getByRole("radio", {
-        name: `${paidPack.name} ${PRODUCT_OPTION_COPY.packSurcharge(paidPack.extra)}`,
-      }),
-    );
-    expect(within(buyBox).getByText(formatMoney(priceWithPack(highStock, paidPack)))).toBeTruthy();
-
     const increase = within(buyBox).getByRole("button", {
       name: PRODUCT_QUANTITY_COPY.increaseLabel,
     });
@@ -561,26 +648,9 @@ describe("/products/$productId route", () => {
       ).disabled,
     ).toBe(true);
 
-    // Face two: the pack is back to the base option, so no stale surcharge is shown
-    // or charged.
-    const nextPacks = within(nextBuyBox).getByRole("radiogroup", {
-      name: PRODUCT_OPTION_COPY.packLabel,
-    });
-    expect(
-      within(nextPacks).getByRole("radio", { name: lowStock.packs[0].name }).getAttribute(
-        "aria-checked",
-      ),
-    ).toBe("true");
-    expect(
-      within(nextPacks)
-        .getByRole("radio", {
-          name: `${paidPack.name} ${PRODUCT_OPTION_COPY.packSurcharge(paidPack.extra)}`,
-        })
-        .getAttribute("aria-checked"),
-    ).toBe("false");
-    expect(
-      within(nextBuyBox).getByText(formatMoney(priceWithPack(lowStock, lowStock.packs[0]))),
-    ).toBeTruthy();
+    // Face two: the new product is priced from its own catalogue price, with no
+    // surcharge carried over from the previous row.
+    expect(within(nextBuyBox).getByText(formatMoney(lowStock.price))).toBeTruthy();
 
     // Face three: the status is idle for a product that was never added, and the add
     // writes one unit of the product on screen.

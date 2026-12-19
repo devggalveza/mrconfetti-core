@@ -159,6 +159,39 @@ describe("extended productSchema", () => {
     ).toBe(false);
   });
 
+  it("accepts extra gallery angles and keeps them optional", () => {
+    expect(productSchema.parse(extendedProduct()).gallery).toBeUndefined();
+
+    const parsed = productSchema.parse(
+      extendedProduct({
+        gallery: [
+          { image: "/products/p03.webp", width: 736, height: 736 },
+          { image: "/products/p05.webp", width: 512, height: 512, label: "Detalle" },
+        ],
+      }),
+    );
+
+    expect(parsed.gallery).toHaveLength(2);
+    expect(parsed.gallery?.[0]).toEqual({
+      image: "/products/p03.webp",
+      width: 736,
+      height: 736,
+    });
+  });
+
+  it("rejects a gallery angle that is not a root-relative path or has no valid size", () => {
+    const invalidAngles = [
+      { image: "products/p03.webp", width: 736, height: 736 },
+      { image: "/products/p03.webp", width: 0, height: 736 },
+      { image: "/products/p03.webp", width: 736, height: 2.5 },
+      { image: "/products/p03.webp", width: 736, height: 736, label: "" },
+    ];
+
+    for (const angle of invalidAngles) {
+      expect(productSchema.safeParse(extendedProduct({ gallery: [angle] })).success).toBe(false);
+    }
+  });
+
   it("rejects an empty description", () => {
     expect(productSchema.safeParse(extendedProduct({ description: "" })).success).toBe(false);
   });

@@ -21,7 +21,6 @@ import { OrderSummary } from "@/features/cart/components/order-summary";
 import { SavedForLater } from "@/features/cart/components/saved-for-later";
 import { CART_COPY } from "@/features/cart/data/cart-copy";
 import { computeTotals, type CartItem } from "@/features/cart/lib/totals";
-import { PRODUCT_QUANTITY_COPY } from "@/features/catalog/data/product-detail-content";
 import { products } from "@/features/catalog/data/products";
 import { quantityLimit } from "@/features/catalog/lib/product-detail";
 import type { Product } from "@/features/catalog/schemas/product";
@@ -120,6 +119,19 @@ afterEach(() => {
 });
 
 describe("FreeShippingMeter", () => {
+  it("visibly explains the meter before showing progress", () => {
+    const totals = computeTotals([{ id: shortProduct.id, quantity: 1 }], products, null);
+    render(<FreeShippingMeter totals={totals} />);
+
+    const heading = screen.getByRole("heading", { name: "Envío gratis", level: 2 });
+    const progressbar = screen.getByRole("progressbar");
+    expect(heading.compareDocumentPosition(progressbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(progressbar.getAttribute("aria-describedby")).toBe(screen.getByRole("status").id);
+    expect(screen.getByRole("status").textContent).toBe(
+      CART_COPY.freeShipping.remaining(formatMoney(totals.freeShippingRemaining)),
+    );
+  });
+
   it("announces the remaining amount and reports a progress below the threshold", () => {
     const totals = computeTotals([{ id: shortProduct.id, quantity: 1 }], products, null);
     render(<FreeShippingMeter totals={totals} />);
@@ -127,6 +139,8 @@ describe("FreeShippingMeter", () => {
     const progressbar = screen.getByRole("progressbar", {
       name: CART_COPY.freeShipping.progressLabel,
     });
+    expect(progressbar.firstElementChild?.classList.contains("bg-brand")).toBe(true);
+    expect(progressbar.firstElementChild?.classList.contains("bg-success")).toBe(false);
     expect(progressbar.getAttribute("aria-valuemin")).toBe("0");
     expect(progressbar.getAttribute("aria-valuemax")).toBe("100");
     expect(progressbar.getAttribute("aria-valuenow")).toBe(
@@ -146,6 +160,8 @@ describe("FreeShippingMeter", () => {
       name: CART_COPY.freeShipping.progressLabel,
     });
     expect(progressbar.getAttribute("aria-valuenow")).toBe("100");
+    expect(progressbar.firstElementChild?.classList.contains("bg-success")).toBe(true);
+    expect(progressbar.firstElementChild?.classList.contains("bg-brand")).toBe(false);
     expect(screen.getByText(CART_COPY.freeShipping.reached)).toBeTruthy();
   });
 
@@ -172,47 +188,62 @@ describe("FreeShippingMeter", () => {
 });
 
 describe("CartLine", () => {
-  it("disables the decrease control at the floor of one", async () => {
-    renderInRouter(
-      <ul>
-        <CartLine item={buildItem(shortProduct, 1)} />
-      </ul>,
-    );
-
-    const decrease = await screen.findByRole("button", {
-      name: PRODUCT_QUANTITY_COPY.decreaseLabel,
-    });
+  it("keeps the original quantity stepper with its floor of one", async () => {
+    renderInRouter(<ul><CartLine item={buildItem(shortProduct, 1)} /></ul>);
+    const decrease = await screen.findByRole("button", { name: "Reducir cantidad" });
     expect((decrease as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("group", { name: "Cantidad" }).textContent).toContain("1");
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
-  it("disables the increase control at the product's ceiling", async () => {
-    const limit = quantityLimit(shortProduct);
-    renderInRouter(
-      <ul>
-        <CartLine item={buildItem(shortProduct, limit)} />
-      </ul>,
-    );
-
-    const increase = await screen.findByRole("button", {
-      name: PRODUCT_QUANTITY_COPY.increaseLabel,
-    });
+  it("disables increasing at the product quantity limit", async () => {
+    renderInRouter(<ul><CartLine item={buildItem(shortProduct, quantityLimit(shortProduct))} /></ul>);
+    const increase = await screen.findByRole("button", { name: "Aumentar cantidad" });
     expect((increase as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("writes a quantity change back through the cart store", async () => {
+  it("disables both quantity buttons when out of stock", async () => {
+    renderInRouter(<ul><CartLine item={buildItem({ ...shortProduct, stock: 0 }, 1)} /></ul>);
+    const increase = await screen.findByRole("button", { name: "Aumentar cantidad" });
+    expect((increase as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Reducir cantidad" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("writes quantity changes through the original stepper", async () => {
     const user = userEvent.setup();
     useCartStore.setState({ lines: [{ id: shortProduct.id, quantity: 1 }] });
+    renderInRouter(<ul><CartLine item={buildItem(shortProduct, 1)} /></ul>);
+    await user.click(await screen.findByRole("button", { name: "Aumentar cantidad" }));
+    expect(useCartStore.getState().lines).toEqual([{ id: shortProduct.id, quantity: 2 }]);
+  });
+
+  it("gives portrait and landscape images the same fixed square on the left", async () => {
+    const portrait = { ...shortProduct, width: 300, height: 900 };
+    const landscape = { ...reachedProduct, width: 900, height: 300 };
     renderInRouter(
       <ul>
-        <CartLine item={buildItem(shortProduct, 1)} />
+        <CartLine item={buildItem(portrait, 1)} />
+        <CartLine item={buildItem(landscape, 1)} />
       </ul>,
     );
 
-    await user.click(
-      await screen.findByRole("button", { name: PRODUCT_QUANTITY_COPY.increaseLabel }),
-    );
-
-    expect(useCartStore.getState().lines).toEqual([{ id: shortProduct.id, quantity: 2 }]);
+    const images = await screen.findAllByRole("img");
+    expect(images).toHaveLength(2);
+    for (const image of images) {
+      expect(image.getAttribute("width")).toBe("160");
+      expect(image.getAttribute("height")).toBe("160");
+      expect(image.classList.contains("size-24")).toBe(true);
+      expect(image.classList.contains("sm:size-40")).toBe(true);
+      expect(image.classList.contains("shrink-0")).toBe(true);
+      expect(image.classList.contains("object-cover")).toBe(true);
+      expect(image.classList.contains("rounded-xl")).toBe(true);
+      const row = image.closest("li")!;
+      expect(row.classList.contains("flex")).toBe(true);
+      expect(row.firstElementChild).toBe(image);
+      const details = image.nextElementSibling!;
+      expect(details.contains(within(row).getByRole("group", { name: "Cantidad" }))).toBe(true);
+      expect(details.contains(within(row).getByRole("button", { name: /Quitar/ }))).toBe(true);
+    }
   });
 
   it("removes the line through the cart store", async () => {
@@ -233,8 +264,8 @@ describe("CartLine", () => {
     expect(useCartStore.getState().lines).toEqual([]);
   });
 
-  it("saves the line for later through the saved store", async () => {
-    const user = userEvent.setup();
+  it("does not offer saving for later or change saved products", async () => {
+    useSavedStore.setState({ ids: [reachedProduct.id] });
     useCartStore.setState({ lines: [{ id: shortProduct.id, quantity: 2 }] });
     renderInRouter(
       <ul>
@@ -242,27 +273,29 @@ describe("CartLine", () => {
       </ul>,
     );
 
-    await user.click(
-      await screen.findByRole("button", { name: CART_COPY.line.saveLabel(shortProduct.name) }),
-    );
-
-    expect(useSavedStore.getState().ids).toEqual([shortProduct.id]);
-    // Saving for later is the inverse of moving to the cart: the line leaves it.
-    expect(useCartStore.getState().lines).toEqual([]);
+    await screen.findByRole("link", { name: shortProduct.name });
+    expect(screen.queryByRole("button", { name: /Guardar para después/ })).toBeNull();
+    expect(useSavedStore.getState().ids).toEqual([reachedProduct.id]);
+    expect(useCartStore.getState().lines).toEqual([{ id: shortProduct.id, quantity: 2 }]);
   });
 
-  it("shows the product name, its link, the unit price and the line subtotal", async () => {
+  it("shows the reference layout content without the old price columns", async () => {
     const item = buildItem(shortProduct, 3);
     renderInRouter(
-      <ul>
-        <CartLine item={item} />
-      </ul>,
+      <ul><CartLine item={item} /></ul>,
     );
 
     const link = await screen.findByRole("link", { name: shortProduct.name });
     expect(link.getAttribute("href")).toBe(`/products/${shortProduct.id}`);
-    expect(screen.getByText(formatMoney(item.unitPrice))).toBeTruthy();
+    expect(screen.getByText(shortProduct.brand)).toBeTruthy();
+    expect(screen.getByRole("img").getAttribute("src")).toBe(shortProduct.image);
     expect(screen.getByText(formatMoney(item.lineSubtotal))).toBeTruthy();
+    expect(screen.queryByText(formatMoney(item.unitPrice))).toBeNull();
+    expect(screen.queryByText("Precio")).toBeNull();
+    expect(screen.queryByText("Precio unitario")).toBeNull();
+    const remove = screen.getByRole("button", { name: CART_COPY.line.removeLabel(shortProduct.name) });
+    expect(remove.textContent).toBe("Eliminar");
+    expect(screen.getByRole("group", { name: "Cantidad" })).toBeTruthy();
   });
 });
 

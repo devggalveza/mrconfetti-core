@@ -4,9 +4,9 @@ import {
   HealthResponseSchema,
   PrivateDataResponseSchema,
   UnauthorizedResponseSchema,
-} from "@mrconfetti-ecommerce/api";
-import { auth } from "@mrconfetti-ecommerce/auth";
-import { env } from "@mrconfetti-ecommerce/env/server";
+} from "@mrconfetti-core/api";
+import { auth } from "@mrconfetti-core/auth";
+import { env } from "@mrconfetti-core/env/server";
 import { apiReference } from "@scalar/hono-api-reference";
 import { Hono } from "hono";
 import { cors } from "hono/cors";

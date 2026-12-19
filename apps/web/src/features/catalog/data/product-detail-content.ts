@@ -27,17 +27,20 @@ const ZOOM_IN_ACTION = "Ampliar imagen";
 const ZOOM_OUT_ACTION = "Reducir imagen";
 
 /**
- * Gallery zoom hints, the thumbnail list's accessible name and the stage button's
- * accessible name. `stageLabel` leads with the action the next press performs and
- * ends with the product, so the name states both and never changes by accident when
- * the badge disappears; the visible hint keeps the resting-state wording.
+ * Gallery copy: the thumbnail list's accessible name, the stage button's
+ * accessible name, the per-thumbnail name and the position counter.
+ * `stageLabel` leads with the action the next press performs and ends with the
+ * product, so the name states both; it is the only place the zoom is announced,
+ * because the stage carries no visible hint chip. `thumbnailLabel` appends the
+ * position so a gallery with several angles never repeats a name.
  */
 export const PRODUCT_GALLERY_COPY = {
-  zoomIn: "Toca para ampliar",
-  zoomOut: "Toca para reducir",
   thumbnailsLabel: "Imágenes del producto",
   stageLabel: (productName: string, zoomed: boolean) =>
     `${zoomed ? ZOOM_OUT_ACTION : ZOOM_IN_ACTION} · ${productName}`,
+  thumbnailLabel: (viewLabel: string, position: number, total: number) =>
+    `${viewLabel} · imagen ${position} de ${total}`,
+  counter: (position: number, total: number) => `${position} / ${total}`,
 } as const;
 
 /**
@@ -63,11 +66,9 @@ export const PRODUCT_INSTALMENTS_COPY = {
   line: (amount: string) => `o ${INSTALMENT_PLAN_COUNT} pagos de ${amount} sin intereses`,
 } as const;
 
-/** Labels of the colour and pack groups, plus the surcharge format of a paid pack. */
+/** Label of the colour group; the swatches carry their own names. */
 export const PRODUCT_OPTION_COPY = {
   colorLabel: "Color",
-  packLabel: "Paquete",
-  packSurcharge: (extra: number) => `+${formatMoney(extra)}`,
 } as const;
 
 /** Accessible name of the quantity group and of its two stepper buttons. */
@@ -93,6 +94,21 @@ export const PRODUCT_ADD_TO_CART_COPY = {
    * product and the rail's identical labels stop being indistinguishable from it.
    */
   productName: (name: string) => name,
+} as const;
+
+/**
+ * The order-by-WhatsApp action under the buy controls. `label` is the visible
+ * text, `productName` the visually hidden tail of the accessible name (so the
+ * link names the product it is about), `hint` the line under the button and
+ * `message` the prefilled chat text. The message repeats the quantity and the
+ * colour the buy box is showing, so the shop answers a complete request.
+ */
+export const PRODUCT_WHATSAPP_COPY = {
+  label: "Pedir por WhatsApp",
+  productName: (name: string) => name,
+  hint: "Coordinamos tu pedido por chat, sin crear cuenta.",
+  message: (order: { productName: string; quantity: number; colorName: string }) =>
+    `¡Hola! Quiero pedir ${order.quantity} × ${order.productName} (color ${order.colorName}).`,
 } as const;
 
 /**

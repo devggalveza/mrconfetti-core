@@ -1,5 +1,5 @@
 {
-  "name": "@mrconfetti-ecommerce/auth",
+  "name": "@mrconfetti-core/auth",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -16,14 +16,14 @@
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.6.22",
-    "@mrconfetti-ecommerce/db": "workspace:*",
-    "@mrconfetti-ecommerce/env": "workspace:*",
+    "@mrconfetti-core/db": "workspace:*",
+    "@mrconfetti-core/env": "workspace:*",
     "better-auth": "catalog:",
     "dotenv": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@mrconfetti-ecommerce/config": "workspace:*",
+    "@mrconfetti-core/config": "workspace:*",
     "typescript": "catalog:"
   }
 }

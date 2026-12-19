@@ -1,5 +1,5 @@
 {
-  "name": "mrconfetti-ecommerce",
+  "name": "mrconfetti-core",
   "private": true,
   "workspaces": {
     "packages": [
@@ -28,23 +28,23 @@
     "check-types": "turbo check-types",
     "dev:web": "turbo -F web dev",
     "dev:server": "turbo -F server dev",
-    "db:push": "turbo -F @mrconfetti-ecommerce/db db:push",
-    "db:studio": "turbo -F @mrconfetti-ecommerce/db db:studio",
-    "db:generate": "turbo -F @mrconfetti-ecommerce/db db:generate",
-    "db:migrate": "turbo -F @mrconfetti-ecommerce/db db:migrate",
-    "db:local": "turbo -F @mrconfetti-ecommerce/db db:local",
-    "test": "bun run --filter web test && bun run --filter server test && bun run --filter @mrconfetti-ecommerce/api test"
+    "db:push": "turbo -F @mrconfetti-core/db db:push",
+    "db:studio": "turbo -F @mrconfetti-core/db db:studio",
+    "db:generate": "turbo -F @mrconfetti-core/db db:generate",
+    "db:migrate": "turbo -F @mrconfetti-core/db db:migrate",
+    "db:local": "turbo -F @mrconfetti-core/db db:local",
+    "test": "bun run --filter web test && bun run --filter server test && bun run --filter @mrconfetti-core/api test"
   },
   "dependencies": {
-    "@mrconfetti-ecommerce/env": "workspace:*",
-    "dotenv": "catalog:",
-    "zod": "catalog:"
+    "@mrconfetti-core/env": "workspace:*",
+    "dotenv": "^17.4.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@mrconfetti-ecommerce/config": "workspace:*",
-    "@types/bun": "catalog:",
+    "@mrconfetti-core/config": "workspace:*",
+    "@types/bun": "^1.5.0",
     "turbo": "2.10.11",
-    "typescript": "catalog:"
+    "typescript": "^6.0.3"
   },
   "overrides": {
     "kysely": "0.28.17"

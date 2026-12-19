@@ -41,10 +41,23 @@ export const productCustomerReviewSchema = z.object({
   body: z.string().min(1),
 });
 
+/**
+ * An extra angle of the detail gallery, rendered after the product's main `image`.
+ * `label` is the caption used by the thumbnail and the stage alt text; when it is
+ * absent the product name is used instead.
+ */
+export const productGalleryImageSchema = z.object({
+  image: z.string().startsWith("/"),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  label: z.string().min(1).optional(),
+});
+
 export type ProductSpec = z.infer<typeof productSpecSchema>;
 export type ProductColor = z.infer<typeof productColorSchema>;
 export type ProductPack = z.infer<typeof productPackSchema>;
 export type ProductCustomerReview = z.infer<typeof productCustomerReviewSchema>;
+export type ProductGalleryImage = z.infer<typeof productGalleryImageSchema>;
 
 export const productSchema = z
   .object({
@@ -68,6 +81,12 @@ export const productSchema = z
     image: z.string().startsWith("/"),
     width: z.number().int().positive(),
     height: z.number().int().positive(),
+    /**
+     * Extra angles of the detail gallery, after `image`. Optional: a row with no
+     * gallery renders the single-image gallery, and the cover stays `image` so the
+     * cards, the cart and the search index never depend on this list.
+     */
+    gallery: z.array(productGalleryImageSchema).readonly().optional(),
     /**
      * Units available. The detail page's quantity stepper clamps to the smaller of
      * this value and the per-order ceiling (`MAX_QUANTITY` in `lib/constants.ts`).

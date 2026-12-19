@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { Check, LoaderCircle, ShoppingCart, Star, XCircle } from "lucide-react";
+import { Check, LoaderCircle, MessageCircle, ShoppingCart, Star, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
@@ -27,12 +27,15 @@ import {
   PRODUCT_STOCK_COPY,
   PRODUCT_TABS_COPY,
   PRODUCT_TITLE_COPY,
+  PRODUCT_WHATSAPP_COPY,
 } from "@/features/catalog/data/product-detail-content";
 import { products } from "@/features/catalog/data/products";
-import { instalments, priceWithPack, quantityLimit } from "@/features/catalog/lib/product-detail";
+import { instalments, quantityLimit } from "@/features/catalog/lib/product-detail";
 import { relatedProducts } from "@/features/catalog/lib/selectors";
-import type { Product, ProductPack } from "@/features/catalog/schemas/product";
+import { whatsappOrderHref } from "@/features/catalog/lib/whatsapp";
+import type { Product, ProductColor } from "@/features/catalog/schemas/product";
 import { FavoriteButton } from "@/features/favorites/components/favorite-button";
+import { WHATSAPP_PHONE } from "@/lib/constants";
 import { formatMoney, formatRatingValue, formatReviewCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useCartStore } from "@/stores/cart-store";
@@ -129,7 +132,7 @@ function UnknownProduct() {
 function ProductDetail({ product }: { product: Product }) {
   const addToCart = useCartStore((state) => state.add);
   const [quantity, setQuantity] = useState(1);
-  const [pack, setPack] = useState<ProductPack>(product.packs[0]);
+  const [color, setColor] = useState<ProductColor>(product.colors[0]);
   const [activeTab, setActiveTab] = useState<ProductTabValue>(PRODUCT_TAB_VALUES.description);
   const [status, setStatus] = useState<AddToCartStatus>("idle");
   const addButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -150,9 +153,20 @@ function ProductDetail({ product }: { product: Product }) {
     [],
   );
 
-  const unitPrice = priceWithPack(product, pack);
+  const unitPrice = product.price;
   const limit = quantityLimit(product);
   const isBuyable = limit > 0;
+
+  // The prefilled chat message mirrors what the buy box is showing, so the shopper
+  // never has to retype the quantity or the colour in WhatsApp.
+  const whatsappHref = whatsappOrderHref(
+    WHATSAPP_PHONE,
+    PRODUCT_WHATSAPP_COPY.message({
+      productName: product.name,
+      quantity: Math.min(quantity, Math.max(limit, 1)),
+      colorName: color.name,
+    }),
+  );
 
   const handleAdd = useCallback((): void => {
     if (status !== "idle" || !isBuyable) {
@@ -235,7 +249,7 @@ function ProductDetail({ product }: { product: Product }) {
             )}
           </p>
 
-          <ProductOptionSelector product={product} onPackChange={setPack} />
+          <ProductOptionSelector product={product} onColorChange={setColor} />
 
           <div className="mt-6 flex flex-wrap items-center gap-4">
             <QuantityStepper product={product} value={quantity} onChange={setQuantity} />
@@ -287,6 +301,22 @@ function ProductDetail({ product }: { product: Product }) {
               {isBuyable ? PRODUCT_STOCK_COPY.inStock(product.stock) : PRODUCT_STOCK_COPY.outOfStock}
             </span>
           </p>
+
+          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <a
+              href={whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="border-success/40 text-success hover:bg-success/10 focus-visible:outline-ring inline-flex min-h-11 items-center gap-2 rounded-full border px-5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              <MessageCircle aria-hidden="true" className="size-4" />
+              {PRODUCT_WHATSAPP_COPY.label}{" "}
+              {/* Green alone never carries the meaning: the icon and the label name
+                  the channel, and this hidden tail names the product it orders. */}
+              <span className="sr-only">{PRODUCT_WHATSAPP_COPY.productName(product.name)}</span>
+            </a>
+            <p className="text-muted-foreground text-xs">{PRODUCT_WHATSAPP_COPY.hint}</p>
+          </div>
 
           <ProductPerks product={product} now={now} />
 

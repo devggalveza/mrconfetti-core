@@ -1,3 +1,3 @@
 {
-  "extends": "@mrconfetti-ecommerce/config/tsconfig.base.json"
+  "extends": "@mrconfetti-core/config/tsconfig.base.json"
 }
