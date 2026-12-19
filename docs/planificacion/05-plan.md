@@ -1,6 +1,6 @@
 # Plan por etapas
 
-**Etapa actual: descubrimiento.** El orden es una propuesta, no un cronograma aprobado. El siguiente paso es validar una compra real desde la recepción hasta la primera venta por unidad.
+**Etapa actual: preparación técnica.** El orden es una propuesta, no un cronograma aprobado. El siguiente paso es validar una compra real desde la recepción hasta la primera venta por unidad.
 
 ## Decisiones confirmadas en las últimas rondas
 
@@ -30,11 +30,11 @@ Esta tabla conserva solo las decisiones abiertas.
 | 5. Distribución | Confirmados: solo entregas por terceros (Cargo Expreso y una empresa de envíos adicional); cobertura a toda Guatemala; precio según transportista, departamento, municipio, zona o distancia, y también por peso y tamaño; existe envío gratuito con monto pendiente; sin retiro en bodega; contraentrega solo en zonas de cada tercero, con cobro directo, entrega posterior del dinero y comisión; control de dinero pendiente por transportista; guías actuales en página del proveedor/transportista o personalizadas para transportistas independientes. Faltan: tarifario exacto, monto del envío gratuito, nombre de la segunda empresa de envíos, comisión por transportista, zonas de contraentrega, plazos y conciliación de remesas, si las guías se copian o generan automáticamente, almacenamiento del PDF, enlace de seguimiento por WhatsApp, varios paquetes, campos de la guía personalizada, entregas fallidas, cancelaciones, reenvíos (se conoce cobro extra) y devoluciones. | Recorrer un despacho normal, uno exprés, uno contraentrega y otro rechazado. |
 | 6. Personas y datos | Confirmados: preparación y atención pueden ser la misma o distintas personas; no se asigna empleado por pedido; se registra quién preparó, revisó y empacó; no todos los clientes se registran, NIT consumidor final, varias direcciones y compra en la tienda sin cuenta; desean confirmaciones automáticas por WhatsApp y correos, notificaciones al personal por pedido nuevo o comprobante cargado, y no quieren consulta de estado del cliente en la página. Faltan: roles, permisos, auditoría, reportes, Excel, app móvil, destinatarios y plantillas de notificaciones y confirmaciones. | Identificar quién hace cada operación y qué fuente contiene los datos válidos. |
 | 7. Operación técnica | Volúmenes, concurrencia, disponibilidad, infraestructura y recuperación | Acordar criterios para elegir almacenamiento, despliegue y respaldos. |
-| 8. Reglas de desarrollo | Continuación de la frase truncada «no puedes …»; convivencia del prompt del Manager (Next.js) con el stack existente (TanStack Start); ubicación del proyecto de pruebas; herramienta y reglas del linter. Acordado: sin cuota fija de pruebas, solo recortar a las vitales; worktree, commit y PR por agente o tarea desde el desarrollo. | Confirmar la frase faltante y revisar [Reglas de desarrollo](08-desarrollo.md) antes de iniciar el desarrollo. |
+| 8. Reglas de desarrollo | Continuación de la frase truncada «no puedes …»; criterios de cobertura y ejecución en CI. Acordado: sin cuota fija de pruebas, solo recortar a las vitales; worktree, commit y PR por agente o tarea desde el desarrollo. | Confirmar la frase faltante y revisar [Reglas de desarrollo](08-desarrollo.md) antes de iniciar el desarrollo. |
 
 ## Reglas de desarrollo
 
-Durante el descubrimiento solo se documentan las reglas de desarrollo, la calidad y el flujo de trabajo. Están detalladas en [Reglas de desarrollo](08-desarrollo.md) y resumidas en [AGENTS.md](../../AGENTS.md). El flujo de worktree, commit y PR aplica desde que empieza el desarrollo, no en esta etapa. El prompt del Manager registrado allí es de uso futuro y no se ejecutó.
+La preparación incluye el Manager, un proyecto de pruebas y el linter. Ver [Reglas de desarrollo](08-desarrollo.md) y [AGENTS.md](../../AGENTS.md). Los módulos comerciales se iniciarán después.
 
 ## Entregas propuestas después de validar las reglas
 
