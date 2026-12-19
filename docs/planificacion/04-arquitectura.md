@@ -24,8 +24,8 @@ El stack y la evidencia de sus partes se consultan en [bts.jsonc](../../bts.json
 
 ## Decisiones de negocio pendientes
 
-- **Módulos comerciales:** catálogo, inventario, pedidos, compras, precios, clientes, ventas y usuarios internos quedan para la etapa siguiente, con autorización explícita. No implementar lógica comercial a partir de ejemplos o del boceto.
-- **Alcance del Manager:** confirmar funcionalidades, permisos del personal y reglas de operación antes de desarrollar.
+- **Módulos comerciales:** catálogo, inventario, pedidos, compras, precios, clientes y ventas quedan para la etapa siguiente, con autorización explícita. El arranque técnico del acceso del personal se rige por [Acceso interno](10-acceso-interno.md) y no autoriza módulos comerciales ni migraciones. No implementar lógica comercial a partir de ejemplos o del boceto.
+- **Alcance del Manager:** perfiles e invitación del personal confirmados en [Acceso interno](10-acceso-interno.md); faltan la matriz detallada de permisos, la validación de pagos por rol, el ciclo de vida de invitaciones y la creación de la primera cuenta de Administración.
 - **Operación y datos:** validar reglas de stock por canal, uso de SQLite en producción, búsqueda, almacenamiento de imágenes e integraciones según necesidades comprobadas.
 
 Las reglas de desarrollo acordadas están en [Reglas de desarrollo](08-desarrollo.md).
