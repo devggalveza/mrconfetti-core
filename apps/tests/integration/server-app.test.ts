@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { createOpenApiDocument, healthRoute, privateRoute } from "@mrconfetti-core/api";
+
 import { auth } from "../../../packages/auth/src/index";
 
 type ServerApp = (typeof import("../../server/src/index"))["default"];
@@ -44,6 +46,14 @@ describe("default server application", () => {
     const document = await response.json();
     expect(document.openapi).toBe("3.1.0");
     expect(Object.keys(document.paths)).toEqual(["/health", "/private"]);
+    expect(document).toEqual(createOpenApiDocument());
+    expect(document.paths[healthRoute.path][healthRoute.method].tags).toEqual(healthRoute.tags);
+    expect(document.paths[privateRoute.path][privateRoute.method].security).toEqual(
+      privateRoute.security,
+    );
+    expect(
+      document.paths[privateRoute.path][privateRoute.method].responses["401"].description,
+    ).toBe(privateRoute.responses[401].description);
   });
 
   it("serves the API reference documentation", async () => {

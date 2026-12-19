@@ -1,5 +1,5 @@
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
-import { PrivateDataResponseSchema, UnauthorizedResponseSchema } from "@mrconfetti-core/api";
+import { privateRoute } from "@mrconfetti-core/api";
 
 export type SessionUser = {
   id: string;
@@ -14,32 +14,9 @@ export type PrivateSession = {
 export type SessionLookup = (headers: Headers) => Promise<PrivateSession | null>;
 
 export function registerPrivateRoutes(app: OpenAPIHono, getSession: SessionLookup) {
-  const privateRoute = createRoute({
-    method: "get",
-    path: "/private",
-    tags: ["Example"],
-    security: [{ bearerAuth: [] }],
-    responses: {
-      200: {
-        description: "Private user data",
-        content: {
-          "application/json": {
-            schema: PrivateDataResponseSchema,
-          },
-        },
-      },
-      401: {
-        description: "Authentication required",
-        content: {
-          "application/json": {
-            schema: UnauthorizedResponseSchema,
-          },
-        },
-      },
-    },
-  });
+  const route = createRoute(privateRoute);
 
-  app.openapi(privateRoute, async (c) => {
+  app.openapi(route, async (c) => {
     const session = await getSession(c.req.raw.headers);
     if (!session) {
       return c.json({ message: "Authentication required" }, 401);
