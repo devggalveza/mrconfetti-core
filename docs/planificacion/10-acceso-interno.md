@@ -1,6 +1,6 @@
 # Acceso interno del personal
 
-**Estado: T1 en progreso; T2 pendiente.** Quedan confirmados los perfiles, la combinación aditiva por persona y la invitación como única vía de acceso interno. La base técnica es inyectable y aislada: no hay endpoint nuevo, aprovisionamiento de usuarios ni migraciones, y no equivale a protección de producción.
+**Estado: base técnica aislada.** Quedan confirmados los perfiles, la combinación aditiva por persona y la invitación como única vía de acceso interno. La guarda inyectable está aislada y probada, pero no está cableada a rutas ni datos reales: no hay endpoint nuevo, aprovisionamiento de usuarios ni migraciones, y no equivale a protección de producción.
 
 ## Decisiones confirmadas
 
@@ -22,17 +22,17 @@ No hay un perfil de Compras en las opciones confirmadas. Los textos son las resp
 | S3 | Varios perfiles por persona (recomendado). El acceso es aditivo: los perfiles se suman. |
 | S4 | Solo por invitación de Administración (recomendado). La invitación define el acceso. Registrarse en la tienda no concede acceso interno. |
 
-## Alcance técnico de T1
+## Base técnica
 
 | Tema | Decisión técnica |
 | --- | --- |
-| Guarda | Inyectable; recibe la sesión y consulta si existe una invitación activa y aceptada del personal. |
+| Guarda | Inyectable; recibe la sesión y consulta si existe una invitación activa y aceptada del personal. Está aislada y probada, sin cableado a rutas vivas. |
 | Respuestas | 401 sin sesión válida; 403 cuando la sesión no tiene acceso vigente. |
 | Ruta pública | Sin endpoint nuevo ni ruta viva que empiece a proteger datos reales. |
-| Aprovisionamiento | Sin creación de usuarios, invitaciones reales ni provisión de cuentas en esta tarea. |
+| Aprovisionamiento | Sin creación de usuarios, invitaciones reales ni provisión de cuentas. |
 | Persistencia | Sin migraciones ni tablas comerciales. |
 
-La tarea T1 avanza con pruebas aisladas y este documento; los commits locales quedan pendientes. T2, con verificaciones integradas, verificación independiente y revisión nativa, sigue pendiente. Este arranque no demuestra ni promete protección de producción.
+La guarda no está conectada a rutas de la aplicación ni cubre datos reales. Este límite sigue vigente y no demuestra ni promete protección de producción.
 
 ## Preguntas pendientes
 
@@ -44,7 +44,7 @@ La tarea T1 avanza con pruebas aisladas y este documento; los commits locales qu
 | Ciclo de vida | Vigencia, revocación, reenvío y aceptación de invitaciones; cambio o baja de perfiles; auditoría. |
 | Identidad | Método de inicio de sesión del personal y recuperación de acceso; no se deduce de Better Auth. |
 
-## Exclusiones de esta etapa
+## Límites y exclusiones
 
 - No se implementan módulos comerciales ni reglas de negocio fuera del acceso técnico del personal.
 - No se agregan endpoints, migraciones ni aprovisionamiento de cuentas reales.
