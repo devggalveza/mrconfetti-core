@@ -1,0 +1,20 @@
+{
+  "name": "tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mrconfetti-core/api": "workspace:*"
+  },
+  "devDependencies": {
+    "@mrconfetti-core/config": "workspace:*",
+    "@playwright/test": "^1.59.0",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

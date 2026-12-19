@@ -1,6 +1,6 @@
 # MrConfetti Core · Planificación
 
-**Fase: descubrimiento.** Estos documentos guían el análisis; no autorizan implementar, migrar datos ni cambiar la infraestructura. Las reglas para etapas futuras se registran aparte, sin iniciarlas.
+**Fase: preparación técnica.** El desarrollo comercial, las migraciones y el despliegue no están autorizados.
 
 ## Ruta de lectura para agentes
 

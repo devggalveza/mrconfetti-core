@@ -10,7 +10,7 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 
 1. Leé el [índice de planificación](docs/planificacion/README.md) antes de proponer cambios de negocio.
 2. Distinguí lo **confirmado** de lo **propuesto** y lo **pendiente**; no deduzcas decisiones desde el código existente.
-3. Aplicá las reglas de abajo recién cuando el desarrollo esté autorizado.
+3. La preparación técnica está autorizada. Los módulos comerciales quedan para la siguiente etapa.
 
 ## Reglas confirmadas para el desarrollo
 
@@ -24,19 +24,18 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | Cantidad de pruebas | Sin cuota fija de 1000 pruebas: se recorta de forma continua para conservar solo las vitales y equilibradas (ver [P101](docs/planificacion/07-historial-preguntas.md#p101)). |
 | Calidad | Se valida con linter; las reglas de calidad se agregan al linter en lugar de crear skills. |
 | Flujo de trabajo | Cada agente o tarea usa su propio worktree, hace commit y sube un PR para aprobación, desde el inicio del desarrollo (ver [P103](docs/planificacion/07-historial-preguntas.md#p103)). |
-| Etapa actual | Solo documentar las reglas; no instalar, configurar ni desarrollar todavía (ver [P102](docs/planificacion/07-historial-preguntas.md#p102)). |
+| Etapa actual | Preparación del entorno. La restricción de [P102](docs/planificacion/07-historial-preguntas.md#p102) corresponde al descubrimiento anterior. |
 
 ## Manager y prompt de shadcn
 
-El proyecto Manager se creará en el futuro con el prompt exacto de shadcn registrado en [Reglas de desarrollo](docs/planificacion/08-desarrollo.md#prompt-del-manager). Uso futuro únicamente: no instala la skill ni crea la aplicación ahora.
+`apps/manager` usa Next.js y el preset shadcn `bbY9zaS` del [prompt original](docs/planificacion/08-desarrollo.md#prompt-del-manager). No reinicialices el proyecto. La tienda permanece en TanStack Start.
 
 ## Puntos pendientes
 
 | Punto | Estado |
 | --- | --- |
 | Continuación de «no puedes …» | **Pendiente:** la respuesta original quedó truncada; no se deduce ni se completa. |
-| Integración del Manager | **Pendiente:** integrar el Manager de Next.js en el monorepo sin reemplazar la tienda de TanStack Start. |
-| Ubicación del proyecto de pruebas y herramienta de linter | **Propuesta:** aún sin decisión; ver [Reglas de desarrollo](docs/planificacion/08-desarrollo.md). |
+| Funcionalidades del Manager | **Pendiente:** autorización para iniciar el desarrollo comercial. |
 
 ## Project Overview
 
@@ -77,6 +76,8 @@ El proyecto Manager se creará en el futuro con el prompt exacto de shadcn regis
 ```
 mrconfetti-core/
 ├── apps/
+│   ├── manager/     # Next.js + shadcn/ui
+│   ├── tests/       # Vitest + Playwright
 │   ├── web/         # Frontend application
 │   └── server/      # Backend API
 ├── packages/
@@ -88,9 +89,12 @@ mrconfetti-core/
 ## Common Commands
 
 - `bun install` - Install dependencies
+- `bun run dev:manager` - Manager (port 3002)
+- `bun run lint` - ESLint
+- `bun run test:e2e` - Playwright (Chromium)
 - `bun dev` - Start development server
 - `bun build` - Build for production
-- `bun test` - Run tests
+- `bun run test` - Run Vitest suites
 - `bun db:push` - Push database schema
 - `bun db:studio` - Open database UI
 

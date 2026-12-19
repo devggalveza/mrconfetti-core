@@ -18,7 +18,7 @@ El stack se consulta en [bts.jsonc](../../bts.jsonc) y las versiones instaladas 
 
 Las reglas para cuando empiece el desarrollo están en [Reglas de desarrollo](08-desarrollo.md): arquitectura limpia y sin antipatrones, código en inglés sin comentarios, pruebas unitarias, de integración y end-to-end en un proyecto dedicado, Playwright para interfaz y extremo a extremo, linter para validar calidad en lugar de skills, y un worktree, commit y PR por agente o tarea.
 
-El proyecto base incluye Vitest. Playwright está confirmado para UI y pruebas de extremo a extremo. Quedan por definir la ubicación del proyecto de pruebas y la herramienta de lint. El Manager se creará con Next.js y shadcn/ui; la tienda existente seguirá usando TanStack Start. Falta definir la integración del Manager en el monorepo.
+El proyecto base incluye Vitest. Playwright está confirmado para UI y pruebas de extremo a extremo. El Manager usa Next.js con shadcn/ui en `apps/manager`; la tienda conserva TanStack Start. `apps/tests` concentra las nuevas pruebas. ESLint valida el código.
 
 ## Decisiones técnicas por validar
 

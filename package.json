@@ -33,7 +33,10 @@
     "db:generate": "turbo -F @mrconfetti-core/db db:generate",
     "db:migrate": "turbo -F @mrconfetti-core/db db:migrate",
     "db:local": "turbo -F @mrconfetti-core/db db:local",
-    "test": "bun run --filter web test && bun run --filter server test && bun run --filter @mrconfetti-core/api test"
+    "test": "bun run --filter web test && bun run --filter server test && bun run --filter @mrconfetti-core/api test && bun run --cwd apps/tests test",
+    "dev:manager": "turbo -F manager dev",
+    "lint": "eslint apps packages --max-warnings 0",
+    "test:e2e": "bun run --cwd apps/tests test:e2e"
   },
   "dependencies": {
     "@mrconfetti-core/env": "workspace:*",
@@ -41,10 +44,13 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@mrconfetti-core/config": "workspace:*",
     "@types/bun": "^1.5.0",
     "turbo": "2.10.11",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "eslint": "^9.39.0",
+    "@eslint/js": "^9.39.0",
+    "typescript-eslint": "^8.60.0",
+    "@mrconfetti-core/config": "workspace:*"
   },
   "overrides": {
     "kysely": "0.28.17"
