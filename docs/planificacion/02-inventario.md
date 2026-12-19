@@ -1,0 +1,57 @@
+# Catálogo e inventario
+
+**Confirmado:** se venden productos simples, variantes, cajas, paquetes, unidades sueltas y kits. Se distingue el empaque cerrado de las unidades sueltas. Las variantes se diferencian por tamaño, color, diseño y material.
+
+La recepción y el registro de compras se rigen por [Compras y precios](06-compras-precios.md).
+
+## Disponibilidad y reservas
+
+**Confirmado:** la tienda y WhatsApp comparten el mismo stock. Un pedido registrado por el vendedor aparta unidades de inmediato y esas unidades no quedan disponibles para otro canal mientras la reserva esté activa. Las cotizaciones no apartan stock. La duración de la reserva y su liberación se detallan en [Del pedido al despacho](03-pedidos.md#reserva-de-stock).
+
+**Pendiente:** cuánto dura la reserva, qué evento inicia una reserva desde la tienda en línea y cómo se cruza el vencimiento con la validación del pago o la confirmación del pedido. No asumir que la tienda en línea aparta al registrar el pedido.
+
+## Identificación y etiquetado
+
+**Confirmado:** hoy no se usan códigos. El producto se identifica por nombre descriptivo (por ejemplo, «globo plateado tamaño #5», «azul marino»); esto reemplaza la suposición previa de un código interno en la etiqueta. No hay lectores de códigos de barras. Los globos sueltos no traen código; las bolsas pueden traerlo o no. La impresora se usa principalmente para etiquetas de transporte o envío.
+
+**Confirmado para el sistema:** generar automáticamente el código interno sin exigir un código de barras del fabricante. Para la etiqueta se pidió código interno y precio o descripción.
+
+**Pendiente:** formato, nivel de asignación (producto, variante o presentación) y compatibilidad de la impresora con etiquetas de producto.
+
+## Presentaciones: por qué no alcanza un total
+
+**Confirmado:** los paquetes de 10 se preparan al armar el pedido con unidades sueltas, que pueden provenir de una bolsa de 100. Hay productos que se venden únicamente completos: por ejemplo, un inflador se vende por caja y sus accesorios no se venden por separado.
+
+**Ejemplo de validación propuesto:** una misma variante de globo, con bolsas de 100, y apertura al preparar pedidos. Las cantidades muestran equivalencia y apertura; no fijan por sí solas las reglas de reserva ni el momento de descontar stock (ver [pedidos](03-pedidos.md#reserva-de-stock)).
+
+| Operación | Bolsas cerradas | Globos sueltos | Total equivalente |
+| --- | ---: | ---: | ---: |
+| Recibir dos bolsas | 2 | 0 | 200 |
+| Abrir una | 1 | 100 | 200 |
+| Vender 12 sueltos | 1 | 88 | 188 |
+
+Abrir no es vender. El total equivalente sirve para conciliar cantidades, pero no indica cuántas bolsas intactas se pueden ofrecer. Cien globos sueltos no demuestran que exista una bolsa cerrada.
+
+**Pendiente:** qué presentaciones admiten apertura y cuáles son de venta completa; si la apertura se registra manualmente o se genera al vender sueltos; si se admiten otros reempaques además del paquete de 10.
+
+## Kits y combos
+
+**Confirmado:** los kits se arman al preparar el pedido, no se almacenan previamente como kits terminados.
+
+**Propuesta:** definir componentes y cantidades por kit. Si un kit usa 10 globos rojos y quedan 15 sueltos, sin abrir bolsas ni considerar otros componentes alcanzan para un kit. Una venta de 6 globos sueltos reduciría esa capacidad a cero. Validar la competencia por componentes entre ambos canales.
+
+En pedidos manuales, la reserva comienza cuando el vendedor registra el pedido; el armado físico no determina por sí solo el descuento definitivo de los componentes. Ver [reglas de reserva](03-pedidos.md#reserva-de-stock).
+
+## Almacenamiento y ubicación
+
+**Confirmado:** hay una sola bodega. El ordenamiento se maneja por estantes, cajas y ubicaciones.
+
+**Propuesta:** implementar un localizador de producto por estante, caja y ubicación; el negocio lo considera útil. Validar qué nivel conviene registrar y si se actualiza al reubicar o en cada movimiento.
+
+## Conteos físicos
+
+**Confirmado:** se hacen conteos cada 6 meses o anuales, según la organización.
+
+**Pendiente:** frecuencia por categoría, responsable, cómo se registran diferencias y si el conteo bloquea operaciones.
+
+[Volver al índice](README.md)

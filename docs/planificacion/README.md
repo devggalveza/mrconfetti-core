@@ -1,0 +1,24 @@
+# MrConfetti Core · Planificación
+
+**Fase: descubrimiento.** Estos documentos guían el análisis; no autorizan implementar, migrar datos ni cambiar la infraestructura. Las reglas para etapas futuras se registran aparte, sin iniciarlas.
+
+## Ruta de lectura para agentes
+
+1. Leé [Negocio y alcance](01-negocio.md) antes de proponer cambios. La decisión de trabajar con una sola empresa reemplaza el boceto inicial.
+2. Para productos, variantes, ubicaciones y stock, consultá [Catálogo e inventario](02-inventario.md).
+3. Para ventas web o manuales, consultá [Del pedido al despacho](03-pedidos.md).
+4. Para ubicar responsabilidades, revisá [Arquitectura](04-arquitectura.md).
+5. Para compras, moneda, costos y precios, consultá [Compras y precios](06-compras-precios.md).
+6. Para continuar la conversación, usá [Plan por etapas y decisiones pendientes](05-plan.md).
+7. Para consultar las preguntas y respuestas originales, revisá el [Historial de preguntas y respuestas](07-historial-preguntas.md).
+8. Para conocer las reglas acordadas para el desarrollo futuro (pruebas, linter, worktree y PR), revisá [Reglas de desarrollo](08-desarrollo.md).
+
+Los asistentes tienen un resumen en [AGENTS.md](../../AGENTS.md).
+
+## Cómo interpretar y actualizar el plan
+
+- **Confirmado:** decisión del negocio o descripción de la operación actual. No significa que el software ya lo haga.
+- **Propuesta:** alternativa a validar. Los ejemplos y criterios de prueba no son políticas aprobadas.
+- **Pendiente:** no deduzcas la respuesta de una pantalla, de datos de ejemplo ni de una tecnología instalada.
+
+Al recibir una respuesta, actualizá la regla en su documento y el pendiente correspondiente en el plan. Si cambia una decisión, indicá qué reemplaza. No mantengas dos versiones activas de una misma regla.

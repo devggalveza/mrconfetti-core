@@ -1,6 +1,42 @@
-# mrconfetti-ecommerce
+# mrconfetti-core
 
 This file provides context about the project for AI assistants.
+
+Para consultar el alcance y las reglas del negocio, empezá por el [índice de planificación](docs/planificacion/README.md). Distinguí las decisiones confirmadas de las propuestas y preguntas pendientes.
+
+Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-desarrollo.md). La preparación técnica no autoriza implementar módulos comerciales.
+
+## Camino rápido
+
+1. Leé el [índice de planificación](docs/planificacion/README.md) antes de proponer cambios de negocio.
+2. Distinguí lo **confirmado** de lo **propuesto** y lo **pendiente**; no deduzcas decisiones desde el código existente.
+3. Aplicá las reglas de abajo recién cuando el desarrollo esté autorizado.
+
+## Reglas confirmadas para el desarrollo
+
+| Tema | Regla acordada |
+| --- | --- |
+| Idioma | Documentación en español; código en inglés. |
+| Arquitectura | Arquitectura limpia, bien estructurada y sin antipatrones. |
+| Comentarios | Sin comentarios de ningún tipo en el código. |
+| Pruebas | Unitarias, de integración y end-to-end, en un proyecto dedicado solo a pruebas. |
+| UI y end-to-end | Playwright para pruebas de interfaz y de extremo a extremo. |
+| Cantidad de pruebas | Sin cuota fija de 1000 pruebas: se recorta de forma continua para conservar solo las vitales y equilibradas (ver [P101](docs/planificacion/07-historial-preguntas.md#p101)). |
+| Calidad | Se valida con linter; las reglas de calidad se agregan al linter en lugar de crear skills. |
+| Flujo de trabajo | Cada agente o tarea usa su propio worktree, hace commit y sube un PR para aprobación, desde el inicio del desarrollo (ver [P103](docs/planificacion/07-historial-preguntas.md#p103)). |
+| Etapa actual | Solo documentar las reglas; no instalar, configurar ni desarrollar todavía (ver [P102](docs/planificacion/07-historial-preguntas.md#p102)). |
+
+## Manager y prompt de shadcn
+
+El proyecto Manager se creará en el futuro con el prompt exacto de shadcn registrado en [Reglas de desarrollo](docs/planificacion/08-desarrollo.md#prompt-del-manager). Uso futuro únicamente: no instala la skill ni crea la aplicación ahora.
+
+## Puntos pendientes
+
+| Punto | Estado |
+| --- | --- |
+| Continuación de «no puedes …» | **Pendiente:** la respuesta original quedó truncada; no se deduce ni se completa. |
+| Integración del Manager | **Pendiente:** integrar el Manager de Next.js en el monorepo sin reemplazar la tienda de TanStack Start. |
+| Ubicación del proyecto de pruebas y herramienta de linter | **Propuesta:** aún sin decisión; ver [Reglas de desarrollo](docs/planificacion/08-desarrollo.md). |
 
 ## Project Overview
 
@@ -39,7 +75,7 @@ This file provides context about the project for AI assistants.
 ## Project Structure
 
 ```
-mrconfetti-ecommerce/
+mrconfetti-core/
 ├── apps/
 │   ├── web/         # Frontend application
 │   └── server/      # Backend API
