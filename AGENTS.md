@@ -90,7 +90,7 @@ mrconfetti-core/
 
 - `bun install` - Install dependencies
 - `bun run dev:manager` - Manager (port 3002)
-- `bun run lint` - ESLint
+- `bun run lint` - Oxlint
 - `bun run test:e2e` - Playwright (Chromium)
 - `bun dev` - Start development server
 - `bun build` - Build for production

@@ -27,7 +27,7 @@ Copy each application's `.env.example` to `.env` when present and configure data
 
 El Manager usa Next.js y shadcn/ui en el puerto 3002. Ejecutá `bun run dev:manager` para iniciarlo por separado. La skill de shadcn se instala localmente con `npx skills add shadcn/ui --skill shadcn -a codex` y no forma parte de la aplicación.
 
-Consultá [la guía de desarrollo](docs/planificacion/08-desarrollo.md) para instalar Chromium y ejecutar ESLint, Vitest y Playwright.
+Consultá [la guía de desarrollo](docs/planificacion/08-desarrollo.md) para instalar Chromium y ejecutar Oxlint, Vitest y Playwright.
 
 ## Local development
 

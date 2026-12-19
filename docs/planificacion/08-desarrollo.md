@@ -12,7 +12,7 @@
 | Pruebas | Unitarias, de integración y end-to-end, en un proyecto dedicado solo a pruebas. | Confirmado |
 | Playwright | Herramienta para pruebas de interfaz y end-to-end. | Playwright en `apps/tests` |
 | Cantidad de pruebas | Sin cuota fija de 1000: crear pruebas y recortar de forma continua para conservar solo las vitales y útiles para el equilibrio y la mejora del sistema. | Confirmado en [P101](07-historial-preguntas.md#p101) |
-| Linter | Validar el código con linter; agregar los controles de calidad al linter en lugar de crear skills. | ESLint en la raíz |
+| Linter | Validar el código con linter; agregar los controles de calidad al linter en lugar de crear skills. | Oxlint en la raíz |
 | Flujo de trabajo | Cada agente o tarea trabaja en su propio worktree, luego hace commit y sube un PR para su aprobación. | Confirmado; aplica desde el desarrollo ([P103](07-historial-preguntas.md#p103)) |
 | Manager | Crear el proyecto Manager con el prompt exacto de shadcn registrado abajo. | `apps/manager` |
 | Resumen para agentes | Los puntos importantes se registran en `AGENTS.md` y en otros `.md`. | Confirmado; ver [AGENTS.md](../../AGENTS.md) |
@@ -64,7 +64,7 @@ Desde la raíz del monorepo, con Bun y Node.js:
 4. Ejecutá `bun run test:e2e` con el puerto 3002 libre. Playwright inicia el Manager.
 5. Para uso interactivo ejecutá `bun run dev:manager` y abrí http://localhost:3002. Para compilarlo usá `bun run --cwd apps/manager build`.
 
-ESLint controla errores en los paquetes y aplicaciones. La prohibición automática de comentarios se aplica al Manager y al proyecto de pruebas, no al código generado por Next.js. El código anterior conserva sus pruebas y directivas de Vitest.
+Oxlint valida `apps` y `packages` con `--deny-warnings`. Las reglas se configuran en `.oxlintrc.json`; `oxlint-plugin.mjs` conserva la regla `project/no-comments`. Para revisar solo el Manager ejecutá `bun run --cwd apps/manager lint`. La prohibición automática de comentarios se aplica al Manager y al proyecto de pruebas, no al código generado por Next.js. El código anterior conserva sus pruebas y directivas de Vitest.
 
 ## Propuestas a validar
 

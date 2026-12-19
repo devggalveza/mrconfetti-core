@@ -7,7 +7,7 @@
     "dev": "next dev -p 3002",
     "build": "next build",
     "start": "next start -p 3002",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "cd ../.. && oxlint apps/manager --deny-warnings",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "check-types": "tsc --noEmit"
   },
