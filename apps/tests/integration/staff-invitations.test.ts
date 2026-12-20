@@ -551,4 +551,60 @@ describe("staff invitation acceptance", () => {
     await expect(tableCounts(database.client)).resolves.toEqual(baseline);
     await expect(listRoles(database.client, "sales-1")).resolves.toEqual(["sales"]);
   });
+
+  it("reactivates a former administrator with only the invited sales role", async () => {
+    const database = await openDatabase();
+    await seedAdmin(database);
+    await seedUser(database.client, "admin-2", "admin2@example.test", true);
+    await seedInvitedStaff(database.client, {
+      userId: "admin-2",
+      invitationId: "inv-admin-2",
+      issuer: "admin-1",
+      roles: ["administration"],
+      createdAt: 2_000,
+    });
+    await deactivateStaffMember(database.client, { actorUserId: "admin-1", targetUserId: "admin-2", now: 5_000 });
+    const created = await create(database, { email: "admin2@example.test", roles: ["sales"], now: 7_000 });
+    const accepted = await accept(database, { token: created.token, userId: "admin-2", now: 8_000 });
+
+    expect(accepted).toEqual({ accepted: true, userId: "admin-2", roles: ["sales"] });
+    await expect(listRoles(database.client, "admin-2")).resolves.toEqual(["sales"]);
+    const audit = await row(
+      database.client,
+      "SELECT details FROM staff_audit_event WHERE event_type = ? AND target_invitation_id = ?",
+      ["staff.invitation.accepted", created.invitationId],
+    );
+    expect(JSON.parse(String(audit?.details))).toEqual({ roles: ["sales"], reactivated: true });
+  });
+
+  it("fails closed when reactivation does not replace the stored roles", async () => {
+    const database = await openDatabase();
+    await seedAdmin(database);
+    await seedUser(database.client, "admin-2", "admin2@example.test", true);
+    await seedInvitedStaff(database.client, {
+      userId: "admin-2",
+      invitationId: "inv-admin-2",
+      issuer: "admin-1",
+      roles: ["administration"],
+      createdAt: 2_000,
+    });
+    await deactivateStaffMember(database.client, { actorUserId: "admin-1", targetUserId: "admin-2", now: 5_000 });
+    const created = await create(database, { email: "admin2@example.test", roles: ["sales"], now: 7_000 });
+    await database.client.execute("DROP TRIGGER staff_membership_reactivation_roles");
+    const baseline = await tableCounts(database.client);
+
+    await expectCode(
+      accept(database, { token: created.token, userId: "admin-2", now: 8_000 }),
+      "PERSISTENCE_FAILED",
+    );
+    await expect(tableCounts(database.client)).resolves.toEqual(baseline);
+    await expect(listRoles(database.client, "admin-2")).resolves.toEqual(["administration"]);
+    await expectRow(database.client, "SELECT active FROM staff_membership WHERE user_id = ?", ["admin-2"], { active: 0 });
+    await expectRow(
+      database.client,
+      "SELECT accepted_by_user_id, accepted_at FROM staff_invitation WHERE id = ?",
+      [created.invitationId],
+      { accepted_by_user_id: null, accepted_at: null },
+    );
+  });
 });

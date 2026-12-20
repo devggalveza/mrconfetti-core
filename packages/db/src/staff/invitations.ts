@@ -293,6 +293,17 @@ export const acceptStaffInvitation = async (
         });
       }
     }
+    const storedRoleRows = await transaction.execute({
+      sql: "SELECT role FROM staff_membership_role WHERE user_id = ? ORDER BY role",
+      args: [userId],
+    });
+    const storedRoles = collectInvitationRoles(storedRoleRows.rows);
+    if (
+      storedRoles.length !== roles.length ||
+      storedRoles.some((role, index) => role !== roles[index])
+    ) {
+      throw new StaffInvitationError("PERSISTENCE_FAILED");
+    }
 
     await transaction.execute({
       sql: "INSERT INTO staff_audit_event (id, event_type, actor_user_id, target_user_id, target_invitation_id, occurred_at, details) VALUES (?, 'staff.invitation.accepted', ?, ?, ?, ?, ?)",
@@ -302,9 +313,9 @@ export const acceptStaffInvitation = async (
         userId,
         invitationId,
         now,
-        JSON.stringify({ roles, reactivated: membership !== undefined }),
+        JSON.stringify({ roles: storedRoles, reactivated: membership !== undefined }),
       ],
     });
-    return { accepted: true, userId, roles };
+    return { accepted: true, userId, roles: storedRoles };
   });
 };
