@@ -1,30 +1,33 @@
 # Arquitectura de referencia
 
-**Propuesta del boceto:** dos aplicaciones con un backend compartido. El Manager es una aplicación prevista, no una carpeta que ya exista en el repositorio.
+**Estado actual: preparación técnica.** El repositorio ya tiene una base modular, contratos API compartidos y pruebas; los módulos comerciales no están autorizados.
 
-| Área | Ubicación | Responsabilidad propuesta |
+## Estructura actual
+
+| Área | Ubicación | Responsabilidad actual |
 | --- | --- | --- |
-| Ecommerce | `apps/web` | Catálogo público, categorías, búsqueda, carrito, checkout, cuenta y pedidos del cliente. |
-| Manager | `apps/manager` (propuesta) | Productos, proveedores, compras, inventario, clientes, pedidos manuales y web, ventas, guías y usuarios internos. |
-| Backend | `apps/server` | Validar permisos, precios y disponibilidad; coordinar cambios de inventario y pedidos sin duplicar reglas por canal. |
+| Contratos API | `packages/api/src` | Esquemas Zod, contratos planos `healthRoute` y `privateRoute`, y documento OpenAPI compartido (`createOpenApiDocument`, `openApiDocument`). |
+| Servidor | `apps/server/src` | `app.ts` compone CORS, auth en `/api/auth/*`, módulos y raíz `/`; `index.ts` cablea entorno y Better Auth. `modules/system` expone `/health`, `/openapi.json` y `/docs`; `modules/private` expone `/private` con sesión. |
+| Pruebas | `apps/tests` | Vitest en `unit` (contratos) e `integration` (app HTTP); Playwright en `e2e`. |
+| Frontends | `apps/web`, `apps/manager` | Tienda en TanStack Start (`web`) y Manager en Next.js con shadcn/ui (`manager`). Sin lógica comercial nueva. |
+| Paquetes de soporte | `packages/auth`, `packages/db`, `packages/env` | Better Auth, Drizzle con SQLite y validación de entorno. |
 
-## Base técnica existente
+El stack y la evidencia de sus partes se consultan en [bts.jsonc](../../bts.jsonc); las versiones instaladas, en los manifiestos y `bun.lock`.
 
-El proyecto usa TypeScript, Bun y Turborepo. El frontend usa TanStack Start, Vite, Tailwind y shadcn/ui. El servidor usa Hono. El repositorio incluye paquetes para API/OpenAPI, autenticación con Better Auth y datos con Drizzle y SQLite. También contempla Zod, Typesense y Vitest.
+## Convenciones de extensión
 
-El stack se consulta en [bts.jsonc](../../bts.jsonc) y las versiones instaladas en los manifiestos y el archivo de bloqueo. El catálogo y el carrito existentes son puntos de partida, no evidencia de integración con existencias reales.
+- **Contrato primero:** definir esquemas Zod y la definición plana de ruta en `packages/api/src/contracts`; exportarla desde `packages/api/src/index.ts`. Si cambia el documento público, actualizar `document.ts` y `packages/api/src/openapi.json`.
+- **Rutas del servidor:** en `apps/server/src/modules/<módulo>/index.ts`, importar el contrato desde `@mrconfetti-core/api`, envolverlo con `createRoute` de `@hono/zod-openapi` y registrarlo con `app.openapi` sin duplicar definiciones inline.
+- **Dependencias y auth:** inyectar CORS y auth mediante `createApp`; conservar el montaje `/api/auth/*` y el reenvío de cabeceras. Las respuestas deben conservar status y cuerpo declarados por el contrato.
+- **Documentación pública:** `/openapi.json` sirve el documento compartido y `/docs` la referencia Scalar. No separar la definición pública del contrato.
+- **Código y pruebas:** código en inglés y sin comentarios; documentación en español. Agregar pruebas unitarias o de integración en `apps/tests`; validar con `bun run test`, `bun run --cwd apps/tests test`, typechecks por paquete y `bun run lint`.
 
-## Prácticas de desarrollo acordadas
+## Decisiones de negocio pendientes
 
-Las reglas para cuando empiece el desarrollo están en [Reglas de desarrollo](08-desarrollo.md): arquitectura limpia y sin antipatrones, código en inglés sin comentarios, pruebas unitarias, de integración y end-to-end en un proyecto dedicado, Playwright para interfaz y extremo a extremo, linter para validar calidad en lugar de skills, y un worktree, commit y PR por agente o tarea.
+- **Módulos comerciales:** catálogo, inventario, pedidos, compras, precios, clientes y ventas quedan para la etapa siguiente, con autorización explícita. La base técnica aislada del acceso del personal se rige por [Acceso interno](10-acceso-interno.md) y no autoriza módulos comerciales ni migraciones. No implementar lógica comercial a partir de ejemplos o del boceto.
+- **Alcance del Manager:** perfiles e invitación del personal confirmados en [Acceso interno](10-acceso-interno.md); faltan la matriz detallada de permisos, la validación de pagos por rol, el ciclo de vida de invitaciones y la creación de la primera cuenta de Administración.
+- **Operación y datos:** validar reglas de stock por canal, uso de SQLite en producción, búsqueda, almacenamiento de imágenes e integraciones según necesidades comprobadas.
 
-El proyecto base incluye Vitest. Playwright está confirmado para UI y pruebas de extremo a extremo. El Manager usa Next.js con shadcn/ui en `apps/manager`; la tienda conserva TanStack Start. `apps/tests` concentra las nuevas pruebas. Oxlint valida el código.
-
-## Decisiones técnicas por validar
-
-- Empezar con un backend modular, no microservicios. El Manager podría reutilizar TanStack Start, TypeScript y Vite sin copiar la interfaz de la tienda.
-- Centralizar la comprobación y reserva de existencias en una sola operación para que dos canales no comprometan la misma unidad.
-- Evaluar SQLite para producción según escrituras simultáneas, volumen, alojamiento, copias de seguridad y recuperación. No hay decisión de migrar a PostgreSQL.
-- Definir permisos de personal y clientes, almacenamiento de imágenes, búsqueda e integraciones según necesidades comprobadas.
+Las reglas de desarrollo acordadas están en [Reglas de desarrollo](08-desarrollo.md).
 
 [Volver al índice](README.md)

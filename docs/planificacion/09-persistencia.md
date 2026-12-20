@@ -1,0 +1,127 @@
+# Persistencia: modelo y convenciones
+
+**Estado: preparación técnica.** Ya están definidas y probadas las convenciones de valores y las reglas técnicas de integridad en SQLite. No hay migraciones, ni base de datos real, ni tablas comerciales. Este documento describe lo implementado; no es una política de negocio.
+
+## Camino rápido
+
+1. Importá los esquemas de valores desde `@mrconfetti-core/db/conventions`.
+2. Usá `@mrconfetti-core/db` solo si el entorno está configurado; importarlo valida `DATABASE_URL` y el resto del entorno del servidor.
+3. Para los esquemas Drizzle existentes importá los archivos concretos (`@mrconfetti-core/db/schema/task`, `@mrconfetti-core/db/schema/auth`).
+4. Comprobá el comportamiento con las pruebas de `apps/tests` (ver [Pruebas que sostienen estas reglas](#pruebas-que-sostienen-estas-reglas)).
+
+## Convenciones de valores (implementadas)
+
+| Concepto | Convención | Símbolo | Rechaza |
+| --- | --- | --- | --- |
+| Identificador | UUID canónico en texto | `OpaqueIdSchema` | Códigos legibles (`SKU-0001`, `prod_123`), UUID con espacios o sin guiones |
+| Dinero | Centavos como entero seguro con signo (±`Number.MAX_SAFE_INTEGER`) | `CentavosSchema` | Fracciones, `NaN`, `Infinity`, textos y valores fuera de rango |
+| Conversión decimal | Texto decimal exacto a centavos, sin redondeo | `decimalStringToCentavos` | Más de dos decimales, formatos inválidos (`,` `1e2`, `+`/`-` solos) y desbordes |
+| Fecha y hora | Milisegundos UTC desde la época, entero seguro dentro de ±`8_640_000_000_000_000` | `UtcEpochMsSchema` | Fracciones, textos y valores fuera de rango |
+| Fecha de calendario | Texto `YYYY-MM-DD` con día real del calendario | `CalendarDateSchema` | Fechas imposibles, bisiestos inválidos, horas o formatos abreviados |
+
+```ts
+import {
+  CalendarDateSchema,
+  CentavosSchema,
+  decimalStringToCentavos,
+  OpaqueIdSchema,
+  UtcEpochMsSchema,
+} from "@mrconfetti-core/db/conventions";
+
+OpaqueIdSchema.parse("550e8400-e29b-41d4-a716-446655440000");
+CentavosSchema.parse(12345);
+decimalStringToCentavos("123.45");
+UtcEpochMsSchema.parse(1_700_000_000_000);
+CalendarDateSchema.parse("2024-02-29");
+```
+
+`decimalStringToCentavos` acepta hasta dos decimales y lanza error ante entradas inválidas o fuera del rango seguro. La moneda confirmada por el negocio es el quetzal ([Compras y precios](06-compras-precios.md)); las convenciones no guardan un código de moneda.
+
+## Imports públicos actuales
+
+| Import | Archivo | Exporta |
+| --- | --- | --- |
+| `@mrconfetti-core/db` | `packages/db/src/index.ts` | `db`, cliente Drizzle con libsql y esquema |
+| `@mrconfetti-core/db/conventions` | `packages/db/src/conventions.ts` | `OpaqueIdSchema`, `CentavosSchema`, `UtcEpochMsSchema`, `CalendarDateSchema`, `decimalStringToCentavos` |
+| `@mrconfetti-core/db/tasks` | `packages/db/src/tasks.ts` | `Task`, `listTasks`, `createTask`, `setTaskCompleted`, `deleteTask` |
+| `@mrconfetti-core/db/schema/task` | `packages/db/src/schema/task.ts` | `task` |
+| `@mrconfetti-core/db/schema/auth` | `packages/db/src/schema/auth.ts` | `user`, `session`, `account`, `verification` y sus relaciones |
+
+El índice `packages/db/src/schema/index.ts` existe pero no es un subpath público: `@mrconfetti-core/db/schema` no resuelve. Importá los archivos concretos. Las pruebas de `apps/tests` importan el módulo de convenciones por ruta relativa (`../../../packages/db/src/conventions`) porque ese proyecto no depende de `@mrconfetti-core/db`.
+
+## Mapeo a SQLite (estado actual)
+
+| Concepto | Columna SQLite | Uso en los esquemas actuales |
+| --- | --- | --- |
+| Identificador opaco | `text` | `user.id`, `session.id`, `account.id`, `verification.id` (definidos por Better Auth) |
+| Booleano | `integer` 0/1 | `task.completed` con `mode: "boolean"` |
+| Fecha y hora | `integer` con milisegundos | `mode: "timestamp_ms"`, valor por defecto `cast(unixepoch('subsecond') * 1000 as integer)` |
+| Número autoincremental | `integer primary key` | `task.id` |
+| Referencia | clave foránea | `session.userId`, `account.userId` y `task.userId` con `onDelete: "cascade"` |
+| Unicidad | restricción `unique` | `user.email`, `session.token`, `task` no tiene columnas únicas |
+
+Los esquemas actuales son los de Better Auth y la tabla técnica `task`; no hay tablas comerciales. La convención de identificador opaco no se aplica todavía a `user.id` ni a `task.id`. El cliente `db` de `packages/db/src/index.ts` tampoco configura `PRAGMA foreign_keys`; verificarlo al habilitar la base real.
+
+## Restricciones de integridad y transacciones
+
+Comportamiento comprobado en SQLite aislado: las claves foráneas se activan por conexión con `PRAGMA foreign_keys = ON`, rechazan hijos huérfanos, `ON DELETE RESTRICT` bloquea el borrado de un padre referenciado, las restricciones `unique` y `check` rechazan filas inválidas y una transacción revierte todas las escrituras si una falla (`BEGIN` / `COMMIT` / `ROLLBACK`).
+
+Ejemplo aislado con `node:sqlite` en `:memory:`. No es la conexión de la aplicación ni una prueba de producción:
+
+```ts
+import { DatabaseSync } from "node:sqlite";
+
+const sqlite = new DatabaseSync(":memory:");
+sqlite.exec("PRAGMA foreign_keys = ON");
+sqlite.exec(`
+  CREATE TABLE parent (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE);
+  CREATE TABLE child (
+    id INTEGER PRIMARY KEY,
+    parent_id INTEGER NOT NULL REFERENCES parent(id) ON DELETE RESTRICT
+  );
+`);
+sqlite.exec("BEGIN");
+try {
+  sqlite.prepare("INSERT INTO parent (id, code) VALUES (?, ?)").run(1, "alpha");
+  sqlite.prepare("INSERT INTO child (id, parent_id) VALUES (?, ?)").run(10, 1);
+  sqlite.exec("COMMIT");
+} catch (error) {
+  sqlite.exec("ROLLBACK");
+  throw error;
+}
+sqlite.close();
+```
+
+Reglas técnicas acordadas en el ejemplo:
+
+- Una operación que escribe varias filas relacionadas corre dentro de una transacción explícita y revierte completa si una escritura falla.
+- Las referencias entre tablas se declaran con clave foránea; el borrado en cascada solo existe hoy en las tablas de sesión, cuenta y tarea respecto de `user`.
+- Cada conexión debe activar `PRAGMA foreign_keys = ON`; sin eso SQLite no aplica las claves foráneas.
+
+## Límites y pendientes
+
+| Tema | Estado |
+| --- | --- |
+| Producción | El ejemplo aislado en `:memory:` no demuestra el comportamiento del cliente libsql/Turso ni de una base real. |
+| Migraciones | No hay migraciones ni se ejecutaron `db:generate`, `db:push` o `db:migrate`; la preparación técnica no autoriza migraciones. |
+| Políticas comerciales | Catálogo, inventario, pedidos, compras, precios, clientes y ventas siguen pendientes de autorización; estas convenciones no fijan reglas de negocio. |
+| Redondeo | **Pendiente.** `decimalStringToCentavos` no redondea: rechaza más de dos decimales. Las fórmulas y el redondeo de precios siguen abiertos ([Compras y precios](06-compras-precios.md)). |
+| Zona horaria | **Pendiente.** Se guardan instantes UTC y fechas de calendario sin zona; no hay regla confirmada sobre la zona horaria de negocio (vencimientos, cortes diarios ni reservas). |
+| Reglas de borrado | **Pendiente.** No hay política confirmada de borrado lógico, retención o histórico para datos comerciales. `ON DELETE RESTRICT` es solo el comportamiento del ejemplo aislado. |
+
+## Pruebas que sostienen estas reglas
+
+| Archivo | Cubre |
+| --- | --- |
+| `apps/tests/unit/persistence-conventions.test.ts` | Identificadores, centavos, conversión decimal, epoch en milisegundos y fechas de calendario, con casos válidos e inválidos |
+| `apps/tests/integration/persistence-integrity.test.ts` | Claves foráneas explícitas, hijos huérfanos, `RESTRICT`, `unique`, `check`, reversión y confirmación de transacciones en SQLite `:memory:` |
+
+Se ejecutan con `bun run --cwd apps/tests test` (Vitest). Esta tarea de documentación no ejecutó suites.
+
+## Referencias
+
+- [Arquitectura de referencia](04-arquitectura.md)
+- [Compras y precios](06-compras-precios.md)
+- [Reglas de desarrollo](08-desarrollo.md)
+
+[Volver al índice](README.md)
