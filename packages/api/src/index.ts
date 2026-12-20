@@ -19,6 +19,25 @@ export type {
 } from "./contracts/private";
 
 export {
+  deactivateStaffMemberRoute,
+  DeactivateStaffMemberResponseSchema,
+  StaffCapabilitySchema,
+  StaffErrorResponseSchema,
+  StaffProfileResponseSchema,
+  StaffRoleSchema,
+  staffProfileRoute,
+} from "./contracts/staff";
+export type {
+  DeactivateStaffMemberResponse,
+  DeactivateStaffMemberRoute,
+  StaffCapability,
+  StaffErrorResponse,
+  StaffProfileResponse,
+  StaffProfileRoute,
+  StaffRole,
+} from "./contracts/staff";
+
+export {
   createOpenApiDocument,
   openApiDocument,
 } from "./document";

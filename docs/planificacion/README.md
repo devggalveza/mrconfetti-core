@@ -1,6 +1,6 @@
 # MrConfetti Core · Planificación
 
-**Fase: preparación técnica.** El desarrollo comercial, las migraciones y el despliegue no están autorizados.
+**Fase: preparación técnica.** El desarrollo comercial, el despliegue y las migraciones comerciales no están autorizados. El acceso interno del personal cuenta con un esquema Drizzle y una migración SQL de desarrollo aislada, sin historial aplicado ni base real (ver [Acceso interno](10-acceso-interno.md)).
 
 ## Ruta de lectura para agentes
 
