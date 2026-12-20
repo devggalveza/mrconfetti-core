@@ -1,6 +1,6 @@
 # Acceso interno del personal
 
-**Estado: base técnica aislada.** Quedan confirmados los perfiles, la combinación aditiva por persona y la invitación como única vía de acceso interno. La guarda ya se conecta a la sesión de Better Auth y a la membresía activa y verificada en la base configurada, con perfil propio y baja administrativa básica; las rutas de invitaciones, el aprovisionamiento de usuarios y las migraciones aplicadas siguen pendientes. Existe un esquema Drizzle y una migración SQL de desarrollo aislada, no aplicada a una base real, y no equivale a protección de producción.
+**Estado: base técnica aislada con rutas de invitaciones.** Quedan confirmados los perfiles, la combinación aditiva por persona y la invitación como única vía de acceso interno. La guarda se conecta a la sesión de Better Auth y a la membresía activa y verificada en la base configurada, con perfil propio, baja administrativa básica y rutas de creación y aceptación de invitaciones; el aprovisionamiento operativo de cuentas y las migraciones aplicadas siguen pendientes. Existe un esquema Drizzle y una migración SQL de desarrollo aislada, no aplicada a una base real, y no equivale a protección de producción.
 
 ## Decisiones confirmadas
 
@@ -37,12 +37,12 @@ No hay un perfil de Compras en las opciones confirmadas. Los textos son las resp
 | --- | --- |
 | Guarda | Inyectable; resuelve la sesión de Better Auth y consulta en la base la membresía activa y verificada del personal. Falla cerrada ante errores de consulta, membresía ausente, inactiva o no verificada. |
 | Respuestas | 401 sin sesión válida; 403 cuando la sesión no tiene acceso vigente o le falta el permiso requerido. |
-| Rutas internas | `GET /api/staff/me` devuelve el perfil propio con perfiles y capacidades; `POST /api/staff/members/{userId}/deactivate` requiere `staff:manage` y registra la baja en auditoría. Las rutas de invitaciones siguen pendientes. |
-| Aprovisionamiento | Sin creación de usuarios, invitaciones reales ni provisión de cuentas. |
+| Rutas internas | `GET /api/staff/me` devuelve el perfil propio con perfiles y capacidades; `POST /api/staff/members/{userId}/deactivate` requiere `staff:manage` y registra la baja en auditoría. `POST /api/staff/invitations` requiere `staff:manage`, toma el actor de la sesión y devuelve 201 con el enlace de aceptación y el token solo en el fragmento; `POST /api/staff/invitations/accept` requiere sesión sin membresía previa, valida el token de 43 caracteres base64url y devuelve 200 con `{ accepted: true }` exactamente. |
+| Aprovisionamiento | Creación de invitaciones vía API y aceptación por la cuenta verificada correspondiente; sin creación directa de usuarios, envío de correo real ni provisión de cuentas fuera de la invitación. |
 | Persistencia | Esquema Drizzle y migración SQL de desarrollo aislados en `packages/db/src/staff/`; sin historial aplicado ni base real, sin tablas comerciales. |
 | Esquema | `staff_bootstrap_history`, `staff_invitation` y `staff_invitation_role`, `staff_membership` y `staff_membership_role`, `staff_audit_event`; referencias restrictivas, digest único, roles normalizados, bootstrap verificado, reactivación con invitación distinta aceptada tras la baja y auditoría sin tokens. |
 
-La guarda y las rutas internas anteriores están conectadas a la sesión y a la base configurada, pero no cubren todavía invitaciones ni aprovisionamiento operativo. Este límite sigue vigente y no demuestra ni promete protección de producción.
+La guarda y las rutas internas anteriores están conectadas a la sesión y a la base configurada, incluidas las invitaciones; el origen del Manager se valida estrictamente para armar el enlace y hoy usa `CORS_ORIGIN`, por lo que producción necesita una configuración dedicada si el origen del Manager difiere. El aprovisionamiento operativo completo sigue pendiente y este límite no demuestra ni promete protección de producción.
 
 ## Preguntas pendientes
 
@@ -57,8 +57,8 @@ La guarda y las rutas internas anteriores están conectadas a la sesión y a la 
 ## Límites y exclusiones
 
 - No se implementan módulos comerciales ni reglas de negocio fuera del acceso técnico del personal.
-- No se agregan endpoints de invitaciones ni aprovisionamiento de cuentas reales; la migración SQL de desarrollo aislada no se aplica a una base real.
-- Las reglas de invitación y el historial inmutable del primer alta están modelados en el esquema, pero no hay flujo operativo cableado.
+- No se implementan envío real de correos, revocación, reenvío ni aprovisionamiento operativo de cuentas; la migración SQL de desarrollo aislada no se aplica a una base real.
+- Las reglas de invitación y el historial inmutable del primer alta están modelados y las invitaciones tienen rutas locales, pero el procedimiento operativo completo sigue pendiente.
 - No se afirma que el control esté desplegado ni que cubra todas las rutas o datos de producción.
 
 ## Referencias

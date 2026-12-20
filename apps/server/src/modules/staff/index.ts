@@ -1,10 +1,16 @@
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import { deactivateStaffMemberRoute, staffProfileRoute } from "@mrconfetti-core/api";
 import {
+  acceptStaffInvitationRoute,
+  createStaffInvitationRoute,
+} from "@mrconfetti-core/api/contracts/staff";
+import {
   isStaffLifecycleError,
   type StaffErrorCode,
   type StaffMembershipSnapshot,
 } from "@mrconfetti-core/db/staff/lifecycle";
+import type { StaffInvitationErrorCode } from "@mrconfetti-core/db/staff/invitations";
+import type { MiddlewareHandler } from "hono";
 
 import {
   STAFF_ROLES,
@@ -20,10 +26,36 @@ export type StaffDeactivation = (input: {
   targetUserId: string;
 }) => Promise<StaffMembershipSnapshot>;
 
+export type StaffInvitationCreated = {
+  invitationId: string;
+  token: string;
+  expiresAt: number;
+};
+
+export type StaffInvitationCreator = (input: {
+  actorUserId: string;
+  email: string;
+  roles: readonly StaffRole[];
+}) => Promise<StaffInvitationCreated>;
+
+export type StaffInvitationAccepted = {
+  accepted: true;
+  userId: string;
+  roles: readonly StaffRole[];
+};
+
+export type StaffInvitationAcceptor = (input: {
+  token: string;
+  userId: string;
+}) => Promise<StaffInvitationAccepted>;
+
 export type StaffRouteDependencies = {
   getSession: SessionLookup;
   getStaffMembership: StaffLookup;
   deactivateStaffMember: StaffDeactivation;
+  createStaffInvitation: StaffInvitationCreator;
+  acceptStaffInvitation: StaffInvitationAcceptor;
+  managerOrigin: string;
 };
 
 type UnknownRecord = Record<string, unknown>;
@@ -98,8 +130,88 @@ const ERROR_RESPONSES: Record<
   PERSISTENCE_FAILED: { status: 500, message: "Internal server error" },
 };
 
+const CREATE_INVITATION_ERROR_RESPONSES: Record<
+  StaffErrorCode,
+  { status: 400 | 403 | 409 | 500; message: string }
+> = {
+  INVALID_INPUT: { status: 400, message: "Invalid request" },
+  INVALID_DATABASE_PATH: { status: 500, message: "Internal server error" },
+  USER_NOT_FOUND: { status: 403, message: "Permission denied" },
+  USER_NOT_VERIFIED: { status: 403, message: "Permission denied" },
+  ALREADY_BOOTSTRAPPED: { status: 409, message: "Conflict" },
+  ACTOR_NOT_AUTHORIZED: { status: 403, message: "Permission denied" },
+  TARGET_NOT_FOUND: { status: 403, message: "Permission denied" },
+  TARGET_NOT_ACTIVE: { status: 409, message: "Staff member is not active" },
+  LAST_VERIFIED_ADMINISTRATOR: {
+    status: 409,
+    message: "Cannot deactivate the last active administrator",
+  },
+  FOREIGN_KEYS_DISABLED: { status: 500, message: "Internal server error" },
+  CONCURRENCY_CONFLICT: { status: 409, message: "Conflict" },
+  PERSISTENCE_FAILED: { status: 500, message: "Internal server error" },
+};
+
+const ACCEPT_INVITATION_ERROR_RESPONSES: Record<
+  StaffInvitationErrorCode,
+  { status: 400 | 403 | 409 | 410 | 500; message: string }
+> = {
+  INVALID_INPUT: { status: 400, message: "Invalid request" },
+  INVALID_DATABASE_PATH: { status: 500, message: "Internal server error" },
+  USER_NOT_FOUND: { status: 403, message: "Permission denied" },
+  USER_NOT_VERIFIED: { status: 403, message: "Permission denied" },
+  ALREADY_BOOTSTRAPPED: { status: 409, message: "Conflict" },
+  ACTOR_NOT_AUTHORIZED: { status: 403, message: "Permission denied" },
+  TARGET_NOT_FOUND: { status: 403, message: "Permission denied" },
+  TARGET_NOT_ACTIVE: { status: 409, message: "Staff member is not active" },
+  LAST_VERIFIED_ADMINISTRATOR: {
+    status: 409,
+    message: "Cannot deactivate the last active administrator",
+  },
+  FOREIGN_KEYS_DISABLED: { status: 500, message: "Internal server error" },
+  CONCURRENCY_CONFLICT: { status: 409, message: "Conflict" },
+  PERSISTENCE_FAILED: { status: 500, message: "Internal server error" },
+  INVITATION_NOT_FOUND: { status: 410, message: "Invitation is not available" },
+  INVITATION_EXPIRED: { status: 410, message: "Invitation is not available" },
+  INVITATION_ALREADY_USED: { status: 410, message: "Invitation is not available" },
+  EMAIL_MISMATCH: { status: 403, message: "Permission denied" },
+  INVITATION_NOT_APPLICABLE: { status: 409, message: "Invitation cannot be applied" },
+};
+
+function mapCreateInvitationError(error: unknown): {
+  status: 400 | 403 | 409 | 500;
+  message: string;
+} {
+  if (isStaffLifecycleError(error)) {
+    const mapped = CREATE_INVITATION_ERROR_RESPONSES[error.code];
+    if (mapped !== undefined) {
+      return mapped;
+    }
+  }
+  return { status: 500, message: "Internal server error" };
+}
+
+function mapAcceptInvitationError(error: unknown): {
+  status: 400 | 403 | 409 | 410 | 500;
+  message: string;
+} {
+  if (isStaffLifecycleError(error)) {
+    const mapped = ACCEPT_INVITATION_ERROR_RESPONSES[error.code as StaffInvitationErrorCode];
+    if (mapped !== undefined) {
+      return mapped;
+    }
+  }
+  return { status: 500, message: "Internal server error" };
+}
+
 export function registerStaffRoutes(app: OpenAPIHono, dependencies: StaffRouteDependencies) {
-  const { getSession, getStaffMembership, deactivateStaffMember } = dependencies;
+  const {
+    getSession,
+    getStaffMembership,
+    deactivateStaffMember,
+    createStaffInvitation,
+    acceptStaffInvitation,
+    managerOrigin,
+  } = dependencies;
 
   app.openapi(createRoute(staffProfileRoute), async (c) => {
     const userId = await readSessionUserId(getSession, c.req.raw.headers);
@@ -152,6 +264,57 @@ export function registerStaffRoutes(app: OpenAPIHono, dependencies: StaffRouteDe
           return c.json({ message: mapped.message }, mapped.status);
         }
         return c.json({ message: "Internal server error" }, 500);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...createStaffInvitationRoute, middleware: staffManageGuard }),
+    async (c) => {
+      const actorUserId = await readSessionUserId(getSession, c.req.raw.headers);
+      if (actorUserId === null) {
+        return c.json({ message: "Authentication required" }, 401);
+      }
+      const { email, roles } = c.req.valid("json");
+      try {
+        const created = await createStaffInvitation({ actorUserId, email, roles });
+        return c.json(
+          {
+            invitationId: created.invitationId,
+            expiresAt: created.expiresAt,
+            acceptanceLink: `${managerOrigin}/invitations/accept#token=${created.token}`,
+          },
+          201,
+        );
+      } catch (error) {
+        const mapped = mapCreateInvitationError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  const requireSession: MiddlewareHandler = async (c, next) => {
+    const userId = await readSessionUserId(getSession, c.req.raw.headers);
+    if (userId === null) {
+      return c.json({ message: "Authentication required" }, 401);
+    }
+    await next();
+  };
+
+  app.openapi(
+    createRoute({ ...acceptStaffInvitationRoute, middleware: requireSession }),
+    async (c) => {
+      const userId = await readSessionUserId(getSession, c.req.raw.headers);
+      if (userId === null) {
+        return c.json({ message: "Authentication required" }, 401);
+      }
+      const { token } = c.req.valid("json");
+      try {
+        await acceptStaffInvitation({ token, userId });
+        return c.json({ accepted: true as const }, 200);
+      } catch (error) {
+        const mapped = mapAcceptInvitationError(error);
+        return c.json({ message: mapped.message }, mapped.status);
       }
     },
   );

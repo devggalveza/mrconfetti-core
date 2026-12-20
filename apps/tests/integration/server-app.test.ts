@@ -50,6 +50,8 @@ describe("default server application", () => {
       "/private",
       "/api/staff/me",
       "/api/staff/members/{userId}/deactivate",
+      "/api/staff/invitations",
+      "/api/staff/invitations/accept",
     ]);
     expect(document).toEqual(createOpenApiDocument());
     expect(document.paths[healthRoute.path][healthRoute.method].tags).toEqual(healthRoute.tags);
@@ -247,6 +249,8 @@ describe("createApp", () => {
       "/private",
       "/api/staff/me",
       "/api/staff/members/{userId}/deactivate",
+      "/api/staff/invitations",
+      "/api/staff/invitations/accept",
     ]);
 
     const cors = await app.request("/health", {

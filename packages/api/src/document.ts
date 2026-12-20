@@ -2,6 +2,12 @@ import type { ResponseConfig } from "@asteasolutions/zod-to-openapi";
 
 import { privateRoute, PrivateDataResponseSchema, UnauthorizedResponseSchema } from "./contracts/private";
 import {
+  AcceptStaffInvitationBodySchema,
+  AcceptStaffInvitationResponseSchema,
+  acceptStaffInvitationRoute,
+  CreateStaffInvitationBodySchema,
+  CreateStaffInvitationResponseSchema,
+  createStaffInvitationRoute,
   deactivateStaffMemberRoute,
   DeactivateStaffMemberResponseSchema,
   StaffErrorResponseSchema,
@@ -16,6 +22,10 @@ const componentSchemas = {
   UnauthorizedResponse: UnauthorizedResponseSchema,
   StaffProfileResponse: StaffProfileResponseSchema,
   DeactivateStaffMemberResponse: DeactivateStaffMemberResponseSchema,
+  CreateStaffInvitationRequest: CreateStaffInvitationBodySchema,
+  CreateStaffInvitationResponse: CreateStaffInvitationResponseSchema,
+  AcceptStaffInvitationRequest: AcceptStaffInvitationBodySchema,
+  AcceptStaffInvitationResponse: AcceptStaffInvitationResponseSchema,
   StaffErrorResponse: StaffErrorResponseSchema,
 };
 
@@ -23,6 +33,15 @@ type ComponentSchemaName = keyof typeof componentSchemas;
 
 type OpenApiResponse = {
   description: string;
+  content: {
+    "application/json": {
+      schema: { $ref: string };
+    };
+  };
+};
+
+type OpenApiRequestBody = {
+  required: true;
   content: {
     "application/json": {
       schema: { $ref: string };
@@ -73,6 +92,44 @@ type DeactivateStaffMemberOperation = {
     "404": OpenApiResponse;
     "409": OpenApiResponse;
     "500": OpenApiResponse;
+  };
+};
+
+type CreateStaffInvitationOperation = {
+  tags: string[];
+  security: Array<Record<string, string[]>>;
+  requestBody: OpenApiRequestBody;
+  responses: {
+    "201": OpenApiResponse;
+    "400": OpenApiResponse;
+    "401": OpenApiResponse;
+    "403": OpenApiResponse;
+    "409": OpenApiResponse;
+    "500": OpenApiResponse;
+  };
+};
+
+type AcceptStaffInvitationOperation = {
+  tags: string[];
+  security: Array<Record<string, string[]>>;
+  requestBody: OpenApiRequestBody;
+  responses: {
+    "200": OpenApiResponse;
+    "400": OpenApiResponse;
+    "401": OpenApiResponse;
+    "403": OpenApiResponse;
+    "409": OpenApiResponse;
+    "410": OpenApiResponse;
+    "500": OpenApiResponse;
+  };
+};
+
+type StaffInvitationRequestBody = {
+  required: true;
+  content: {
+    "application/json": {
+      schema: unknown;
+    };
   };
 };
 
@@ -171,6 +228,50 @@ function createDeactivateStaffMemberOperation(): DeactivateStaffMemberOperation 
   };
 }
 
+function toOpenApiRequestBody(body: StaffInvitationRequestBody): OpenApiRequestBody {
+  return {
+    required: true,
+    content: {
+      "application/json": {
+        schema: toSchemaReference(body.content["application/json"].schema),
+      },
+    },
+  };
+}
+
+function createCreateStaffInvitationOperation(): CreateStaffInvitationOperation {
+  return {
+    tags: [...createStaffInvitationRoute.tags],
+    security: cloneSecurity(createStaffInvitationRoute.security),
+    requestBody: toOpenApiRequestBody(createStaffInvitationRoute.request.body),
+    responses: {
+      "201": toOpenApiResponse(createStaffInvitationRoute.responses[201]),
+      "400": toOpenApiResponse(createStaffInvitationRoute.responses[400]),
+      "401": toOpenApiResponse(createStaffInvitationRoute.responses[401]),
+      "403": toOpenApiResponse(createStaffInvitationRoute.responses[403]),
+      "409": toOpenApiResponse(createStaffInvitationRoute.responses[409]),
+      "500": toOpenApiResponse(createStaffInvitationRoute.responses[500]),
+    },
+  };
+}
+
+function createAcceptStaffInvitationOperation(): AcceptStaffInvitationOperation {
+  return {
+    tags: [...acceptStaffInvitationRoute.tags],
+    security: cloneSecurity(acceptStaffInvitationRoute.security),
+    requestBody: toOpenApiRequestBody(acceptStaffInvitationRoute.request.body),
+    responses: {
+      "200": toOpenApiResponse(acceptStaffInvitationRoute.responses[200]),
+      "400": toOpenApiResponse(acceptStaffInvitationRoute.responses[400]),
+      "401": toOpenApiResponse(acceptStaffInvitationRoute.responses[401]),
+      "403": toOpenApiResponse(acceptStaffInvitationRoute.responses[403]),
+      "409": toOpenApiResponse(acceptStaffInvitationRoute.responses[409]),
+      "410": toOpenApiResponse(acceptStaffInvitationRoute.responses[410]),
+      "500": toOpenApiResponse(acceptStaffInvitationRoute.responses[500]),
+    },
+  };
+}
+
 function createComponents() {
   return {
     schemas: {
@@ -258,6 +359,45 @@ function createComponents() {
           },
         },
       },
+      CreateStaffInvitationRequest: {
+        type: "object",
+        required: ["email", "roles"],
+        properties: {
+          email: { type: "string", minLength: 3, maxLength: 320 },
+          roles: {
+            type: "array",
+            minItems: 1,
+            maxItems: 3,
+            items: {
+              type: "string",
+              enum: ["administration", "sales", "fulfillment"],
+            },
+          },
+        },
+      },
+      CreateStaffInvitationResponse: {
+        type: "object",
+        required: ["invitationId", "expiresAt", "acceptanceLink"],
+        properties: {
+          invitationId: { type: "string" },
+          expiresAt: { type: "integer" },
+          acceptanceLink: { type: "string" },
+        },
+      },
+      AcceptStaffInvitationRequest: {
+        type: "object",
+        required: ["token"],
+        properties: {
+          token: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" },
+        },
+      },
+      AcceptStaffInvitationResponse: {
+        type: "object",
+        required: ["accepted"],
+        properties: {
+          accepted: { type: "boolean", enum: [true] },
+        },
+      },
       StaffErrorResponse: {
         type: "object",
         required: ["message"],
@@ -301,6 +441,12 @@ export function createOpenApiDocument() {
       },
       [deactivateStaffMemberRoute.path]: {
         [deactivateStaffMemberRoute.method]: createDeactivateStaffMemberOperation(),
+      },
+      [createStaffInvitationRoute.path]: {
+        [createStaffInvitationRoute.method]: createCreateStaffInvitationOperation(),
+      },
+      [acceptStaffInvitationRoute.path]: {
+        [acceptStaffInvitationRoute.method]: createAcceptStaffInvitationOperation(),
       },
     },
     components: createComponents(),

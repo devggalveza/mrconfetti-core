@@ -154,8 +154,14 @@ export default function AcceptInvitationPage() {
       if (response.status === 200) {
         const payload: unknown = await response.json().catch(() => null);
         accepted = isRecord(payload) && payload.accepted === true;
+        setStage(accepted ? "accepted" : "accept-rejected");
+      } else if (response.status === 401) {
+        setStage("needs-session");
+      } else if (response.status === 429 || response.status >= 500) {
+        setStage("accept-unavailable");
+      } else {
+        setStage("accept-rejected");
       }
-      setStage(accepted ? "accepted" : "accept-rejected");
     } catch {
       setStage("accept-unavailable");
     } finally {

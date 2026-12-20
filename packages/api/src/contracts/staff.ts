@@ -159,3 +159,180 @@ export const deactivateStaffMemberRoute = {
 } satisfies RouteConfig;
 
 export type DeactivateStaffMemberRoute = typeof deactivateStaffMemberRoute;
+
+export const CreateStaffInvitationBodySchema = z.object({
+  email: z.string().min(3).max(320),
+  roles: z.array(StaffRoleSchema).min(1).max(3),
+});
+
+export type CreateStaffInvitationBody = z.infer<typeof CreateStaffInvitationBodySchema>;
+
+export const CreateStaffInvitationResponseSchema = z
+  .object({
+    invitationId: z.string().min(1),
+    expiresAt: z.number().int(),
+    acceptanceLink: z.string().min(1),
+  })
+  .openapi("CreateStaffInvitationResponse");
+
+export type CreateStaffInvitationResponse = z.infer<typeof CreateStaffInvitationResponseSchema>;
+
+export const AcceptStaffInvitationBodySchema = z.object({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+
+export type AcceptStaffInvitationBody = z.infer<typeof AcceptStaffInvitationBodySchema>;
+
+export const AcceptStaffInvitationResponseSchema = z
+  .object({
+    accepted: z.literal(true),
+  })
+  .openapi("AcceptStaffInvitationResponse");
+
+export type AcceptStaffInvitationResponse = z.infer<typeof AcceptStaffInvitationResponseSchema>;
+
+export const createStaffInvitationRoute = {
+  method: "post" as const,
+  path: "/api/staff/invitations" as const,
+  tags: ["Staff"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: CreateStaffInvitationBodySchema,
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Staff invitation created",
+      content: {
+        "application/json": {
+          schema: CreateStaffInvitationResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: "Invalid request",
+      content: {
+        "application/json": {
+          schema: StaffErrorResponseSchema,
+        },
+      },
+    },
+    401: {
+      description: "Authentication required",
+      content: {
+        "application/json": {
+          schema: UnauthorizedResponseSchema,
+        },
+      },
+    },
+    403: {
+      description: "Permission denied",
+      content: {
+        "application/json": {
+          schema: StaffErrorResponseSchema,
+        },
+      },
+    },
+    409: {
+      description: "Staff state conflict",
+      content: {
+        "application/json": {
+          schema: StaffErrorResponseSchema,
+        },
+      },
+    },
+    500: {
+      description: "Internal server error",
+      content: {
+        "application/json": {
+          schema: StaffErrorResponseSchema,
+        },
+      },
+    },
+  },
+} satisfies RouteConfig;
+
+export type CreateStaffInvitationRoute = typeof createStaffInvitationRoute;
+
+export const acceptStaffInvitationRoute = {
+  method: "post" as const,
+  path: "/api/staff/invitations/accept" as const,
+  tags: ["Staff"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: AcceptStaffInvitationBodySchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Staff invitation accepted",
+      content: {
+        "application/json": {
+          schema: AcceptStaffInvitationResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: "Invalid request",
+      content: {
+        "application/json": {
+          schema: StaffErrorResponseSchema,
+        },
+      },
+    },
+    401: {
+      description: "Authentication required",
+      content: {
+        "application/json": {
+          schema: UnauthorizedResponseSchema,
+        },
+      },
+    },
+    403: {
+      description: "Permission denied",
+      content: {
+        "application/json": {
+          schema: StaffErrorResponseSchema,
+        },
+      },
+    },
+    409: {
+      description: "Staff state conflict",
+      content: {
+        "application/json": {
+          schema: StaffErrorResponseSchema,
+        },
+      },
+    },
+    410: {
+      description: "Invitation not available",
+      content: {
+        "application/json": {
+          schema: StaffErrorResponseSchema,
+        },
+      },
+    },
+    500: {
+      description: "Internal server error",
+      content: {
+        "application/json": {
+          schema: StaffErrorResponseSchema,
+        },
+      },
+    },
+  },
+} satisfies RouteConfig;
+
+export type AcceptStaffInvitationRoute = typeof acceptStaffInvitationRoute;

@@ -247,6 +247,9 @@ for (const scenario of [
   { name: "a non-accepted payload", status: 200, body: { accepted: false }, expected: /no se pudo aceptar/i },
   { name: "a non-200 success payload", status: 201, body: { accepted: true }, expected: /no se pudo aceptar/i },
   { name: "a redirect response", status: 302, body: null, expected: /no pudimos conectar/i },
+  { name: "an unauthorized acceptance response", status: 401, body: { error: "private-auth-detail" }, expected: /iniciar sesión/i },
+  { name: "a rate limited acceptance response", status: 429, body: { error: "private-rate-detail" }, expected: /no pudimos conectar/i },
+  { name: "a failing acceptance service", status: 503, body: { error: "private-service-detail" }, expected: /no pudimos conectar/i },
 ]) {
   test(`reports ${scenario.name} without leaking details`, async ({ page }) => {
     let acceptRequests = 0;
