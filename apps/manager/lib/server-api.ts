@@ -1,5 +1,25 @@
 export type SessionResult = "verified" | "needs-session" | "needs-verification" | "unavailable";
 export type StaffAccessResult = "member" | "needs-session" | "forbidden" | "unavailable";
+export type SessionUser = {
+  id: string;
+  email: string;
+  name: string | null;
+};
+export type SessionState = {
+  result: SessionResult;
+  user: SessionUser | null;
+};
+export type StaffRole = "administration" | "sales" | "fulfillment";
+export type StaffProfile = {
+  userId: string;
+  roles: StaffRole[];
+  capabilities: string[];
+};
+export type StaffProfileResult =
+  | { status: "member"; profile: StaffProfile }
+  | { status: "needs-session" }
+  | { status: "forbidden" }
+  | { status: "unavailable" };
 export type SignInOutcome =
   | "verified"
   | "unverified"
@@ -45,9 +65,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const STAFF_ROLES: StaffRole[] = ["administration", "sales", "fulfillment"];
+
 export const API_BASE = resolveApiBase();
 
-export async function loadSession(base: string): Promise<SessionResult> {
+export async function loadSessionState(base: string): Promise<SessionState> {
   try {
     const response = await fetch(`${base}/api/auth/get-session`, {
       method: "GET",
@@ -56,25 +78,40 @@ export async function loadSession(base: string): Promise<SessionResult> {
       redirect: "error",
     });
     if (response.status === 401) {
-      return "needs-session";
+      return { result: "needs-session", user: null };
     }
     if (response.status !== 200) {
-      return "unavailable";
+      return { result: "unavailable", user: null };
     }
     const data: unknown = await response.json();
     if (data === null) {
-      return "needs-session";
+      return { result: "needs-session", user: null };
     }
     if (!isRecord(data) || !isRecord(data.user)) {
-      return "unavailable";
+      return { result: "unavailable", user: null };
     }
-    return data.user.emailVerified === true ? "verified" : "needs-verification";
+    if (data.user.emailVerified !== true) {
+      return { result: "needs-verification", user: null };
+    }
+    if (typeof data.user.id !== "string" || typeof data.user.email !== "string") {
+      return { result: "verified", user: null };
+    }
+    const name = typeof data.user.name === "string" ? data.user.name : null;
+    return {
+      result: "verified",
+      user: { id: data.user.id, email: data.user.email, name },
+    };
   } catch {
-    return "unavailable";
+    return { result: "unavailable", user: null };
   }
 }
 
-export async function checkStaffAccess(base: string): Promise<StaffAccessResult> {
+export async function loadSession(base: string): Promise<SessionResult> {
+  const { result } = await loadSessionState(base);
+  return result;
+}
+
+export async function loadStaffProfile(base: string): Promise<StaffProfileResult> {
   try {
     const response = await fetch(`${base}/api/staff/me`, {
       method: "GET",
@@ -83,22 +120,47 @@ export async function checkStaffAccess(base: string): Promise<StaffAccessResult>
       redirect: "error",
     });
     if (response.status === 401) {
-      return "needs-session";
+      return { status: "needs-session" };
     }
     if (response.status === 403) {
-      return "forbidden";
+      return { status: "forbidden" };
     }
     if (response.status !== 200) {
-      return "unavailable";
+      return { status: "unavailable" };
     }
     const data: unknown = await response.json();
     if (!isRecord(data) || typeof data.userId !== "string" || !Array.isArray(data.roles)) {
-      return "unavailable";
+      return { status: "unavailable" };
     }
-    return "member";
+    const roles = data.roles.filter((role): role is StaffRole =>
+      typeof role === "string" && STAFF_ROLES.some((allowed) => allowed === role),
+    );
+    if (roles.length !== data.roles.length) {
+      return { status: "unavailable" };
+    }
+    let capabilities: string[] = [];
+    const rawCapabilities: unknown = data.capabilities;
+    if (rawCapabilities !== undefined) {
+      if (
+        !Array.isArray(rawCapabilities) ||
+        !rawCapabilities.every((capability): capability is string => typeof capability === "string")
+      ) {
+        return { status: "unavailable" };
+      }
+      capabilities = rawCapabilities;
+    }
+    return {
+      status: "member",
+      profile: { userId: data.userId, roles, capabilities },
+    };
   } catch {
-    return "unavailable";
+    return { status: "unavailable" };
   }
+}
+
+export async function checkStaffAccess(base: string): Promise<StaffAccessResult> {
+  const result = await loadStaffProfile(base);
+  return result.status;
 }
 
 export async function signOut(base: string): Promise<boolean> {

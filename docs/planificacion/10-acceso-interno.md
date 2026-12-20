@@ -52,6 +52,7 @@ La guarda y las rutas internas anteriores están conectadas a la sesión y a la 
 | Cierre de sesión | El botón «Cerrar sesión» solicita `POST /api/auth/sign-out` con credenciales incluidas y vuelve a `/login`. |
 | Guarda de rutas | Las pantallas del Manager comprueban la sesión de Better Auth; sin sesión o con correo sin verificar redirigen a `/login`. Con sesión verificada consultan `GET /api/staff/me` y, sin membresía activa, redirigen a `/sin-acceso`. |
 | Sin acceso | `/sin-acceso` muestra un mensaje claro sin detallar rutas ni contenidos internos y ofrece cerrar la sesión. |
+| Mi perfil | `/perfil` es una pantalla protegida por la guarda que muestra los datos propios de la sesión y los perfiles asignados devueltos por `GET /api/staff/me`, sin contenido interno antes de resolver la guarda y falla cerrada ante errores; el inicio enlaza a ella y mantiene disponible el cierre de sesión. |
 | Invitaciones | `/invitations/accept` sigue disponible para cuentas invitadas que todavía no tienen membresía y conserva su comprobación de sesión y correo verificado. |
 
 ## Preguntas pendientes

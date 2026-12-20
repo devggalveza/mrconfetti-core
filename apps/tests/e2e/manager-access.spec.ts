@@ -21,12 +21,16 @@ type MockUser = {
   name: string | null;
 };
 
+type ApiFailure = "network" | "server-error" | "malformed-json";
+
 type MockApiOptions = {
   user: MockUser;
   signedIn?: boolean;
   password?: string;
   staffStatus?: number;
   staffBody?: unknown;
+  sessionFailure?: ApiFailure;
+  staffFailure?: ApiFailure;
 };
 
 const ACTIVE_STAFF = {
@@ -63,6 +67,30 @@ async function fulfillJson(route: Route, status: number, body: unknown) {
     headers: { ...corsHeaders(route), "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+async function fulfillRaw(route: Route, status: number, body: string) {
+  await route.fulfill({
+    status,
+    headers: { ...corsHeaders(route), "content-type": "application/json" },
+    body,
+  });
+}
+
+async function applyFailure(route: Route, failure: ApiFailure | undefined, detail: string) {
+  if (failure === "network") {
+    await route.abort("failed");
+    return true;
+  }
+  if (failure === "server-error") {
+    await fulfillJson(route, 503, { error: detail });
+    return true;
+  }
+  if (failure === "malformed-json") {
+    await fulfillRaw(route, 200, "{not-json");
+    return true;
+  }
+  return false;
 }
 
 async function trackRequests(page: Page) {
@@ -103,6 +131,9 @@ async function openMockApi(page: Page, options: MockApiOptions) {
       return;
     }
     counts.session += 1;
+    if (await applyFailure(route, options.sessionFailure, "private-session-detail")) {
+      return;
+    }
     if (!state.signedIn) {
       await fulfillJson(route, 200, null);
       return;
@@ -152,6 +183,9 @@ async function openMockApi(page: Page, options: MockApiOptions) {
       return;
     }
     counts.staffProfile += 1;
+    if (await applyFailure(route, options.staffFailure, "private-staff-detail")) {
+      return;
+    }
     if (!state.signedIn) {
       await fulfillJson(route, 401, { message: "Authentication required" });
       return;
@@ -312,6 +346,120 @@ test("redirects a signed-in non-member to sin acceso without internal content an
   await expect(page.getByRole("heading", { name: "Sin acceso" })).toHaveCount(0);
   expect(state.signedIn).toBe(false);
   expect(counts.signOut).toBe(1);
+});
+
+for (const scenario of [
+  { name: "a network failure", failure: "network" },
+  { name: "a non-2xx response", failure: "server-error" },
+  { name: "malformed JSON", failure: "malformed-json" },
+] as const) {
+  test(`redirects to login without internal content on ${scenario.name} from the session request`, async ({ page }) => {
+    const { counts } = await openMockApi(page, {
+      user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+      signedIn: true,
+      sessionFailure: scenario.failure,
+    });
+
+    await page.goto("/");
+
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Mi perfil" })).toHaveCount(0);
+    expect(counts.staffProfile).toBe(0);
+    expect(await page.content()).not.toContain("private-session-detail");
+  });
+
+  test(`redirects to sin acceso without internal content on ${scenario.name} from the staff profile request`, async ({ page }) => {
+    const { counts } = await openMockApi(page, {
+      user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+      signedIn: true,
+      staffFailure: scenario.failure,
+    });
+
+    await page.goto("/");
+
+    await expect(page).toHaveURL(/\/sin-acceso$/);
+    await expect(page.getByRole("heading", { name: "Sin acceso" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
+    await expect(page.getByRole("link")).toHaveCount(0);
+    expect(counts.staffProfile).toBe(1);
+    expect(await page.content()).not.toContain("private-staff-detail");
+  });
+}
+
+test("redirects unauthenticated manager profile pages to login", async ({ page }) => {
+  const { counts } = await openMockApi(page, {
+    user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+  });
+
+  await page.goto("/perfil");
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mi perfil" })).toHaveCount(0);
+  expect(counts.staffProfile).toBe(0);
+});
+
+test("links to mi perfil from home and shows only the caller's own data and assigned roles", async ({ page }) => {
+  const { counts } = await openMockApi(page, {
+    user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+    signedIn: true,
+    staffBody: {
+      userId: "user-1",
+      roles: ["administration", "sales"],
+      capabilities: ["staff:manage", "catalog:read"],
+    },
+  });
+
+  await page.goto("/");
+  const profileLink = page.getByRole("link", { name: "Mi perfil" });
+  await expect(profileLink).toHaveAttribute("href", "/perfil");
+  await profileLink.click();
+
+  await expect(page).toHaveURL(/\/perfil$/);
+  await expect(page.getByRole("heading", { name: "Mi perfil" })).toBeVisible();
+  await expect(page.getByText("Persona")).toBeVisible();
+  await expect(page.getByText("member@example.test")).toBeVisible();
+  await expect(page.getByText("Administración")).toBeVisible();
+  await expect(page.getByText("Atención y ventas")).toBeVisible();
+  await expect(page.getByText("Preparación y despacho")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
+  expect(counts.staffProfile).toBeGreaterThanOrEqual(2);
+});
+
+test("does not render internal profile content before the guard resolves", async ({ page }) => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(SESSION_PATH, async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await fulfillPreflight(route);
+      return;
+    }
+    await gate;
+    await fulfillJson(route, 200, {
+      user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+      session: { id: "session-1" },
+    });
+  });
+  await page.route(STAFF_PROFILE_PATH, async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await fulfillPreflight(route);
+      return;
+    }
+    await fulfillJson(route, 200, ACTIVE_STAFF);
+  });
+
+  const navigation = page.goto("/perfil");
+  await expect(page.getByRole("status")).toContainText("Verificando acceso");
+  await expect(page.getByRole("heading", { name: "Mi perfil" })).toHaveCount(0);
+  await expect(page.getByText("member@example.test")).toHaveCount(0);
+  await expect(page.getByText("Administración")).toHaveCount(0);
+  release();
+  await navigation;
+  await expect(page.getByRole("heading", { name: "Mi perfil" })).toBeVisible();
 });
 
 test("ends the session with the logout button on the manager home", async ({ page }) => {
