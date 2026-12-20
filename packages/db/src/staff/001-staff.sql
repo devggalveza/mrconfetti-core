@@ -98,6 +98,16 @@ BEGIN
   SELECT RAISE(ABORT, 'staff bootstrap requires a verified user');
 END;
 
+CREATE TRIGGER IF NOT EXISTS staff_bootstrap_history_insert_no_collision
+BEFORE INSERT ON staff_bootstrap_history
+WHEN EXISTS (
+  SELECT 1 FROM staff_bootstrap_history
+  WHERE singleton = NEW.singleton OR user_id = NEW.user_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'staff bootstrap history already exists');
+END;
+
 CREATE TRIGGER IF NOT EXISTS staff_bootstrap_history_no_update
 BEFORE UPDATE ON staff_bootstrap_history
 BEGIN
@@ -122,6 +132,25 @@ WHEN NOT EXISTS (
 )
 BEGIN
   SELECT RAISE(ABORT, 'staff invitation issuer must be an active administrator');
+END;
+
+CREATE TRIGGER IF NOT EXISTS staff_invitation_insert_pending
+BEFORE INSERT ON staff_invitation
+WHEN NEW.accepted_by_user_id IS NOT NULL
+  OR NEW.accepted_at IS NOT NULL
+  OR NEW.revoked_at IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'staff invitation insert must be pending');
+END;
+
+CREATE TRIGGER IF NOT EXISTS staff_invitation_insert_no_collision
+BEFORE INSERT ON staff_invitation
+WHEN EXISTS (
+  SELECT 1 FROM staff_invitation
+  WHERE id = NEW.id OR token_digest = NEW.token_digest
+)
+BEGIN
+  SELECT RAISE(ABORT, 'staff invitation id or digest already exists');
 END;
 
 CREATE TRIGGER IF NOT EXISTS staff_invitation_core_immutable
@@ -169,7 +198,7 @@ BEFORE UPDATE ON staff_invitation_role
 WHEN EXISTS (
   SELECT 1
   FROM staff_invitation
-  WHERE id = OLD.invitation_id
+  WHERE id IN (OLD.invitation_id, NEW.invitation_id)
     AND (accepted_at IS NOT NULL OR revoked_at IS NOT NULL)
 )
 BEGIN
@@ -289,6 +318,80 @@ BEGIN
   SELECT RAISE(ABORT, 'staff membership cannot be deleted');
 END;
 
+CREATE TRIGGER IF NOT EXISTS staff_membership_insert_no_collision
+BEFORE INSERT ON staff_membership
+WHEN EXISTS (SELECT 1 FROM staff_membership WHERE user_id = NEW.user_id)
+BEGIN
+  SELECT RAISE(ABORT, 'staff membership already exists');
+END;
+
+CREATE TRIGGER IF NOT EXISTS staff_membership_role_insert_authorized
+BEFORE INSERT ON staff_membership_role
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM staff_membership AS membership
+  WHERE membership.user_id = NEW.user_id
+    AND (
+      (membership.provenance = 'bootstrap' AND NEW.role = 'administration')
+      OR (
+        membership.provenance = 'invitation'
+        AND EXISTS (
+          SELECT 1
+          FROM staff_invitation AS invitation
+          JOIN staff_invitation_role AS invitation_role
+            ON invitation_role.invitation_id = invitation.id
+          WHERE invitation.id = membership.invitation_id
+            AND invitation.accepted_by_user_id = membership.user_id
+            AND invitation.accepted_at IS NOT NULL
+            AND invitation.revoked_at IS NULL
+            AND invitation_role.role = NEW.role
+        )
+      )
+    )
+)
+BEGIN
+  SELECT RAISE(ABORT, 'staff membership role is not authorized');
+END;
+
+CREATE TRIGGER IF NOT EXISTS staff_membership_role_update_authorized
+BEFORE UPDATE ON staff_membership_role
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM staff_membership AS membership
+  WHERE membership.user_id = NEW.user_id
+    AND (
+      (membership.provenance = 'bootstrap' AND NEW.role = 'administration')
+      OR (
+        membership.provenance = 'invitation'
+        AND EXISTS (
+          SELECT 1
+          FROM staff_invitation AS invitation
+          JOIN staff_invitation_role AS invitation_role
+            ON invitation_role.invitation_id = invitation.id
+          WHERE invitation.id = membership.invitation_id
+            AND invitation.accepted_by_user_id = membership.user_id
+            AND invitation.accepted_at IS NOT NULL
+            AND invitation.revoked_at IS NULL
+            AND invitation_role.role = NEW.role
+        )
+      )
+    )
+)
+BEGIN
+  SELECT RAISE(ABORT, 'staff membership role is not authorized');
+END;
+
+CREATE TRIGGER IF NOT EXISTS staff_membership_reactivation_roles
+AFTER UPDATE OF active ON staff_membership
+WHEN OLD.active = 0 AND NEW.active = 1
+BEGIN
+  DELETE FROM staff_membership_role WHERE user_id = NEW.user_id;
+  INSERT INTO staff_membership_role (user_id, role)
+  SELECT NEW.user_id, role
+  FROM staff_invitation_role
+  WHERE invitation_id = NEW.invitation_id;
+END;
+
 CREATE TRIGGER IF NOT EXISTS staff_audit_event_reject_tokens
 BEFORE INSERT ON staff_audit_event
 WHEN lower(NEW.details) LIKE '%token%'
@@ -297,6 +400,13 @@ WHEN lower(NEW.details) LIKE '%token%'
   OR lower(NEW.details) LIKE '%password%'
 BEGIN
   SELECT RAISE(ABORT, 'staff audit details must not contain tokens or secrets');
+END;
+
+CREATE TRIGGER IF NOT EXISTS staff_audit_event_insert_no_collision
+BEFORE INSERT ON staff_audit_event
+WHEN EXISTS (SELECT 1 FROM staff_audit_event WHERE id = NEW.id)
+BEGIN
+  SELECT RAISE(ABORT, 'staff audit event already exists');
 END;
 
 CREATE TRIGGER IF NOT EXISTS staff_audit_event_no_update

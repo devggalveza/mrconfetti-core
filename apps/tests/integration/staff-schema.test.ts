@@ -312,6 +312,7 @@ describe("staff development schema migration", () => {
 
     seedBootstrapMembership(db);
     seedSecondAdministrator(db);
+    reject(db, "INSERT INTO staff_membership_role (user_id, role) VALUES (?, ?)", "admin-1", "sales");
     run(
       db,
       "UPDATE staff_membership SET active = 0, updated_at = 2000 WHERE user_id = ?",
@@ -324,6 +325,7 @@ describe("staff development schema migration", () => {
       issuer: "admin-2",
       createdAt: 210_000,
     });
+    addInvitationRole(db, "inv-admin-fresh", "sales");
     acceptInvitation(db, "inv-admin-fresh", "admin-1", 210_500);
     run(
       db,
@@ -334,6 +336,11 @@ describe("staff development schema migration", () => {
     expect(
       rows(db, "SELECT active, provenance, invitation_id FROM staff_membership WHERE user_id = 'admin-1'"),
     ).toEqual([{ active: 1, provenance: "invitation", invitation_id: "inv-admin-fresh" }]);
+    expect(
+      rows(db, "SELECT role FROM staff_membership_role WHERE user_id = 'admin-1'").map((row) => String(row.role)),
+    ).toEqual(["sales"]);
+    reject(db, "INSERT INTO staff_membership_role (user_id, role) VALUES (?, ?)", "admin-1", "administration");
+    reject(db, "UPDATE staff_membership_role SET role = 'administration' WHERE user_id = ? AND role = ?", "admin-1", "sales");
 
     insertInvitation(db, {
       id: "inv-pre-accepted",
@@ -366,6 +373,9 @@ describe("staff development schema migration", () => {
       issuer: "admin-2",
       createdAt: 217_500,
     });
+    addInvitationRole(db, "inv-after-deactivation", "administration");
+    addInvitationRole(db, "inv-after-deactivation", "sales");
+    addInvitationRole(db, "inv-after-deactivation", "fulfillment");
     acceptInvitation(db, "inv-after-deactivation", "admin-1", 218_000);
     reject(
       db,
@@ -398,12 +408,7 @@ describe("staff development schema migration", () => {
     reject(db, "DELETE FROM staff_membership WHERE user_id = ?", "admin-1");
     reject(db, "UPDATE staff_membership SET user_id = ? WHERE user_id = ?", "other-1", "admin-1");
     reject(db, "UPDATE staff_membership SET active = 2 WHERE user_id = ?", "admin-1");
-    run(
-      db,
-      "INSERT INTO staff_membership_role (user_id, role) VALUES (?, 'sales'), (?, 'fulfillment')",
-      "admin-1",
-      "admin-1",
-    );
+    reject(db, "INSERT OR REPLACE INTO staff_membership (user_id, active, provenance, invitation_id, created_at, updated_at) VALUES (?, 0, 'bootstrap', NULL, ?, ?)", "admin-1", 1000, 1000);
     reject(db, "INSERT INTO staff_membership_role (user_id, role) VALUES (?, ?)", "admin-1", "owner");
     reject(db, "INSERT INTO staff_membership_role (user_id, role) VALUES (?, ?)", "admin-1", "administration");
     expect(
@@ -411,6 +416,26 @@ describe("staff development schema migration", () => {
         (row) => String(row.role),
       ),
     ).toEqual(["administration", "fulfillment", "sales"]);
+  });
+
+  it("guards invitation inserts and immutable collision replacements", () => {
+    seedBootstrapAdmin(db);
+    reject(db, "INSERT INTO staff_invitation (id, destination_email, token_digest, invited_by_user_id, created_at, expires_at, accepted_by_user_id, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", "inv-preaccepted", "invitee@example.test", "7".repeat(64), "admin-1", 200000, 200000 + DAY_MS, "invitee-1", 200500);
+    reject(db, "INSERT INTO staff_invitation (id, destination_email, token_digest, invited_by_user_id, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?)", "inv-prerevoked", "invitee@example.test", "8".repeat(64), "admin-1", 200000, 200000 + DAY_MS, 200500);
+    insertInvitation(db, { id: "inv-base", digest: "4".repeat(64), createdAt: 200_000 });
+    reject(db, "INSERT OR REPLACE INTO staff_invitation (id, destination_email, token_digest, invited_by_user_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)", "inv-base", "invitee@example.test", "5".repeat(64), "admin-1", 200000, 200000 + DAY_MS);
+    reject(db, "INSERT OR REPLACE INTO staff_invitation (id, destination_email, token_digest, invited_by_user_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)", "inv-other", "invitee@example.test", "4".repeat(64), "admin-1", 200000, 200000 + DAY_MS);
+    expect(rows(db, "SELECT id, token_digest FROM staff_invitation ORDER BY id")).toEqual([{ id: "inv-base", token_digest: "4".repeat(64) }]);
+    acceptInvitation(db, "inv-base", "invitee-1", 200_500);
+    insertInvitation(db, { id: "inv-pending", digest: "6".repeat(64), createdAt: 200_000 });
+    addInvitationRole(db, "inv-pending", "fulfillment");
+    reject(db, "UPDATE staff_invitation_role SET invitation_id = ? WHERE invitation_id = ?", "inv-base", "inv-pending");
+    db.exec("PRAGMA recursive_triggers = OFF");
+    reject(db, "INSERT OR REPLACE INTO staff_bootstrap_history (singleton, user_id, bootstrapped_at) VALUES (?, ?, ?)", 1, "invitee-1", 2000);
+    expect(rows(db, "SELECT user_id FROM staff_bootstrap_history WHERE singleton = 1")).toEqual([{ user_id: "admin-1" }]);
+    run(db, "INSERT INTO staff_audit_event (id, event_type, actor_user_id, target_user_id, occurred_at, details) VALUES (?, ?, ?, ?, ?, ?)", "audit-base", "staff.bootstrap", "admin-1", "invitee-1", 1000, "{}");
+    reject(db, "INSERT OR REPLACE INTO staff_audit_event (id, event_type, actor_user_id, target_user_id, occurred_at, details) VALUES (?, ?, ?, ?, ?, ?)", "audit-base", "staff.replaced", "admin-1", "other-1", 2000, "{}");
+    expect(rows(db, "SELECT event_type FROM staff_audit_event WHERE id = 'audit-base'")).toEqual([{ event_type: "staff.bootstrap" }]);
   });
 
   it("enforces 24-hour single-use admin invitations with verified normalized destinations", () => {
