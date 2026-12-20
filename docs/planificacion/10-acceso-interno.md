@@ -42,7 +42,7 @@ No hay un perfil de Compras en las opciones confirmadas. Los textos son las resp
 | Persistencia | Esquema Drizzle y migración SQL de desarrollo aislados en `packages/db/src/staff/`; sin historial aplicado ni base real, sin tablas comerciales. |
 | Esquema | `staff_bootstrap_history`, `staff_invitation` y `staff_invitation_role`, `staff_membership` y `staff_membership_role`, `staff_audit_event`; referencias restrictivas, digest único, roles normalizados, bootstrap verificado, reactivación con invitación distinta aceptada tras la baja y auditoría sin tokens. |
 
-La guarda y las rutas internas anteriores están conectadas a la sesión y a la base configurada, incluidas las invitaciones; el origen del Manager se valida estrictamente para armar el enlace y hoy usa `CORS_ORIGIN`, por lo que producción necesita una configuración dedicada si el origen del Manager difiere. El aprovisionamiento operativo completo sigue pendiente y este límite no demuestra ni promete protección de producción.
+La guarda y las rutas internas anteriores están conectadas a la sesión y a la base configurada, incluidas las invitaciones. `MANAGER_ORIGIN` es obligatoria al iniciar el servidor y se valida como origen `http` o `https` exacto, sin credenciales, ruta distinta de `/`, consulta ni fragmento; define el origen del Manager usado en los enlaces de invitación, se suma a `CORS_ORIGIN` como conjunto exacto permitido en CORS con credenciales y se agrega a `trustedOrigins` de Better Auth. El servidor falla al iniciar si `MANAGER_ORIGIN` falta o es inválida, sin usar `CORS_ORIGIN` como reemplazo. El aprovisionamiento operativo completo sigue pendiente y este límite no demuestra ni promete protección de producción.
 
 ## Preguntas pendientes
 

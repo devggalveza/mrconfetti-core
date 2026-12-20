@@ -42,24 +42,25 @@ const unavailableStaffInvitationAcceptance: StaffInvitationAcceptor = async () =
   throw new Error("Staff invitation acceptance is unavailable");
 };
 
-function normalizeManagerOrigin(value: string): string {
+function normalizeOrigin(value: string, message: string): string {
   const candidate = value.trim();
   let url: URL;
   try {
     url = new URL(candidate);
   } catch {
-    throw new Error("Invalid manager origin");
+    throw new Error(message);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("Invalid manager origin");
+    throw new Error(message);
   }
   if (url.username !== "" || url.password !== "") {
-    throw new Error("Invalid manager origin");
+    throw new Error(message);
   }
-  if (url.origin !== candidate) {
-    throw new Error("Invalid manager origin");
+  const origin = url.origin;
+  if (candidate !== origin && candidate !== `${origin}/`) {
+    throw new Error(message);
   }
-  return url.origin;
+  return origin;
 }
 
 export function createApp({
@@ -71,14 +72,16 @@ export function createApp({
   createStaffInvitation = unavailableStaffInvitationCreation,
   acceptStaffInvitation = unavailableStaffInvitationAcceptance,
 }: CreateAppDependencies) {
-  const resolvedManagerOrigin = normalizeManagerOrigin(managerOrigin);
+  const resolvedCorsOrigin = normalizeOrigin(corsOrigin, "Invalid CORS origin");
+  const resolvedManagerOrigin = normalizeOrigin(managerOrigin, "Invalid manager origin");
+  const allowedOrigins = [...new Set([resolvedCorsOrigin, resolvedManagerOrigin])];
   const app = new Hono();
 
   app.use(logger());
   app.use(
     "/*",
     cors({
-      origin: corsOrigin,
+      origin: allowedOrigins,
       allowMethods: ["GET", "POST", "OPTIONS"],
       allowHeaders: ["Content-Type", "Authorization"],
       credentials: true,
