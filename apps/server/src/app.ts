@@ -3,7 +3,9 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 
+import type { StaffLookup } from "./lib/staff-authorization";
 import { registerPrivateRoutes, type SessionLookup } from "./modules/private";
+import { registerStaffRoutes, type StaffDeactivation } from "./modules/staff";
 import { registerSystemDocumentation, registerSystemRoutes } from "./modules/system";
 
 export type AuthDependency = {
@@ -14,9 +16,22 @@ export type AuthDependency = {
 export type CreateAppDependencies = {
   corsOrigin: string;
   auth: AuthDependency;
+  getStaffMembership?: StaffLookup;
+  deactivateStaffMember?: StaffDeactivation;
 };
 
-export function createApp({ corsOrigin, auth }: CreateAppDependencies) {
+const denyAllStaffLookup: StaffLookup = async () => null;
+
+const unavailableStaffDeactivation: StaffDeactivation = async () => {
+  throw new Error("Staff deactivation is unavailable");
+};
+
+export function createApp({
+  corsOrigin,
+  auth,
+  getStaffMembership = denyAllStaffLookup,
+  deactivateStaffMember = unavailableStaffDeactivation,
+}: CreateAppDependencies) {
   const app = new Hono();
 
   app.use(logger());
@@ -35,6 +50,11 @@ export function createApp({ corsOrigin, auth }: CreateAppDependencies) {
   const openApiApp = new OpenAPIHono();
   registerSystemRoutes(openApiApp);
   registerPrivateRoutes(openApiApp, auth.getSession);
+  registerStaffRoutes(openApiApp, {
+    getSession: auth.getSession,
+    getStaffMembership,
+    deactivateStaffMember,
+  });
   registerSystemDocumentation(openApiApp);
   app.route("/", openApiApp);
 

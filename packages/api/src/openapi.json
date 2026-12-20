@@ -13,7 +13,9 @@
   "paths": {
     "/health": {
       "get": {
-        "tags": ["System"],
+        "tags": [
+          "System"
+        ],
         "responses": {
           "200": {
             "description": "Service health",
@@ -30,7 +32,9 @@
     },
     "/private": {
       "get": {
-        "tags": ["Example"],
+        "tags": [
+          "Example"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -59,30 +63,179 @@
           }
         }
       }
+    },
+    "/api/staff/me": {
+      "get": {
+        "tags": [
+          "Staff"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current staff profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffProfileResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Active staff access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/staff/members/{userId}/deactivate": {
+      "post": {
+        "tags": [
+          "Staff"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Staff member deactivated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeactivateStaffMemberResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Staff member not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Staff state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
       "HealthResponse": {
         "type": "object",
-        "required": ["status"],
+        "required": [
+          "status"
+        ],
         "properties": {
           "status": {
             "type": "string",
-            "enum": ["ok"]
+            "enum": [
+              "ok"
+            ]
           }
         }
       },
       "PrivateDataResponse": {
         "type": "object",
-        "required": ["message", "user"],
+        "required": [
+          "message",
+          "user"
+        ],
         "properties": {
           "message": {
             "type": "string"
           },
           "user": {
             "type": "object",
-            "required": ["id", "email", "name"],
+            "required": [
+              "id",
+              "email",
+              "name"
+            ],
             "properties": {
               "id": {
                 "type": "string"
@@ -91,7 +244,10 @@
                 "type": "string"
               },
               "name": {
-                "type": ["string", "null"]
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           }
@@ -99,7 +255,93 @@
       },
       "UnauthorizedResponse": {
         "type": "object",
-        "required": ["message"],
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "StaffProfileResponse": {
+        "type": "object",
+        "required": [
+          "userId",
+          "roles",
+          "capabilities"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "administration",
+                "sales",
+                "fulfillment"
+              ]
+            }
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "staff:manage",
+                "staff:invite",
+                "permissions:manage",
+                "prices:manage",
+                "costs:read",
+                "catalog:read",
+                "stock:read",
+                "customers:manage",
+                "orders:manage",
+                "preparation:read",
+                "dispatch:read"
+              ]
+            }
+          }
+        }
+      },
+      "DeactivateStaffMemberResponse": {
+        "type": "object",
+        "required": [
+          "userId",
+          "active",
+          "roles"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "administration",
+                "sales",
+                "fulfillment"
+              ]
+            }
+          }
+        }
+      },
+      "StaffErrorResponse": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
         "properties": {
           "message": {
             "type": "string"

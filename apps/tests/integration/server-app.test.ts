@@ -45,7 +45,12 @@ describe("default server application", () => {
     expect(response.headers.get("content-type")).toContain("application/json");
     const document = await response.json();
     expect(document.openapi).toBe("3.1.0");
-    expect(Object.keys(document.paths)).toEqual(["/health", "/private"]);
+    expect(Object.keys(document.paths)).toEqual([
+      "/health",
+      "/private",
+      "/api/staff/me",
+      "/api/staff/members/{userId}/deactivate",
+    ]);
     expect(document).toEqual(createOpenApiDocument());
     expect(document.paths[healthRoute.path][healthRoute.method].tags).toEqual(healthRoute.tags);
     expect(document.paths[privateRoute.path][privateRoute.method].security).toEqual(
@@ -237,7 +242,12 @@ describe("createApp", () => {
 
     const document = await app.request("/openapi.json");
     const openApi = await document.json();
-    expect(Object.keys(openApi.paths)).toEqual(["/health", "/private"]);
+    expect(Object.keys(openApi.paths)).toEqual([
+      "/health",
+      "/private",
+      "/api/staff/me",
+      "/api/staff/members/{userId}/deactivate",
+    ]);
 
     const cors = await app.request("/health", {
       headers: { Origin: "https://app.example.test" },
