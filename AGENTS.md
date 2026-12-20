@@ -35,7 +35,7 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | Módulos | En `apps/server/src/modules/<módulo>/index.ts`, importar el contrato de `@mrconfetti-core/api`, envolverlo con `createRoute` y registrarlo con `app.openapi`, sin duplicar definiciones inline. |
 | Documentación HTTP | `/openapi.json` sirve `createOpenApiDocument()` y `/docs` usa Scalar; mantener la paridad con el contrato compartido. |
 | Pruebas | Vitest en `apps/tests/unit` (contratos) y `apps/tests/integration` (app HTTP); Playwright en `apps/tests/e2e`. |
-| Persistencia | Convenciones de valores y reglas de integridad documentadas en [Persistencia](docs/planificacion/09-persistencia.md); sin migraciones ni tablas comerciales. |
+| Persistencia | Convenciones de valores y reglas de integridad documentadas en [Persistencia](docs/planificacion/09-persistencia.md); esquema Drizzle y migración SQL de desarrollo aislada del personal en `packages/db/src/staff/`, sin historial aplicado ni tablas comerciales. |
 | Alcance | Código en inglés y sin comentarios; documentación en español. Solo preparación técnica: no implementar módulos comerciales sin autorización. |
 
 ## Manager y prompt de shadcn
@@ -48,7 +48,7 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | --- | --- |
 | Continuación de «no puedes …» | **Pendiente:** la respuesta original quedó truncada; no se deduce ni se completa. |
 | Módulos comerciales | **Pendiente:** autorización para iniciar el desarrollo comercial; catálogo, inventario, pedidos, compras, precios, clientes y ventas no se implementan todavía. |
-| Funcionalidades del Manager | **Parcial:** perfiles e invitación del personal confirmados en [Acceso interno](docs/planificacion/10-acceso-interno.md); faltan la matriz detallada de permisos, la validación de pagos por rol, el ciclo de vida de invitaciones y cuentas, y la creación de la primera cuenta de Administración. El desarrollo comercial sigue pendiente de autorización. |
+| Funcionalidades del Manager | **Parcial:** perfiles e invitación del personal confirmados en [Acceso interno](docs/planificacion/10-acceso-interno.md), incluidos vigencia de 24 horas, uso único, reactivación con invitación nueva e historial inmutable del primer alta. Faltan la matriz detallada de permisos, la validación de pagos por rol, la operación de invitaciones y cuentas, y el aprovisionamiento cableado. El desarrollo comercial sigue pendiente de autorización. |
 
 ## Project Overview
 

@@ -3,7 +3,14 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 
+import type { StaffLookup } from "./lib/staff-authorization";
 import { registerPrivateRoutes, type SessionLookup } from "./modules/private";
+import {
+  registerStaffRoutes,
+  type StaffDeactivation,
+  type StaffInvitationAcceptor,
+  type StaffInvitationCreator,
+} from "./modules/staff";
 import { registerSystemDocumentation, registerSystemRoutes } from "./modules/system";
 
 export type AuthDependency = {
@@ -13,17 +20,68 @@ export type AuthDependency = {
 
 export type CreateAppDependencies = {
   corsOrigin: string;
+  managerOrigin?: string;
   auth: AuthDependency;
+  getStaffMembership?: StaffLookup;
+  deactivateStaffMember?: StaffDeactivation;
+  createStaffInvitation?: StaffInvitationCreator;
+  acceptStaffInvitation?: StaffInvitationAcceptor;
 };
 
-export function createApp({ corsOrigin, auth }: CreateAppDependencies) {
+const denyAllStaffLookup: StaffLookup = async () => null;
+
+const unavailableStaffDeactivation: StaffDeactivation = async () => {
+  throw new Error("Staff deactivation is unavailable");
+};
+
+const unavailableStaffInvitationCreation: StaffInvitationCreator = async () => {
+  throw new Error("Staff invitation creation is unavailable");
+};
+
+const unavailableStaffInvitationAcceptance: StaffInvitationAcceptor = async () => {
+  throw new Error("Staff invitation acceptance is unavailable");
+};
+
+function normalizeOrigin(value: string, message: string): string {
+  const candidate = value.trim();
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    throw new Error(message);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(message);
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error(message);
+  }
+  const origin = url.origin;
+  if (candidate !== origin && candidate !== `${origin}/`) {
+    throw new Error(message);
+  }
+  return origin;
+}
+
+export function createApp({
+  corsOrigin,
+  managerOrigin = corsOrigin,
+  auth,
+  getStaffMembership = denyAllStaffLookup,
+  deactivateStaffMember = unavailableStaffDeactivation,
+  createStaffInvitation = unavailableStaffInvitationCreation,
+  acceptStaffInvitation = unavailableStaffInvitationAcceptance,
+}: CreateAppDependencies) {
+  const resolvedCorsOrigin = normalizeOrigin(corsOrigin, "Invalid CORS origin");
+  const resolvedManagerOrigin = normalizeOrigin(managerOrigin, "Invalid manager origin");
+  const allowedOrigins = [...new Set([resolvedCorsOrigin, resolvedManagerOrigin])];
   const app = new Hono();
 
   app.use(logger());
   app.use(
     "/*",
     cors({
-      origin: corsOrigin,
+      origin: allowedOrigins,
       allowMethods: ["GET", "POST", "OPTIONS"],
       allowHeaders: ["Content-Type", "Authorization"],
       credentials: true,
@@ -35,6 +93,14 @@ export function createApp({ corsOrigin, auth }: CreateAppDependencies) {
   const openApiApp = new OpenAPIHono();
   registerSystemRoutes(openApiApp);
   registerPrivateRoutes(openApiApp, auth.getSession);
+  registerStaffRoutes(openApiApp, {
+    getSession: auth.getSession,
+    getStaffMembership,
+    deactivateStaffMember,
+    createStaffInvitation,
+    acceptStaffInvitation,
+    managerOrigin: resolvedManagerOrigin,
+  });
   registerSystemDocumentation(openApiApp);
   app.route("/", openApiApp);
 

@@ -2,14 +2,17 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createOpenApiDocument, healthRoute, privateRoute } from "@mrconfetti-core/api";
 
-import { auth } from "../../../packages/auth/src/index";
-
 type ServerApp = (typeof import("../../server/src/index"))["default"];
+type Auth = (typeof import("../../../packages/auth/src/index"))["auth"];
 
 describe("default server application", () => {
   let app: ServerApp;
+  let auth: Auth;
 
   beforeAll(async () => {
+    process.env.MANAGER_ORIGIN = "http://localhost:3002";
+    const authModule = await import("../../../packages/auth/src/index");
+    auth = authModule.auth;
     const module = await import("../../server/src/index");
     app = module.default;
   });
@@ -45,7 +48,14 @@ describe("default server application", () => {
     expect(response.headers.get("content-type")).toContain("application/json");
     const document = await response.json();
     expect(document.openapi).toBe("3.1.0");
-    expect(Object.keys(document.paths)).toEqual(["/health", "/private"]);
+    expect(Object.keys(document.paths)).toEqual([
+      "/health",
+      "/private",
+      "/api/staff/me",
+      "/api/staff/members/{userId}/deactivate",
+      "/api/staff/invitations",
+      "/api/staff/invitations/accept",
+    ]);
     expect(document).toEqual(createOpenApiDocument());
     expect(document.paths[healthRoute.path][healthRoute.method].tags).toEqual(healthRoute.tags);
     expect(document.paths[privateRoute.path][privateRoute.method].security).toEqual(
@@ -71,6 +81,16 @@ describe("default server application", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3001");
+    expect(response.headers.get("access-control-allow-credentials")).toBe("true");
+  });
+
+  it("applies the CORS policy to the manager origin", async () => {
+    const response = await app.request("/health", {
+      headers: { Origin: "http://localhost:3002" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3002");
     expect(response.headers.get("access-control-allow-credentials")).toBe("true");
   });
 
@@ -237,7 +257,14 @@ describe("createApp", () => {
 
     const document = await app.request("/openapi.json");
     const openApi = await document.json();
-    expect(Object.keys(openApi.paths)).toEqual(["/health", "/private"]);
+    expect(Object.keys(openApi.paths)).toEqual([
+      "/health",
+      "/private",
+      "/api/staff/me",
+      "/api/staff/members/{userId}/deactivate",
+      "/api/staff/invitations",
+      "/api/staff/invitations/accept",
+    ]);
 
     const cors = await app.request("/health", {
       headers: { Origin: "https://app.example.test" },
