@@ -1,6 +1,9 @@
 # dependencies (bun install)
 node_modules
 
+# local development verification mailbox
+.dev-mailbox/
+
 # output
 out
 dist
