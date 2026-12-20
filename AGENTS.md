@@ -10,7 +10,7 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 
 1. Leé el [índice de planificación](docs/planificacion/README.md) antes de proponer cambios de negocio.
 2. Distinguí lo **confirmado** de lo **propuesto** y lo **pendiente**; no deduzcas decisiones desde el código existente.
-3. La preparación técnica está autorizada. Los módulos comerciales quedan para la siguiente etapa.
+3. La preparación técnica está autorizada. Los módulos comerciales quedan para la siguiente etapa. Para perfiles e invitaciones del personal, revisá [Acceso interno](docs/planificacion/10-acceso-interno.md).
 
 ## Reglas confirmadas para el desarrollo
 
@@ -26,6 +26,18 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | Flujo de trabajo | Cada agente o tarea usa su propio worktree, hace commit y sube un PR para aprobación, desde el inicio del desarrollo (ver [P103](docs/planificacion/07-historial-preguntas.md#p103)). |
 | Etapa actual | Preparación del entorno. La restricción de [P102](docs/planificacion/07-historial-preguntas.md#p102) corresponde al descubrimiento anterior. |
 
+## Arquitectura actual y extensión
+
+| Área | Convención actual |
+| --- | --- |
+| Contratos API | Esquemas Zod y definiciones planas (`healthRoute`, `privateRoute`) en `packages/api/src/contracts`; documento compartido en `packages/api/src/document.ts` y `packages/api/src/openapi.json`. |
+| Servidor | `createApp` en `apps/server/src/app.ts` compone CORS, auth `/api/auth/*`, raíz `/` y módulos; `index.ts` inyecta entorno y Better Auth. |
+| Módulos | En `apps/server/src/modules/<módulo>/index.ts`, importar el contrato de `@mrconfetti-core/api`, envolverlo con `createRoute` y registrarlo con `app.openapi`, sin duplicar definiciones inline. |
+| Documentación HTTP | `/openapi.json` sirve `createOpenApiDocument()` y `/docs` usa Scalar; mantener la paridad con el contrato compartido. |
+| Pruebas | Vitest en `apps/tests/unit` (contratos) y `apps/tests/integration` (app HTTP); Playwright en `apps/tests/e2e`. |
+| Persistencia | Convenciones de valores y reglas de integridad documentadas en [Persistencia](docs/planificacion/09-persistencia.md); sin migraciones ni tablas comerciales. |
+| Alcance | Código en inglés y sin comentarios; documentación en español. Solo preparación técnica: no implementar módulos comerciales sin autorización. |
+
 ## Manager y prompt de shadcn
 
 `apps/manager` usa Next.js y el preset shadcn `bbY9zaS` del [prompt original](docs/planificacion/08-desarrollo.md#prompt-del-manager). No reinicialices el proyecto. La tienda permanece en TanStack Start.
@@ -35,7 +47,8 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | Punto | Estado |
 | --- | --- |
 | Continuación de «no puedes …» | **Pendiente:** la respuesta original quedó truncada; no se deduce ni se completa. |
-| Funcionalidades del Manager | **Pendiente:** autorización para iniciar el desarrollo comercial. |
+| Módulos comerciales | **Pendiente:** autorización para iniciar el desarrollo comercial; catálogo, inventario, pedidos, compras, precios, clientes y ventas no se implementan todavía. |
+| Funcionalidades del Manager | **Parcial:** perfiles e invitación del personal confirmados en [Acceso interno](docs/planificacion/10-acceso-interno.md); faltan la matriz detallada de permisos, la validación de pagos por rol, el ciclo de vida de invitaciones y cuentas, y la creación de la primera cuenta de Administración. El desarrollo comercial sigue pendiente de autorización. |
 
 ## Project Overview
 
@@ -76,15 +89,19 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 ```
 mrconfetti-core/
 ├── apps/
-│   ├── manager/     # Next.js + shadcn/ui
+│   ├── manager/     # Manager con Next.js + shadcn/ui
+│   ├── server/      # API Hono modular
 │   ├── tests/       # Vitest + Playwright
-│   ├── web/         # Frontend application
-│   └── server/      # Backend API
-├── packages/
-│   ├── api/         # API layer
-│   ├── auth/        # Authentication
-│   └── db/          # Database schema
+│   └── web/         # Tienda con TanStack Start
+└── packages/
+    ├── api/         # Contratos Zod y documento OpenAPI
+    ├── auth/        # Better Auth
+    ├── config/      # Configuración TypeScript compartida
+    ├── db/          # Esquema Drizzle + SQLite
+    └── env/         # Validación de entorno
 ```
+
+La arquitectura y las reglas de extensión están en [Arquitectura](docs/planificacion/04-arquitectura.md).
 
 ## Common Commands
 
