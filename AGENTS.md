@@ -4,13 +4,13 @@ This file provides context about the project for AI assistants.
 
 Para consultar el alcance y las reglas del negocio, empezá por el [índice de planificación](docs/planificacion/README.md). Distinguí las decisiones confirmadas de las propuestas y preguntas pendientes.
 
-Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-desarrollo.md). La preparación técnica no autoriza implementar módulos comerciales.
+Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-desarrollo.md). La preparación técnica no autoriza por sí sola implementar módulos comerciales; solo los módulos autorizados expresamente.
 
 ## Camino rápido
 
 1. Leé el [índice de planificación](docs/planificacion/README.md) antes de proponer cambios de negocio.
 2. Distinguí lo **confirmado** de lo **propuesto** y lo **pendiente**; no deduzcas decisiones desde el código existente.
-3. La preparación técnica está autorizada. Los módulos comerciales quedan limitados a catálogo e inventario (backend) por autorización expresa; el resto sigue pendiente. Para perfiles e invitaciones del personal, revisá [Acceso interno](docs/planificacion/10-acceso-interno.md).
+3. La preparación técnica está autorizada. Los módulos comerciales quedan limitados a catálogo, inventario y clientes (backend) por autorización expresa; pedidos, cotizaciones, compras, precios y ventas siguen pendientes. Para perfiles e invitaciones del personal, revisá [Acceso interno](docs/planificacion/10-acceso-interno.md).
 
 ## Reglas confirmadas para el desarrollo
 
@@ -24,7 +24,7 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | Cantidad de pruebas | Sin cuota fija de 1000 pruebas: se recorta de forma continua para conservar solo las vitales y equilibradas (ver [P101](docs/planificacion/07-historial-preguntas.md#p101)). |
 | Calidad | Se valida con linter; las reglas de calidad se agregan al linter en lugar de crear skills. |
 | Flujo de trabajo | Cada agente o tarea usa su propio worktree, hace commit y sube un PR para aprobación, desde el inicio del desarrollo (ver [P103](docs/planificacion/07-historial-preguntas.md#p103)). |
-| Etapa actual | Preparación del entorno con autorización comercial parcial: el usuario autorizó el desarrollo comercial comenzando solo por catálogo e inventario (backend); los demás módulos comerciales, el despliegue y las migraciones de base real siguen pendientes. La restricción de [P102](docs/planificacion/07-historial-preguntas.md#p102) corresponde al descubrimiento anterior. |
+| Etapa actual | Preparación del entorno con autorización comercial parcial: el usuario autorizó el desarrollo comercial para catálogo e inventario (backend) y clientes (backend); pedidos, cotizaciones, compras, precios, ventas, el despliegue y las migraciones de base real siguen pendientes. La restricción de [P102](docs/planificacion/07-historial-preguntas.md#p102) corresponde al descubrimiento anterior. |
 
 ## Arquitectura actual y extensión
 
@@ -36,7 +36,7 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | Documentación HTTP | `/openapi.json` sirve `createOpenApiDocument()` y `/docs` usa Scalar; mantener la paridad con el contrato compartido. |
 | Pruebas | Vitest en `apps/tests/unit` (contratos) y `apps/tests/integration` (app HTTP); Playwright en `apps/tests/e2e`. |
 | Persistencia | Convenciones de valores y reglas de integridad documentadas en [Persistencia](docs/planificacion/09-persistencia.md); esquema Drizzle y migración SQL de desarrollo aislada del personal en `packages/db/src/staff/`, sin historial aplicado ni tablas comerciales. |
-| Alcance | Código en inglés y sin comentarios; documentación en español. Solo catálogo e inventario (backend) están autorizados como módulos comerciales; el resto requiere autorización. |
+| Alcance | Código en inglés y sin comentarios; documentación en español. Solo catálogo, inventario y clientes (backend) están autorizados como módulos comerciales; el resto requiere autorización. |
 
 ## Manager y prompt de shadcn
 
@@ -47,8 +47,8 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | Punto | Estado |
 | --- | --- |
 | Continuación de «no puedes …» | **Pendiente:** la respuesta original quedó truncada; no se deduce ni se completa. |
-| Módulos comerciales | **Parcial:** el usuario autorizó el desarrollo comercial comenzando solo por catálogo e inventario (backend), registrado en [P104](docs/planificacion/07-historial-preguntas.md#p104). Clientes, pedidos, cotizaciones, compras, precios y ventas siguen pendientes de autorización. |
-| Funcionalidades del Manager | **Parcial:** perfiles e invitación del personal confirmados en [Acceso interno](docs/planificacion/10-acceso-interno.md), incluidos vigencia de 24 horas, uso único, reactivación con invitación nueva e historial inmutable del primer alta. Faltan la matriz detallada de permisos, la validación de pagos por rol, la operación de invitaciones y cuentas, y el aprovisionamiento cableado. El desarrollo comercial sigue pendiente de autorización. |
+| Módulos comerciales | **Parcial:** el usuario autorizó catálogo e inventario (backend) en [P104](docs/planificacion/07-historial-preguntas.md#p104) y clientes (backend) en [P105](docs/planificacion/07-historial-preguntas.md#p105). Pedidos, cotizaciones, compras, precios y ventas siguen pendientes de autorización. |
+| Funcionalidades del Manager | **Parcial:** perfiles e invitación del personal confirmados en [Acceso interno](docs/planificacion/10-acceso-interno.md), incluidos vigencia de 24 horas, uso único, reactivación con invitación nueva e historial inmutable del primer alta. Faltan la matriz detallada de permisos, la validación de pagos por rol, la operación de invitaciones y cuentas, y el aprovisionamiento cableado. El desarrollo comercial sigue autorizado solo para catálogo, inventario y clientes (backend). |
 
 ## Project Overview
 
