@@ -332,7 +332,7 @@ function createContractOperation(
       name,
       in: "path",
       required: true,
-      schema: { type: "string" },
+      schema: { type: "string", minLength: 1 },
     }));
   }
   const body = route.request?.body;
@@ -376,10 +376,25 @@ function createAcceptStaffInvitationOperation(): AcceptStaffInvitationOperation 
 }
 
 function createComponents() {
-  const catalogId = { type: "string" };
-  const catalogTimestamp = { type: "integer" };
+  const catalogId = { type: "string", minLength: 1 };
+  const catalogTimestamp = { type: "integer", minimum: 0 };
+  const maxSafeInteger = Number.MAX_SAFE_INTEGER;
   const catalogNullableString = { type: ["string", "null"] };
-  const catalogNullableInteger = { type: ["integer", "null"] };
+  const catalogNullableCentavos = {
+    type: ["integer", "null"],
+    minimum: 0,
+    maximum: maxSafeInteger,
+  };
+  const catalogNonNegativeCentavos = {
+    type: "integer",
+    minimum: 0,
+    maximum: maxSafeInteger,
+  };
+  const catalogUnitsPerPresentation = {
+    type: "integer",
+    minimum: 1,
+    maximum: maxSafeInteger,
+  };
   const catalogPackagingType = {
     type: "string",
     enum: ["closed_packaging", "loose_units"],
@@ -388,9 +403,9 @@ function createComponents() {
     id: catalogId,
     variantId: catalogId,
     packagingType: catalogPackagingType,
-    unitsPerPresentation: { type: "integer" },
+    unitsPerPresentation: catalogUnitsPerPresentation,
     soldOnlyComplete: { type: "boolean" },
-    sellingPriceCentavos: catalogNullableInteger,
+    sellingPriceCentavos: catalogNullableCentavos,
     createdAt: catalogTimestamp,
     updatedAt: catalogTimestamp,
   };
@@ -406,7 +421,7 @@ function createComponents() {
   ];
   const administrationPresentationProperties = {
     ...salesPresentationProperties,
-    costCentavos: catalogNullableInteger,
+    costCentavos: catalogNullableCentavos,
   };
   const variantProperties = {
     id: catalogId,
@@ -431,7 +446,7 @@ function createComponents() {
   ];
   const productProperties = {
     id: catalogId,
-    name: { type: "string" },
+    name: { type: "string", minLength: 1 },
     createdAt: catalogTimestamp,
     updatedAt: catalogTimestamp,
   };
@@ -662,25 +677,26 @@ function createComponents() {
         required: ["packagingType", "unitsPerPresentation", "soldOnlyComplete"],
         properties: {
           packagingType: catalogPackagingType,
-          unitsPerPresentation: { type: "integer", minimum: 1 },
+          unitsPerPresentation: catalogUnitsPerPresentation,
           soldOnlyComplete: { type: "boolean" },
         },
       },
       UpdateCatalogPresentationPricesRequest: {
         type: "object",
+        minProperties: 1,
         properties: {
-          sellingPriceCentavos: { type: "integer", minimum: 0 },
-          costCentavos: { type: "integer", minimum: 0 },
+          sellingPriceCentavos: catalogNonNegativeCentavos,
+          costCentavos: catalogNonNegativeCentavos,
         },
       },
       InventoryStockResponse: {
         type: "object",
         required: ["presentationId", "onHand", "reserved", "available"],
         properties: {
-          presentationId: { type: "string" },
-          onHand: { type: "integer", minimum: 0 },
-          reserved: { type: "integer", minimum: 0 },
-          available: { type: "integer", minimum: 0 },
+          presentationId: { type: "string", minLength: 1 },
+          onHand: { type: "integer", minimum: 0, maximum: maxSafeInteger },
+          reserved: { type: "integer", minimum: 0, maximum: maxSafeInteger },
+          available: { type: "integer", minimum: 0, maximum: maxSafeInteger },
         },
       },
       InventoryMovementResponse: {
@@ -696,14 +712,14 @@ function createComponents() {
           "createdAt",
         ],
         properties: {
-          id: { type: "string" },
-          presentationId: { type: "string" },
+          id: { type: "string", minLength: 1 },
+          presentationId: { type: "string", minLength: 1 },
           kind: {
             type: "string",
             enum: ["receipt", "adjustment", "reservation", "reservation_release"],
           },
-          direction: { type: ["string", "null"] },
-          quantity: { type: "integer", minimum: 1 },
+          direction: { type: ["string", "null"], enum: ["increase", "decrease", null] },
+          quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
           reason: { type: ["string", "null"] },
           actorId: { type: ["string", "null"] },
           createdAt: { type: "integer", minimum: 0 },
@@ -716,7 +732,7 @@ function createComponents() {
             required: ["kind", "quantity"],
             properties: {
               kind: { type: "string", enum: ["receipt"] },
-              quantity: { type: "integer", minimum: 1 },
+              quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
               reason: { type: "string", minLength: 1 },
             },
           },
@@ -726,7 +742,7 @@ function createComponents() {
             properties: {
               kind: { type: "string", enum: ["adjustment"] },
               direction: { type: "string", enum: ["increase", "decrease"] },
-              quantity: { type: "integer", minimum: 1 },
+              quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
               reason: { type: "string", minLength: 1 },
             },
           },
@@ -735,7 +751,7 @@ function createComponents() {
             required: ["kind", "quantity"],
             properties: {
               kind: { type: "string", enum: ["reservation"] },
-              quantity: { type: "integer", minimum: 1 },
+              quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
               reason: { type: "string", minLength: 1 },
             },
           },
@@ -744,7 +760,7 @@ function createComponents() {
             required: ["kind", "quantity"],
             properties: {
               kind: { type: "string", enum: ["reservation_release"] },
-              quantity: { type: "integer", minimum: 1 },
+              quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
               reason: { type: "string", minLength: 1 },
             },
           },

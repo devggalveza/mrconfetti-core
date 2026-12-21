@@ -20,6 +20,7 @@ import {
   updateCatalogPresentationPricesRoute,
 } from "@mrconfetti-core/api";
 
+const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
 const PRESENTATION = {
   id: "11111111-1111-4111-8111-111111111111",
   variantId: "22222222-2222-4222-8222-222222222222",
@@ -50,6 +51,37 @@ describe("catalog presentation schemas", () => {
     expect(CatalogSalesProductSchema.safeParse(administrationProduct).success).toBe(false);
     expect(CatalogAdministrationProductSchema.parse(administrationProduct)).toBeTruthy();
     expect(CatalogProductResponseSchema.parse(salesProduct)).toMatchObject({ name: "Globo" });
+  });
+
+  it("rejects centavo values above the safe integer bound", () => {
+    expect(
+      CatalogSalesPresentationSchema.safeParse({
+        ...PRESENTATION,
+        sellingPriceCentavos: MAX_SAFE_INTEGER,
+      }).success,
+    ).toBe(true);
+    expect(
+      CatalogSalesPresentationSchema.safeParse({
+        ...PRESENTATION,
+        sellingPriceCentavos: MAX_SAFE_INTEGER + 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      CatalogAdministrationPresentationSchema.safeParse({
+        ...PRESENTATION,
+        costCentavos: MAX_SAFE_INTEGER + 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateCatalogPresentationPricesBodySchema.safeParse({
+        sellingPriceCentavos: MAX_SAFE_INTEGER + 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateCatalogPresentationPricesBodySchema.safeParse({
+        costCentavos: MAX_SAFE_INTEGER + 1,
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -125,5 +157,85 @@ describe("catalog route contracts", () => {
   it("accepts the new staff capabilities in the shared enum", () => {
     expect(StaffCapabilitySchema.parse("catalog:manage")).toBe("catalog:manage");
     expect(StaffCapabilitySchema.parse("stock:manage")).toBe("stock:manage");
+  });
+
+  it("publishes the catalog contract bounds in the shared OpenAPI document", () => {
+    const document = createOpenApiDocument();
+    const schemas = document.components.schemas as unknown as Record<
+      string,
+      {
+        properties?: Record<string, Record<string, unknown>>;
+        minProperties?: number;
+      }
+    >;
+    expect(schemas.CatalogSalesPresentation?.properties).toMatchObject({
+      id: { type: "string", minLength: 1 },
+      variantId: { type: "string", minLength: 1 },
+      unitsPerPresentation: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
+      sellingPriceCentavos: { minimum: 0, maximum: MAX_SAFE_INTEGER },
+      createdAt: { type: "integer", minimum: 0 },
+      updatedAt: { type: "integer", minimum: 0 },
+    });
+    expect(schemas.CatalogAdministrationPresentation?.properties).toMatchObject({
+      id: { type: "string", minLength: 1 },
+      variantId: { type: "string", minLength: 1 },
+      unitsPerPresentation: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
+      sellingPriceCentavos: { minimum: 0, maximum: MAX_SAFE_INTEGER },
+      costCentavos: { minimum: 0, maximum: MAX_SAFE_INTEGER },
+      createdAt: { type: "integer", minimum: 0 },
+      updatedAt: { type: "integer", minimum: 0 },
+    });
+    for (const name of ["CatalogSalesVariant", "CatalogAdministrationVariant"]) {
+      expect(schemas[name]?.properties).toMatchObject({
+        id: { type: "string", minLength: 1 },
+        productId: { type: "string", minLength: 1 },
+        createdAt: { type: "integer", minimum: 0 },
+        updatedAt: { type: "integer", minimum: 0 },
+      });
+    }
+    for (const name of ["CatalogSalesProduct", "CatalogAdministrationProduct"]) {
+      expect(schemas[name]?.properties).toMatchObject({
+        id: { type: "string", minLength: 1 },
+        name: { type: "string", minLength: 1 },
+        createdAt: { type: "integer", minimum: 0 },
+        updatedAt: { type: "integer", minimum: 0 },
+      });
+    }
+    expect(schemas.AddCatalogPresentationRequest?.properties).toMatchObject({
+      unitsPerPresentation: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
+    });
+    expect(schemas.UpdateCatalogPresentationPricesRequest).toMatchObject({
+      minProperties: 1,
+      properties: {
+        sellingPriceCentavos: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
+        costCentavos: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
+      },
+    });
+
+    const paths = document.paths as unknown as Record<
+      string,
+      Record<
+        string,
+        {
+          parameters?: Array<{ name: string; schema: Record<string, unknown> }>;
+        }
+      >
+    >;
+    const paramSchema = (path: string, method: string, name: string) =>
+      paths[path]?.[method]?.parameters?.find((parameter) => parameter.name === name)?.schema;
+    expect(paramSchema("/api/catalog/products/{productId}", "get", "productId")).toEqual({
+      type: "string",
+      minLength: 1,
+    });
+    expect(paramSchema("/api/catalog/products/{productId}/variants", "post", "productId")).toEqual({
+      type: "string",
+      minLength: 1,
+    });
+    expect(
+      paramSchema("/api/catalog/variants/{variantId}/presentations", "post", "variantId"),
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      paramSchema("/api/catalog/presentations/{presentationId}/prices", "patch", "presentationId"),
+    ).toEqual({ type: "string", minLength: 1 });
   });
 });

@@ -101,8 +101,18 @@ const mapError = (error: unknown): CatalogError => {
     : typeof error === "string" ? error.toLowerCase() : "";
   const concurrency = ["sqlite_busy", "sqlite_locked", "database is locked", "database table is locked", "transaction_closed"];
   if (concurrency.some((marker) => text.includes(marker))) return new CatalogError("CONCURRENCY_CONFLICT");
-  if (text.includes("catalog_variant_combination_idx")) return new CatalogError("DUPLICATE_VARIANT");
-  if (text.includes("catalog_presentation_combination_idx")) return new CatalogError("DUPLICATE_PRESENTATION");
+  if (
+    text.includes("catalog_variant_combination_idx") ||
+    text.includes("unique constraint failed: catalog_variant.")
+  ) {
+    return new CatalogError("DUPLICATE_VARIANT");
+  }
+  if (
+    text.includes("catalog_presentation_combination_idx") ||
+    text.includes("unique constraint failed: catalog_presentation.")
+  ) {
+    return new CatalogError("DUPLICATE_PRESENTATION");
+  }
   return new CatalogError("PERSISTENCE_FAILED");
 };
 

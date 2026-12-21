@@ -1,12 +1,13 @@
 import { extendZodWithOpenApi, type RouteConfig } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 
+import { CentavosSchema } from "@mrconfetti-core/db/conventions";
 import { UnauthorizedResponseSchema } from "./private";
 
 extendZodWithOpenApi(z);
 
 const CatalogIdSchema = z.string().min(1);
-const CatalogNonNegativeCentavosSchema = z.number().int().min(0);
+const CatalogNonNegativeCentavosSchema = CentavosSchema.min(0);
 const CatalogTimestampSchema = z.number().int().min(0);
 const CatalogAttributeSchema = z.string().trim().min(1).optional();
 const CatalogNullableAttributeSchema = z.string().nullable();

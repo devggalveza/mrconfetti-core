@@ -13,6 +13,7 @@ import {
   recordInventoryMovementRoute,
 } from "@mrconfetti-core/api";
 
+const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
 const PRESENTATION_ID = "33333333-3333-4333-8333-333333333333";
 const MOVEMENT_ID = "44444444-4444-4444-8444-444444444444";
 
@@ -67,6 +68,31 @@ describe("inventory stock schemas", () => {
     expect(
       InventoryMovementResponseSchema.safeParse({ ...MOVEMENT, createdAt: -1 }).success,
     ).toBe(false);
+    expect(
+      InventoryMovementResponseSchema.safeParse({ ...MOVEMENT, direction: "sideways" }).success,
+    ).toBe(false);
+  });
+
+  it("rejects integers above the safe integer bound", () => {
+    expect(
+      InventoryStockResponseSchema.safeParse({ ...STOCK, onHand: MAX_SAFE_INTEGER + 1 }).success,
+    ).toBe(false);
+    expect(
+      InventoryMovementResponseSchema.safeParse({ ...MOVEMENT, quantity: MAX_SAFE_INTEGER + 1 })
+        .success,
+    ).toBe(false);
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({
+        kind: "receipt",
+        quantity: MAX_SAFE_INTEGER + 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({
+        kind: "receipt",
+        quantity: MAX_SAFE_INTEGER,
+      }).success,
+    ).toBe(true);
   });
 
   it("validates movement kinds and adjustment directions", () => {
@@ -232,5 +258,60 @@ describe("inventory route contracts", () => {
     expect(components.InventoryErrorResponse).toBeDefined();
     expect(JSON.stringify(components.InventoryStockResponse)).not.toContain("cost");
     expect(openApiDocument).toEqual(document);
+  });
+
+  it("publishes inventory contract bounds in the shared OpenAPI document", () => {
+    const document = createOpenApiDocument();
+    const schemas = document.components.schemas as unknown as Record<
+      string,
+      {
+        properties?: Record<string, Record<string, unknown>>;
+        oneOf?: Array<{ properties?: Record<string, Record<string, unknown>> }>;
+      }
+    >;
+    expect(schemas.InventoryStockResponse?.properties).toMatchObject({
+      presentationId: { type: "string", minLength: 1 },
+      onHand: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
+      reserved: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
+      available: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
+    });
+    expect(schemas.InventoryMovementResponse?.properties).toMatchObject({
+      id: { type: "string", minLength: 1 },
+      presentationId: { type: "string", minLength: 1 },
+      direction: { type: ["string", "null"], enum: ["increase", "decrease", null] },
+      quantity: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
+      createdAt: { type: "integer", minimum: 0 },
+    });
+    expect(schemas.InventoryRecordMovementRequest?.oneOf).toHaveLength(4);
+    for (const variant of schemas.InventoryRecordMovementRequest?.oneOf ?? []) {
+      expect(variant.properties?.quantity).toEqual({
+        type: "integer",
+        minimum: 1,
+        maximum: MAX_SAFE_INTEGER,
+      });
+      expect(variant.properties?.reason).toEqual({ type: "string", minLength: 1 });
+    }
+
+    const paths = document.paths as unknown as Record<
+      string,
+      Record<
+        string,
+        {
+          parameters?: Array<{ name: string; schema: Record<string, unknown> }>;
+        }
+      >
+    >;
+    const paramSchema = (path: string, method: string, name: string) =>
+      paths[path]?.[method]?.parameters?.find((parameter) => parameter.name === name)?.schema;
+    expect(
+      paramSchema("/api/inventory/presentations/{presentationId}/stock", "get", "presentationId"),
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      paramSchema(
+        "/api/inventory/presentations/{presentationId}/movements",
+        "post",
+        "presentationId",
+      ),
+    ).toEqual({ type: "string", minLength: 1 });
   });
 });

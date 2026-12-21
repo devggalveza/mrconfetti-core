@@ -216,8 +216,8 @@ describe("catalog API mutations and validation", () => {
       body: JSON.stringify({ size: "único", material: "plástico" }),
     });
     expect(createdVariant.status).toBe(201);
-    const variant = (await createdVariant.json()) as { id: string; size: string; presentations: unknown[] };
-    expect(variant).toMatchObject({ size: "único", presentations: [] });
+    const variant = (await createdVariant.json()) as { id: string; size: string; material: string; presentations: unknown[] };
+    expect(variant).toMatchObject({ size: "único", material: "plástico", presentations: [] });
 
     const createdPresentation = await app.request(presentationsPath(variant.id), {
       method: "POST",
@@ -229,8 +229,47 @@ describe("catalog API mutations and validation", () => {
       }),
     });
     expect(createdPresentation.status).toBe(201);
-    const presentation = (await createdPresentation.json()) as { id: string; sellingPriceCentavos: number | null };
-    expect(presentation).toMatchObject({ sellingPriceCentavos: null, costCentavos: null });
+    const presentation = (await createdPresentation.json()) as {
+      id: string;
+      packagingType: string;
+      unitsPerPresentation: number;
+      soldOnlyComplete: boolean;
+      sellingPriceCentavos: number | null;
+      costCentavos: number | null;
+    };
+    expect(presentation).toMatchObject({
+      packagingType: "closed_packaging",
+      unitsPerPresentation: 1,
+      soldOnlyComplete: true,
+      sellingPriceCentavos: null,
+      costCentavos: null,
+    });
+
+    const createdLoosePresentation = await app.request(presentationsPath(variant.id), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        packagingType: "loose_units",
+        unitsPerPresentation: 1,
+        soldOnlyComplete: false,
+      }),
+    });
+    expect(createdLoosePresentation.status).toBe(201);
+    const loosePresentation = (await createdLoosePresentation.json()) as {
+      id: string;
+      packagingType: string;
+      unitsPerPresentation: number;
+      soldOnlyComplete: boolean;
+      sellingPriceCentavos: number | null;
+      costCentavos: number | null;
+    };
+    expect(loosePresentation).toMatchObject({
+      packagingType: "loose_units",
+      unitsPerPresentation: 1,
+      soldOnlyComplete: false,
+      sellingPriceCentavos: null,
+      costCentavos: null,
+    });
 
     const updated = await app.request(pricesPath(presentation.id), {
       method: "PATCH",
@@ -245,12 +284,62 @@ describe("catalog API mutations and validation", () => {
 
     const reloaded = await app.request(productPath(product.id));
     expect(reloaded.status).toBe(200);
-    const persisted = (await reloaded.json()) as { variants: Array<{ presentations: Array<Record<string, unknown>> }> };
-    expect(persisted.variants[0]?.presentations[0]).toMatchObject({
+    const persisted = (await reloaded.json()) as {
+      variants: Array<{
+        size: string | null;
+        material: string | null;
+        presentations: Array<Record<string, unknown>>;
+      }>;
+    };
+    expect(persisted.variants[0]).toMatchObject({ size: "único", material: "plástico" });
+    const persistedPresentations = persisted.variants[0]?.presentations ?? [];
+    expect(persistedPresentations).toHaveLength(2);
+    expect(persistedPresentations.find((item) => item.id === presentation.id)).toMatchObject({
+      packagingType: "closed_packaging",
+      unitsPerPresentation: 1,
+      soldOnlyComplete: true,
       sellingPriceCentavos: 1500,
       costCentavos: 900,
     });
+    expect(persistedPresentations.find((item) => item.id === loosePresentation.id)).toMatchObject({
+      packagingType: "loose_units",
+      unitsPerPresentation: 1,
+      soldOnlyComplete: false,
+      sellingPriceCentavos: null,
+      costCentavos: null,
+    });
     expect(seeded.productId).toBeTruthy();
+  });
+
+  it("updates prices without clearing the omitted price field", async () => {
+    const seeded = await seedCatalog();
+    const app = createCatalogApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    const headers = { "content-type": "application/json" };
+
+    const updatedSelling = await app.request(pricesPath(seeded.presentationId), {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ sellingPriceCentavos: 700 }),
+    });
+    expect(updatedSelling.status).toBe(200);
+    await expect(updatedSelling.json()).resolves.toMatchObject({
+      sellingPriceCentavos: 700,
+      costCentavos: 300,
+    });
+
+    const updatedCost = await app.request(pricesPath(seeded.presentationId), {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ costCentavos: 250 }),
+    });
+    expect(updatedCost.status).toBe(200);
+    await expect(updatedCost.json()).resolves.toMatchObject({
+      sellingPriceCentavos: 700,
+      costCentavos: 250,
+    });
   });
 
   it("returns 400 for validation errors and leaves stored data unchanged", async () => {
@@ -329,6 +418,41 @@ describe("catalog API mutations and validation", () => {
     await expect(response.json()).resolves.toEqual({
       message: "Catalog variant combination already exists for product",
     });
+  });
+
+  it("returns 409 for duplicate presentation combinations without changing data", async () => {
+    const seeded = await seedCatalog();
+    const app = createCatalogApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    const countPresentations = async () => {
+      const result = await seeded.database.client.execute({
+        sql: "SELECT COUNT(*) AS total FROM catalog_presentation WHERE variant_id = ?",
+        args: [seeded.variantId],
+      });
+      return Number(result.rows[0]?.total ?? 0);
+    };
+    const before = await countPresentations();
+    const response = await app.request(presentationsPath(seeded.variantId), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        packagingType: "closed_packaging",
+        unitsPerPresentation: 100,
+        soldOnlyComplete: false,
+      }),
+    });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      message: "Catalog presentation combination already exists for variant",
+    });
+    expect(await countPresentations()).toBe(before);
+    const prices = await seeded.database.client.execute({
+      sql: "SELECT selling_price_centavos, cost_centavos FROM catalog_presentation WHERE id = ?",
+      args: [seeded.presentationId],
+    });
+    expect(prices.rows[0]).toMatchObject({ selling_price_centavos: 500, cost_centavos: 300 });
   });
 
   it("fails safely with 500 when catalog dependencies are unavailable", async () => {
