@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { CatalogFormAlert } from "@/components/catalog-states";
+import { CatalogFormAlert, CatalogUncertainResult } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import {
   AddCatalogPresentationBodySchema,
@@ -51,6 +51,7 @@ export function AddCatalogVariantForm({
   const router = useRouter();
   const [values, setValues] = useState<VariantValues>(EMPTY_VARIANT);
   const [error, setError] = useState<string | null>(null);
+  const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -58,6 +59,7 @@ export function AddCatalogVariantForm({
     if (submitting) {
       return;
     }
+    setUncertain(false);
     const parsed = AddCatalogVariantBodySchema.safeParse({
       size: values.size.trim() || undefined,
       color: values.color.trim() || undefined,
@@ -97,7 +99,7 @@ export function AddCatalogVariantForm({
       setError("No tenés permiso para modificar el catálogo.");
       return;
     }
-    setError("No pudimos guardar la variante. Intentá nuevamente.");
+    setUncertain(true);
   }
 
   function updateField(field: keyof VariantValues, value: string) {
@@ -112,6 +114,7 @@ export function AddCatalogVariantForm({
       onSubmit={handleSubmit}
     >
       <h2 className="font-semibold">Agregar variante</h2>
+      {uncertain ? <CatalogUncertainResult /> : null}
       {error ? <CatalogFormAlert message={error} /> : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
@@ -195,6 +198,7 @@ function AddCatalogPresentationForm({
   const [soldOnlyComplete, setSoldOnlyComplete] = useState(false);
   const [unitsError, setUnitsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const packagingId = `presentation-packaging-${variantId}`;
@@ -206,6 +210,7 @@ function AddCatalogPresentationForm({
     if (submitting) {
       return;
     }
+    setUncertain(false);
     const trimmed = units.trim();
     const unitsValue = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
     const parsed = AddCatalogPresentationBodySchema.safeParse({
@@ -249,7 +254,7 @@ function AddCatalogPresentationForm({
       setError("No tenés permiso para modificar el catálogo.");
       return;
     }
-    setError("No pudimos guardar la presentación. Intentá nuevamente.");
+    setUncertain(true);
   }
 
   return (
@@ -259,6 +264,7 @@ function AddCatalogPresentationForm({
       className="space-y-3 rounded-lg border border-dashed p-3"
       onSubmit={handleSubmit}
     >
+      {uncertain ? <CatalogUncertainResult /> : null}
       {error ? <CatalogFormAlert message={error} /> : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-2">

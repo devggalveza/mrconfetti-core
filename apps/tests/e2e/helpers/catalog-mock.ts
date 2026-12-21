@@ -38,13 +38,15 @@ type MockProduct = {
   variants: MockVariant[];
 };
 
+type MockFailure = number | null;
+
 export type MockCatalogSequence = {
-  listFailures?: number[];
-  getFailures?: number[];
-  createFailures?: number[];
-  variantFailures?: number[];
-  presentationFailures?: number[];
-  pricesFailures?: number[];
+  listFailures?: MockFailure[];
+  getFailures?: MockFailure[];
+  createFailures?: MockFailure[];
+  variantFailures?: MockFailure[];
+  presentationFailures?: MockFailure[];
+  pricesFailures?: MockFailure[];
 };
 
 export type MockCatalogOptions = {
@@ -54,6 +56,8 @@ export type MockCatalogOptions = {
   rejectProductName?: string;
   staffFailures?: number[];
   sessionGate?: Promise<void>;
+  stallCreate?: boolean;
+  productGetGates?: (Promise<void> | undefined)[];
 };
 
 export type CatalogFetchLogEntry = {
@@ -181,7 +185,7 @@ function projectProduct(product: MockProduct, includeCost: boolean) {
   };
 }
 
-function nextFailure(sequence: number[] | undefined): number | null {
+function nextFailure(sequence: MockFailure[] | undefined): number | null {
   if (!sequence || sequence.length === 0) {
     return null;
   }
@@ -213,9 +217,10 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
   };
   const includeCost = profile.capabilities.includes("costs:read");
   const staffFailures = [...(options.staffFailures ?? [])];
+  const productGetGates = [...(options.productGetGates ?? [])];
   let sequence = products.length + 10;
 
-  await page.addInitScript(() => {
+  await page.addInitScript((stallCreate: boolean) => {
     const originalFetch = window.fetch.bind(window);
     window.__catalogFetchLog = [];
     const wrappedFetch = (input: RequestInfo | URL, init?: RequestInit) => {
@@ -227,10 +232,24 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         credentials: init?.credentials,
         body: typeof init?.body === "string" ? init.body : undefined,
       });
+      if (stallCreate && url.endsWith("/api/catalog/products") && method === "POST") {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode('{"id":"product-stalled"'));
+            init?.signal?.addEventListener("abort", () => {
+              controller.error(new DOMException("Aborted", "AbortError"));
+            });
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, { status: 201, headers: { "content-type": "application/json" } }),
+        );
+      }
       return originalFetch(input, init);
     };
     window.fetch = Object.assign(wrappedFetch, { preconnect: window.fetch.preconnect });
-  });
+  }, options.stallCreate ?? false);
 
   await page.route("**/api/**", async (route) => {
     if (route.request().method() === "OPTIONS") {
@@ -324,7 +343,12 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         await fulfillJson(route, 404, { message: "Catalog product not found" });
         return;
       }
-      await fulfillJson(route, 200, projectProduct(product, includeCost));
+      const payload = projectProduct(product, includeCost);
+      const gate = productGetGates.shift();
+      if (gate) {
+        await gate;
+      }
+      await fulfillJson(route, 200, payload);
       return;
     }
 

@@ -2,7 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { CatalogDenied, CatalogFormAlert } from "@/components/catalog-states";
+import {
+  CatalogDenied,
+  CatalogFormAlert,
+  CatalogUncertainResult,
+} from "@/components/catalog-states";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +26,7 @@ export function CatalogProductCreate() {
   const canManage = profile.capabilities.includes("catalog:manage");
   const [name, setName] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
+  const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   if (!canManage) {
@@ -40,6 +45,7 @@ export function CatalogProductCreate() {
     if (submitting) {
       return;
     }
+    setUncertain(false);
     const parsed = CreateCatalogProductBodySchema.safeParse({ name });
     if (!parsed.success) {
       setErrors({ name: "Ingresá un nombre para el producto." });
@@ -73,7 +79,7 @@ export function CatalogProductCreate() {
       setErrors({ form: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." });
       return;
     }
-    setErrors({ form: "No pudimos crear el producto. Intentá nuevamente." });
+    setUncertain(true);
   }
 
   return (
@@ -87,6 +93,7 @@ export function CatalogProductCreate() {
         </p>
       </div>
       <form noValidate className="space-y-4" onSubmit={handleSubmit}>
+        {uncertain ? <CatalogUncertainResult /> : null}
         {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
         <div className="space-y-2">
           <label htmlFor="product-name" className="text-sm font-medium">

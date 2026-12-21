@@ -19,25 +19,35 @@ type DetailState =
   | { phase: "error" }
   | { phase: "ready"; product: CatalogProductResponse };
 
+type RefreshState = "idle" | "pending" | "failed";
+
 export function CatalogProductDetail({ productId }: { productId: string }) {
   const router = useRouter();
   const profile = useStaffProfile();
   const canReadCosts = profile.capabilities.includes("costs:read");
   const canManage = profile.capabilities.includes("catalog:manage");
   const [state, setState] = useState<DetailState>({ phase: "loading" });
+  const [refreshState, setRefreshState] = useState<RefreshState>("idle");
   const [attempt, setAttempt] = useState(0);
   const startedRef = useRef(-1);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     if (startedRef.current === attempt) {
       return;
     }
     startedRef.current = attempt;
+    setRefreshState("idle");
     if (!API_BASE) {
       setState({ phase: "error" });
       return;
     }
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
     void getCatalogProduct(API_BASE, productId).then((result) => {
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
       if (result.ok) {
         setState({ phase: "ready", product: result.data });
         return;
@@ -60,16 +70,36 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
 
   function reloadProduct() {
     if (!API_BASE) {
+      setRefreshState("failed");
       return;
     }
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+    setRefreshState("pending");
     void getCatalogProduct(API_BASE, productId).then((result) => {
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
       if (result.ok) {
         setState({ phase: "ready", product: result.data });
+        setRefreshState("idle");
         return;
       }
       if (result.failure.kind === "unauthenticated") {
         router.replace("/login");
+        return;
       }
+      if (result.failure.kind === "forbidden") {
+        setState({ phase: "denied" });
+        setRefreshState("idle");
+        return;
+      }
+      if (result.failure.kind === "not-found") {
+        setState({ phase: "not-found" });
+        setRefreshState("idle");
+        return;
+      }
+      setRefreshState("failed");
     });
   }
 
@@ -104,6 +134,19 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
         <CatalogRetry
           message="No pudimos cargar el producto. Intentá nuevamente."
           onRetry={handleRetry}
+        />
+      ) : null}
+
+      {state.phase === "ready" && refreshState === "pending" ? (
+        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+          Actualizando el producto…
+        </p>
+      ) : null}
+
+      {state.phase === "ready" && refreshState === "failed" ? (
+        <CatalogRetry
+          message="El cambio se guardó, pero no pudimos actualizar los datos. Intentá nuevamente."
+          onRetry={reloadProduct}
         />
       ) : null}
 

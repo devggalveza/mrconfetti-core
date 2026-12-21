@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 export function CatalogDenied({ message }: { message: string }) {
@@ -35,5 +36,22 @@ export function CatalogFormAlert({ message }: { message: string }) {
     >
       {message}
     </p>
+  );
+}
+
+export const CATALOG_UNCERTAIN_MESSAGE =
+  "No pudimos confirmar si se guardó; revisá el listado antes de reintentar.";
+
+export function CatalogUncertainResult() {
+  return (
+    <div
+      role="alert"
+      className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+    >
+      <p>{CATALOG_UNCERTAIN_MESSAGE}</p>
+      <Link href="/catalogo" className="font-medium underline underline-offset-4">
+        Revisar el catálogo
+      </Link>
+    </div>
   );
 }

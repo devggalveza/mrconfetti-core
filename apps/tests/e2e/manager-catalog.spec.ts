@@ -30,6 +30,14 @@ const FULFILLMENT: MockProfile = {
   capabilities: ["preparation:read", "dispatch:read"],
 };
 
+function deferred() {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 async function patchBodies(page: Page): Promise<unknown[]> {
   const log = await page.evaluate(() => window.__catalogFetchLog ?? []);
   return log
@@ -320,7 +328,7 @@ test("shows price update 403 and 409 feedback", async ({ page }) => {
   await expect(page.getByText("Precio de venta: Q 6.00")).toBeVisible();
 });
 
-test("shows retryable errors on variant and presentation mutations", async ({ page }) => {
+test("shows uncertain-result warnings on variant and presentation mutations", async ({ page }) => {
   await openCatalogApi(page, {
     profile: ADMIN,
     failures: { variantFailures: [503], presentationFailures: [503] },
@@ -329,19 +337,141 @@ test("shows retryable errors on variant and presentation mutations", async ({ pa
   await page.goto("/catalogo/product-1");
   await page.getByLabel("Color").fill("Verde");
   await page.getByRole("button", { name: "Agregar variante" }).click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "No pudimos guardar la variante. Intentá nuevamente." }),
-  ).toBeVisible();
+  const variantAlert = page
+    .getByRole("alert")
+    .filter({ hasText: "No pudimos confirmar si se guardó; revisá el listado antes de reintentar." });
+  await expect(variantAlert).toBeVisible();
+  await expect(variantAlert.getByRole("link", { name: "Revisar el catálogo" })).toHaveAttribute(
+    "href",
+    "/catalogo",
+  );
+  await expect(page.getByText("No pudimos guardar la variante. Intentá nuevamente.")).toHaveCount(0);
   await page.getByRole("button", { name: "Agregar variante" }).click();
   const greenVariant = page.locator("article", { hasText: "Verde" });
   await expect(greenVariant).toBeVisible();
 
   await greenVariant.getByRole("button", { name: "Agregar presentación" }).click();
+  const presentationAlert = greenVariant
+    .getByRole("alert")
+    .filter({ hasText: "No pudimos confirmar si se guardó; revisá el listado antes de reintentar." });
+  await expect(presentationAlert).toBeVisible();
   await expect(
-    greenVariant.getByRole("alert").filter({ hasText: "No pudimos guardar la presentación. Intentá nuevamente." }),
-  ).toBeVisible();
+    presentationAlert.getByRole("link", { name: "Revisar el catálogo" }),
+  ).toHaveAttribute("href", "/catalogo");
+  await expect(
+    greenVariant.getByText("No pudimos guardar la presentación. Intentá nuevamente."),
+  ).toHaveCount(0);
   await greenVariant.getByRole("button", { name: "Agregar presentación" }).click();
   await expect(greenVariant.getByText("Empaque cerrado · 1 unidades")).toBeVisible();
+});
+
+test("warns that a stalled product create has an uncertain result instead of a safe retry", async ({ page }) => {
+  test.setTimeout(20_000);
+  await openCatalogApi(page, { profile: ADMIN, stallCreate: true });
+
+  await page.goto("/catalogo/nuevo");
+  await page.getByLabel("Nombre del producto").fill("Inflador");
+  await page.getByRole("button", { name: "Crear producto" }).click();
+
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "No pudimos confirmar si se guardó; revisá el listado antes de reintentar." });
+  await expect(alert).toBeVisible({ timeout: 8_000 });
+  await expect(alert.getByRole("link", { name: "Revisar el catálogo" })).toHaveAttribute(
+    "href",
+    "/catalogo",
+  );
+  await expect(page.getByText("No pudimos crear el producto. Intentá nuevamente.")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/catalogo\/nuevo$/);
+});
+
+test("shows a saved notice with retry when a mutation refresh fails", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { getFailures: [null, 503] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+  await page.getByLabel("Color").fill("Azul");
+  await page.getByRole("button", { name: "Agregar variante" }).click();
+
+  const notice = page
+    .getByRole("alert")
+    .filter({ hasText: "El cambio se guardó, pero no pudimos actualizar los datos. Intentá nuevamente." });
+  await expect(notice).toBeVisible();
+  await expect(page.locator("article", { hasText: "Azul" })).toHaveCount(0);
+
+  await notice.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.locator("article", { hasText: "Azul" })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
+test("keeps the newest product snapshot when refresh responses resolve out of order", async ({ page }) => {
+  const firstRefresh = deferred();
+  const secondRefresh = deferred();
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    productGetGates: [undefined, firstRefresh.promise, secondRefresh.promise],
+  });
+
+  await page.goto("/catalogo/product-1");
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+
+  await page.getByLabel("Color").fill("Azul");
+  await page.getByRole("button", { name: "Agregar variante" }).click();
+  await page.getByLabel("Color").fill("Verde");
+  await page.getByRole("button", { name: "Agregar variante" }).click();
+
+  secondRefresh.resolve();
+  await expect(page.locator("article", { hasText: "Verde" })).toBeVisible();
+
+  const staleResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/catalog/products/product-1") &&
+      response.request().method() === "GET",
+  );
+  firstRefresh.resolve();
+  await staleResponse;
+
+  await expect(page.locator("article", { hasText: "Verde" })).toBeVisible();
+  await expect(page.locator("article", { hasText: "Azul" })).toBeVisible();
+});
+
+for (const scenario of [
+  { status: 403, message: "No tenés permiso para consultar este producto." },
+  { status: 404, message: "No encontramos el producto solicitado." },
+] as const) {
+  test(`maps a ${scenario.status} refresh failure after a mutation to its dedicated state`, async ({ page }) => {
+    await openCatalogApi(page, {
+      profile: ADMIN,
+      failures: { getFailures: [null, scenario.status] },
+    });
+
+    await page.goto("/catalogo/product-1");
+    await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+    await page.getByLabel("Color").fill("Azul");
+    await page.getByRole("button", { name: "Agregar variante" }).click();
+
+    await expect(page.getByText(scenario.message)).toBeVisible();
+    await expect(page.locator("article", { hasText: "Azul" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Globo metálico" })).toHaveCount(0);
+  });
+}
+
+test("redirects to login when a mutation refresh session expires", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { getFailures: [null, 401] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+  await page.getByLabel("Color").fill("Azul");
+  await page.getByRole("button", { name: "Agregar variante" }).click();
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
 });
 
 test("catalog route shows no protected content while the guard is unresolved", async ({ page }) => {
