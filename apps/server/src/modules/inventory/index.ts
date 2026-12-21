@@ -1,0 +1,113 @@
+import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
+import { getInventoryStockRoute, recordInventoryMovementRoute } from "@mrconfetti-core/api";
+import {
+  isInventoryError,
+  type InventoryErrorCode,
+  type PresentationStockView,
+  type RecordStockMovementInput,
+  type StockMovementView,
+} from "@mrconfetti-core/db/inventory/inventory";
+
+import {
+  createStaffGuard,
+  readSessionUserId,
+  type StaffLookup,
+} from "../../lib/staff-authorization";
+import type { SessionLookup } from "../private";
+
+export type InventoryStockReader = (presentationId: string) => Promise<PresentationStockView>;
+export type InventoryMovementRecorder = (
+  input: RecordStockMovementInput,
+) => Promise<StockMovementView>;
+
+export type InventoryRouteDependencies = {
+  getSession: SessionLookup;
+  getStaffMembership: StaffLookup;
+  getPresentationStock: InventoryStockReader;
+  recordStockMovement: InventoryMovementRecorder;
+};
+
+type MappedInventoryError = {
+  status: 400 | 404 | 409 | 500;
+  message: string;
+};
+
+const ERROR_RESPONSES: Record<InventoryErrorCode, MappedInventoryError> = {
+  INVALID_INPUT: { status: 400, message: "Invalid request" },
+  INVALID_DATABASE_PATH: { status: 500, message: "Internal server error" },
+  PRESENTATION_NOT_FOUND: { status: 404, message: "Catalog presentation not found" },
+  INSUFFICIENT_AVAILABLE: {
+    status: 409,
+    message: "Available stock cannot cover the reservation",
+  },
+  ADJUSTMENT_BELOW_RESERVED: {
+    status: 409,
+    message: "Adjustment would move on-hand stock below reserved stock",
+  },
+  RELEASE_EXCEEDS_RESERVED: {
+    status: 409,
+    message: "Release exceeds currently reserved stock",
+  },
+  FOREIGN_KEYS_DISABLED: { status: 500, message: "Internal server error" },
+  CONCURRENCY_CONFLICT: { status: 409, message: "Conflict" },
+  PERSISTENCE_FAILED: { status: 500, message: "Internal server error" },
+};
+
+function mapInventoryError(error: unknown): MappedInventoryError {
+  if (isInventoryError(error)) {
+    const mapped = ERROR_RESPONSES[error.code];
+    if (mapped !== undefined) {
+      return mapped;
+    }
+  }
+  return { status: 500, message: "Internal server error" };
+}
+
+export function registerInventoryRoutes(
+  app: OpenAPIHono,
+  dependencies: InventoryRouteDependencies,
+) {
+  const { getSession, getStaffMembership, getPresentationStock, recordStockMovement } =
+    dependencies;
+
+  const guard = createStaffGuard({ getSession, getStaffMembership });
+  const readGuard = guard("stock:read");
+  const manageGuard = guard("stock:manage");
+
+  app.openapi(
+    createRoute({ ...getInventoryStockRoute, middleware: readGuard }),
+    async (c) => {
+      const { presentationId } = c.req.valid("param");
+      try {
+        const stock = await getPresentationStock(presentationId);
+        return c.json(stock, 200);
+      } catch (error) {
+        const mapped = mapInventoryError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...recordInventoryMovementRoute, middleware: manageGuard }),
+    async (c) => {
+      const userId = await readSessionUserId(getSession, c.req.raw.headers);
+      if (userId === null) {
+        return c.json({ message: "Authentication required" }, 401);
+      }
+      const { presentationId } = c.req.valid("param");
+      const body = c.req.valid("json");
+      try {
+        const movement = await recordStockMovement({
+          ...body,
+          presentationId,
+          actorId: userId,
+        });
+        return c.json(movement, 201);
+      } catch (error) {
+        const mapped = mapInventoryError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+}

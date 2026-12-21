@@ -43,13 +43,16 @@ Scope: catálogo e inventario (backend) only; other commercial modules remain un
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S1-S14 | `odd/tasks/catalog-inventory.md`, `docs/planificacion/README.md`, `docs/planificacion/05-plan.md`, `docs/planificacion/07-historial-preguntas.md`, `AGENTS.md` | — |
-| U1 | S2, S4, S5, S6, S12, S13, S14 | `packages/db/src/catalog/*` (`schema.ts`, `001-catalog.sql`, domain module), `apps/tests/integration/catalog-*.test.ts` + `helpers/catalog.ts` — products, variants (tamaño, color, diseño, material), presentations (empaque cerrado vs unidades sueltas, units per presentation, sold-only-complete flag). Depends: none | — |
-| U2 | S3, S8, S13, S14 | `packages/db/src/inventory/*` — ledger of stock movements per variant/presentation, single warehouse, reservation movement type without duration logic. Depends: U1 | — |
-| U3 | S2, S4, S5, S6, S9, S10, S11, S12, S13, S14 | `packages/api` contracts/document/openapi.json, `apps/server/src/modules/catalog`, app wiring, capability additions, unit + integration + authz tests. Depends: U1 | — |
-| U4 | S3, S7, S8, S9, S13, S14 | same shared files as U3 (contracts/document/openapi.json), `apps/server/src/modules/inventory`, tests. Sequential after U3 and U2 | — |
+| T1 | S1-S14 | `odd/tasks/catalog-inventory.md`, `docs/planificacion/README.md`, `docs/planificacion/05-plan.md`, `docs/planificacion/07-historial-preguntas.md`, `AGENTS.md` | be32c14 |
+| U1 | S2, S4, S5, S6, S12, S13, S14 | `packages/db/src/catalog/*` (`schema.ts`, `001-catalog.sql`, domain module), `apps/tests/integration/catalog-*.test.ts` + `helpers/catalog.ts` — products, variants (tamaño, color, diseño, material), presentations (empaque cerrado vs unidades sueltas, units per presentation, sold-only-complete flag). Depends: none | 7452763 + 88a1880 |
+| U2 | S3, S8, S13, S14 | `packages/db/src/inventory/*` — ledger of stock movements per variant/presentation, single warehouse, reservation movement type without duration logic. Depends: U1 | 9f8cc02 + f9c9f7a |
+| U3 | S2, S4, S5, S6, S9, S10, S11, S12, S13, S14 | `packages/api` contracts/document/openapi.json, `apps/server/src/modules/catalog`, app wiring, capability additions, unit + integration + authz tests. Depends: U1 | b9a4c42 |
+| U4 | S3, S7, S8, S9, S13, S14 | same shared files as U3 (contracts/document/openapi.json), `apps/server/src/modules/inventory`, tests. Sequential after U3 and U2 | ad694ef |
+| U3/U4 | S2, S3, S4, S5, S6, S9, S10, S11, S12, S13, S14 | review fixes: `packages/api` contracts/document/openapi.json, `packages/db/src/catalog/catalog.ts`, `apps/tests` contracts and integration tests | — |
 
 ## Log
 
 - **L1.** User request: «dale, continua, lanza varios agents para continuar con el desarrollo, el tema de acceso interno si falta algo dejalo pendiente no quiero deternemo por eso, asi que continuemos». Selected answers: «Sí, autorizo el desarrollo comercial»; module «Catálogo e inventario (backend)».
 - **L2.** Exploration handoff mapped confirmed rules and the staff module pattern; units U1-U4 proposed.
+- **L3.** Implementation commits: T1 `be32c14`; U1 `7452763` + `88a1880`; U2 `9f8cc02` + `f9c9f7a`; U3 `b9a4c42`. La rama supera el corte de ~400 líneas, por lo que la publicación debe dividirse en PRs encadenados: persistencia / API de catálogo / API de inventario.
+- **L4.** Revisiones nativas de `b9a4c42` y `ad694ef` aprobadas con hallazgos asesores; correcciones de seguimiento R1-001, R3-001..R3-003 (U3) y R3-001 (U4); diferidos: R4-001 clave de idempotencia para el POST de movimientos de stock y R3-002 (U4) forma del cuerpo de error de validación.

@@ -13,6 +13,11 @@ import {
   type CatalogProductReader,
   type CatalogVariantCreator,
 } from "./modules/catalog";
+import {
+  registerInventoryRoutes,
+  type InventoryMovementRecorder,
+  type InventoryStockReader,
+} from "./modules/inventory";
 import { registerPrivateRoutes, type SessionLookup } from "./modules/private";
 import {
   registerStaffRoutes,
@@ -41,6 +46,8 @@ export type CreateAppDependencies = {
   addVariant?: CatalogVariantCreator;
   addPresentation?: CatalogPresentationCreator;
   updatePresentationPrices?: CatalogPresentationPriceUpdater;
+  getPresentationStock?: InventoryStockReader;
+  recordStockMovement?: InventoryMovementRecorder;
 };
 
 const denyAllStaffLookup: StaffLookup = async () => null;
@@ -59,6 +66,10 @@ const unavailableStaffInvitationAcceptance: StaffInvitationAcceptor = async () =
 
 const unavailableCatalogOperation = async (): Promise<never> => {
   throw new Error("Catalog is unavailable");
+};
+
+const unavailableInventoryOperation = async (): Promise<never> => {
+  throw new Error("Inventory is unavailable");
 };
 
 function normalizeOrigin(value: string, message: string): string {
@@ -96,6 +107,8 @@ export function createApp({
   addVariant = unavailableCatalogOperation,
   addPresentation = unavailableCatalogOperation,
   updatePresentationPrices = unavailableCatalogOperation,
+  getPresentationStock = unavailableInventoryOperation,
+  recordStockMovement = unavailableInventoryOperation,
 }: CreateAppDependencies) {
   const resolvedCorsOrigin = normalizeOrigin(corsOrigin, "Invalid CORS origin");
   const resolvedManagerOrigin = normalizeOrigin(managerOrigin, "Invalid manager origin");
@@ -135,6 +148,12 @@ export function createApp({
     addVariant,
     addPresentation,
     updatePresentationPrices,
+  });
+  registerInventoryRoutes(openApiApp, {
+    getSession: auth.getSession,
+    getStaffMembership,
+    getPresentationStock,
+    recordStockMovement,
   });
   registerSystemDocumentation(openApiApp);
   app.route("/", openApiApp);

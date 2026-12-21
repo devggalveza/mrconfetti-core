@@ -23,6 +23,14 @@ import {
   UpdateCatalogPresentationPricesBodySchema,
   updateCatalogPresentationPricesRoute,
 } from "./contracts/catalog";
+import {
+  getInventoryStockRoute,
+  InventoryErrorResponseSchema,
+  InventoryMovementResponseSchema,
+  InventoryStockResponseSchema,
+  RecordInventoryMovementBodySchema,
+  recordInventoryMovementRoute,
+} from "./contracts/inventory";
 import { privateRoute, PrivateDataResponseSchema, UnauthorizedResponseSchema } from "./contracts/private";
 import {
   AcceptStaffInvitationBodySchema,
@@ -65,6 +73,10 @@ const componentSchemas = {
   AddCatalogVariantRequest: AddCatalogVariantBodySchema,
   AddCatalogPresentationRequest: AddCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesRequest: UpdateCatalogPresentationPricesBodySchema,
+  InventoryStockResponse: InventoryStockResponseSchema,
+  InventoryMovementResponse: InventoryMovementResponseSchema,
+  InventoryRecordMovementRequest: RecordInventoryMovementBodySchema,
+  InventoryErrorResponse: InventoryErrorResponseSchema,
 };
 
 type ComponentSchemaName = keyof typeof componentSchemas;
@@ -171,7 +183,7 @@ type JsonRequestBody = {
   };
 };
 
-type CatalogOperation = {
+type ContractOperation = {
   tags: string[];
   security: Array<Record<string, string[]>>;
   parameters?: Array<{
@@ -184,7 +196,7 @@ type CatalogOperation = {
   responses: Record<string, OpenApiResponse>;
 };
 
-type CatalogRouteDefinition = {
+type ContractRouteDefinition = {
   tags: readonly string[];
   security: ReadonlyArray<Record<string, readonly string[]>>;
   request?: {
@@ -300,17 +312,17 @@ function toOpenApiRequestBody(body: JsonRequestBody): OpenApiRequestBody {
   };
 }
 
-function createCatalogOperation(
-  route: CatalogRouteDefinition,
+function createContractOperation(
+  route: ContractRouteDefinition,
   parameters: readonly string[] = [],
-): CatalogOperation {
+): ContractOperation {
   const responses = Object.fromEntries(
     Object.entries(route.responses).map(([status, response]) => [
       status,
       toOpenApiResponse(response as ResponseConfig),
     ]),
   );
-  const operation: CatalogOperation = {
+  const operation: ContractOperation = {
     tags: [...route.tags],
     security: cloneSecurity(route.security),
     responses,
@@ -320,7 +332,7 @@ function createCatalogOperation(
       name,
       in: "path",
       required: true,
-      schema: { type: "string" },
+      schema: { type: "string", minLength: 1 },
     }));
   }
   const body = route.request?.body;
@@ -364,10 +376,25 @@ function createAcceptStaffInvitationOperation(): AcceptStaffInvitationOperation 
 }
 
 function createComponents() {
-  const catalogId = { type: "string" };
-  const catalogTimestamp = { type: "integer" };
+  const catalogId = { type: "string", minLength: 1 };
+  const catalogTimestamp = { type: "integer", minimum: 0 };
+  const maxSafeInteger = Number.MAX_SAFE_INTEGER;
   const catalogNullableString = { type: ["string", "null"] };
-  const catalogNullableInteger = { type: ["integer", "null"] };
+  const catalogNullableCentavos = {
+    type: ["integer", "null"],
+    minimum: 0,
+    maximum: maxSafeInteger,
+  };
+  const catalogNonNegativeCentavos = {
+    type: "integer",
+    minimum: 0,
+    maximum: maxSafeInteger,
+  };
+  const catalogUnitsPerPresentation = {
+    type: "integer",
+    minimum: 1,
+    maximum: maxSafeInteger,
+  };
   const catalogPackagingType = {
     type: "string",
     enum: ["closed_packaging", "loose_units"],
@@ -376,9 +403,9 @@ function createComponents() {
     id: catalogId,
     variantId: catalogId,
     packagingType: catalogPackagingType,
-    unitsPerPresentation: { type: "integer" },
+    unitsPerPresentation: catalogUnitsPerPresentation,
     soldOnlyComplete: { type: "boolean" },
-    sellingPriceCentavos: catalogNullableInteger,
+    sellingPriceCentavos: catalogNullableCentavos,
     createdAt: catalogTimestamp,
     updatedAt: catalogTimestamp,
   };
@@ -394,7 +421,7 @@ function createComponents() {
   ];
   const administrationPresentationProperties = {
     ...salesPresentationProperties,
-    costCentavos: catalogNullableInteger,
+    costCentavos: catalogNullableCentavos,
   };
   const variantProperties = {
     id: catalogId,
@@ -419,7 +446,7 @@ function createComponents() {
   ];
   const productProperties = {
     id: catalogId,
-    name: { type: "string" },
+    name: { type: "string", minLength: 1 },
     createdAt: catalogTimestamp,
     updatedAt: catalogTimestamp,
   };
@@ -650,15 +677,100 @@ function createComponents() {
         required: ["packagingType", "unitsPerPresentation", "soldOnlyComplete"],
         properties: {
           packagingType: catalogPackagingType,
-          unitsPerPresentation: { type: "integer", minimum: 1 },
+          unitsPerPresentation: catalogUnitsPerPresentation,
           soldOnlyComplete: { type: "boolean" },
         },
       },
       UpdateCatalogPresentationPricesRequest: {
         type: "object",
+        minProperties: 1,
         properties: {
-          sellingPriceCentavos: { type: "integer", minimum: 0 },
-          costCentavos: { type: "integer", minimum: 0 },
+          sellingPriceCentavos: catalogNonNegativeCentavos,
+          costCentavos: catalogNonNegativeCentavos,
+        },
+      },
+      InventoryStockResponse: {
+        type: "object",
+        required: ["presentationId", "onHand", "reserved", "available"],
+        properties: {
+          presentationId: { type: "string", minLength: 1 },
+          onHand: { type: "integer", minimum: 0, maximum: maxSafeInteger },
+          reserved: { type: "integer", minimum: 0, maximum: maxSafeInteger },
+          available: { type: "integer", minimum: 0, maximum: maxSafeInteger },
+        },
+      },
+      InventoryMovementResponse: {
+        type: "object",
+        required: [
+          "id",
+          "presentationId",
+          "kind",
+          "direction",
+          "quantity",
+          "reason",
+          "actorId",
+          "createdAt",
+        ],
+        properties: {
+          id: { type: "string", minLength: 1 },
+          presentationId: { type: "string", minLength: 1 },
+          kind: {
+            type: "string",
+            enum: ["receipt", "adjustment", "reservation", "reservation_release"],
+          },
+          direction: { type: ["string", "null"], enum: ["increase", "decrease", null] },
+          quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+          reason: { type: ["string", "null"] },
+          actorId: { type: ["string", "null"] },
+          createdAt: { type: "integer", minimum: 0 },
+        },
+      },
+      InventoryRecordMovementRequest: {
+        oneOf: [
+          {
+            type: "object",
+            required: ["kind", "quantity"],
+            properties: {
+              kind: { type: "string", enum: ["receipt"] },
+              quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+              reason: { type: "string", minLength: 1 },
+            },
+          },
+          {
+            type: "object",
+            required: ["kind", "direction", "quantity", "reason"],
+            properties: {
+              kind: { type: "string", enum: ["adjustment"] },
+              direction: { type: "string", enum: ["increase", "decrease"] },
+              quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+              reason: { type: "string", minLength: 1 },
+            },
+          },
+          {
+            type: "object",
+            required: ["kind", "quantity"],
+            properties: {
+              kind: { type: "string", enum: ["reservation"] },
+              quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+              reason: { type: "string", minLength: 1 },
+            },
+          },
+          {
+            type: "object",
+            required: ["kind", "quantity"],
+            properties: {
+              kind: { type: "string", enum: ["reservation_release"] },
+              quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+              reason: { type: "string", minLength: 1 },
+            },
+          },
+        ],
+      },
+      InventoryErrorResponse: {
+        type: "object",
+        required: ["message"],
+        properties: {
+          message: { type: "string" },
         },
       },
     },
@@ -705,25 +817,35 @@ export function createOpenApiDocument() {
         [acceptStaffInvitationRoute.method]: createAcceptStaffInvitationOperation(),
       },
       [listCatalogRoute.path]: {
-        [listCatalogRoute.method]: createCatalogOperation(listCatalogRoute),
-        [createCatalogProductRoute.method]: createCatalogOperation(createCatalogProductRoute),
+        [listCatalogRoute.method]: createContractOperation(listCatalogRoute),
+        [createCatalogProductRoute.method]: createContractOperation(createCatalogProductRoute),
       },
       [getCatalogProductRoute.path]: {
-        [getCatalogProductRoute.method]: createCatalogOperation(getCatalogProductRoute, ["productId"]),
+        [getCatalogProductRoute.method]: createContractOperation(getCatalogProductRoute, ["productId"]),
       },
       [addCatalogVariantRoute.path]: {
-        [addCatalogVariantRoute.method]: createCatalogOperation(addCatalogVariantRoute, ["productId"]),
+        [addCatalogVariantRoute.method]: createContractOperation(addCatalogVariantRoute, ["productId"]),
       },
       [addCatalogPresentationRoute.path]: {
-        [addCatalogPresentationRoute.method]: createCatalogOperation(addCatalogPresentationRoute, [
+        [addCatalogPresentationRoute.method]: createContractOperation(addCatalogPresentationRoute, [
           "variantId",
         ]),
       },
       [updateCatalogPresentationPricesRoute.path]: {
-        [updateCatalogPresentationPricesRoute.method]: createCatalogOperation(
+        [updateCatalogPresentationPricesRoute.method]: createContractOperation(
           updateCatalogPresentationPricesRoute,
           ["presentationId"],
         ),
+      },
+      [getInventoryStockRoute.path]: {
+        [getInventoryStockRoute.method]: createContractOperation(getInventoryStockRoute, [
+          "presentationId",
+        ]),
+      },
+      [recordInventoryMovementRoute.path]: {
+        [recordInventoryMovementRoute.method]: createContractOperation(recordInventoryMovementRoute, [
+          "presentationId",
+        ]),
       },
     },
     components: createComponents(),

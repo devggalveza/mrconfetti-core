@@ -230,4 +230,20 @@ describe("catalog persistence lifecycle", () => {
     await addVariant(database.client, { productId: first.id });
     await expectCode(addVariant(database.client, { productId: first.id }), "DUPLICATE_VARIANT");
   });
+
+  it("reports duplicate presentation combinations as duplicate presentation errors", async () => {
+    const database = await openDatabase();
+    const { variantId } = await seedPresentation(database.client);
+    const before = await listCatalogForAdministration(database.client);
+    await expectCode(
+      addPresentation(database.client, {
+        variantId,
+        packagingType: "closed_packaging",
+        unitsPerPresentation: 100,
+        soldOnlyComplete: false,
+      }),
+      "DUPLICATE_PRESENTATION",
+    );
+    await expect(listCatalogForAdministration(database.client)).resolves.toEqual(before);
+  });
 });
