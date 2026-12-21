@@ -11,6 +11,10 @@ import {
   updatePresentationPrices,
 } from "@mrconfetti-core/db/catalog/catalog";
 import { acceptStaffInvitation, createStaffInvitation } from "@mrconfetti-core/db/staff/invitations";
+import {
+  getPresentationStock as readPresentationStock,
+  recordStockMovement as recordInventoryMovement,
+} from "@mrconfetti-core/db/inventory/inventory";
 import { deactivateStaffMember } from "@mrconfetti-core/db/staff/lifecycle";
 import { env, parseManagerOrigin } from "@mrconfetti-core/env/server";
 
@@ -19,6 +23,7 @@ import { createStaffLookup } from "./lib/staff-lookup";
 
 const staffClient = db.$client;
 const catalogClient = db.$client;
+const inventoryClient = db.$client;
 
 const app = createApp({
   corsOrigin: env.CORS_ORIGIN,
@@ -43,6 +48,8 @@ const app = createApp({
   addVariant: (input) => addVariant(catalogClient, input),
   addPresentation: (input) => addPresentation(catalogClient, input),
   updatePresentationPrices: (input) => updatePresentationPrices(catalogClient, input),
+  getPresentationStock: (presentationId) => readPresentationStock(inventoryClient, presentationId),
+  recordStockMovement: (input) => recordInventoryMovement(inventoryClient, input),
 });
 
 export default app;

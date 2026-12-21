@@ -90,6 +90,28 @@ export type {
 } from "./contracts/catalog";
 
 export {
+  InventoryAdjustmentDirectionSchema,
+  InventoryErrorResponseSchema,
+  InventoryMovementKindSchema,
+  InventoryMovementResponseSchema,
+  InventoryPresentationParamsSchema,
+  InventoryStockResponseSchema,
+  RecordInventoryMovementBodySchema,
+  getInventoryStockRoute,
+  recordInventoryMovementRoute,
+} from "./contracts/inventory";
+export type {
+  GetInventoryStockRoute,
+  InventoryAdjustmentDirection,
+  InventoryErrorResponse,
+  InventoryMovementKind,
+  InventoryMovementResponse,
+  InventoryStockResponse,
+  RecordInventoryMovementBody,
+  RecordInventoryMovementRoute,
+} from "./contracts/inventory";
+
+export {
   createOpenApiDocument,
   openApiDocument,
 } from "./document";

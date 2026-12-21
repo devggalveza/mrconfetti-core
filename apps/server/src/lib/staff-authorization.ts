@@ -75,7 +75,7 @@ function isStaffRole(value: unknown): value is StaffRole {
   return typeof value === "string" && (STAFF_ROLES as readonly string[]).includes(value);
 }
 
-async function readSessionUserId(getSession: SessionLookup, headers: Headers): Promise<string | null> {
+export async function readSessionUserId(getSession: SessionLookup, headers: Headers): Promise<string | null> {
   try {
     const session: unknown = await getSession(headers);
     if (!isRecord(session) || !isRecord(session.user)) {

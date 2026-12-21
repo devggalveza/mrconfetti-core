@@ -1,13 +1,13 @@
 # Arquitectura de referencia
 
-**Estado actual: preparación técnica.** El repositorio ya tiene una base modular, contratos API compartidos y pruebas; los módulos comerciales no están autorizados.
+**Estado actual: preparación técnica con catálogo e inventario (backend) autorizados.** El repositorio ya tiene una base modular, contratos API compartidos y pruebas; el resto de módulos comerciales no está autorizado.
 
 ## Estructura actual
 
 | Área | Ubicación | Responsabilidad actual |
 | --- | --- | --- |
-| Contratos API | `packages/api/src` | Esquemas Zod, contratos planos de sistema, privado, personal y catálogo, y documento OpenAPI compartido (`createOpenApiDocument`, `openApiDocument`). |
-| Servidor | `apps/server/src` | `app.ts` compone CORS, auth en `/api/auth/*`, módulos y raíz `/`; `index.ts` cablea entorno y Better Auth. `modules/system` expone `/health`, `/openapi.json` y `/docs`; `modules/private` expone `/private` con sesión; `modules/staff` expone la API interna; `modules/catalog` expone la API de catálogo con la guarda del personal. |
+| Contratos API | `packages/api/src` | Esquemas Zod, contratos planos de sistema, privado, personal, catálogo e inventario, y documento OpenAPI compartido (`createOpenApiDocument`, `openApiDocument`). |
+| Servidor | `apps/server/src` | `app.ts` compone CORS, auth en `/api/auth/*`, módulos y raíz `/`; `index.ts` cablea entorno y Better Auth. `modules/system` expone `/health`, `/openapi.json` y `/docs`; `modules/private` expone `/private` con sesión; `modules/staff` expone la API interna; `modules/catalog` expone la API de catálogo y `modules/inventory` la de inventario, ambas con la guarda del personal. |
 | Pruebas | `apps/tests` | Vitest en `unit` (contratos) e `integration` (app HTTP); Playwright en `e2e`. |
 | Frontends | `apps/web`, `apps/manager` | Tienda en TanStack Start (`web`) y Manager en Next.js con shadcn/ui (`manager`). Sin lógica comercial nueva. |
 | Paquetes de soporte | `packages/auth`, `packages/db`, `packages/env` | Better Auth, Drizzle con SQLite y validación de entorno. |
@@ -37,9 +37,20 @@ Rutas bajo `/api/catalog` con sesión y guarda del personal; las respuestas y er
 
 Las lecturas devuelven la proyección de administración con costo cuando la persona tiene `costs:read` y la proyección de ventas sin el campo de costo en caso contrario. La persistencia de desarrollo del catálogo vive aislada en `packages/db/src/catalog/` y no se aplica a una base real.
 
+## Inventario (backend)
+
+Rutas bajo `/api/inventory` con sesión y guarda del personal; las respuestas y errores se rigen por los contratos de `packages/api/src/contracts/inventory.ts`.
+
+| Ruta | Operación | Permiso |
+| --- | --- | --- |
+| `GET /api/inventory/presentations/{presentationId}/stock` | Consultar existencia, reservado y disponible de una presentación | `stock:read` |
+| `POST /api/inventory/presentations/{presentationId}/movements` | Registrar recepción, ajuste con motivo obligatorio, reserva o liberación de reserva | `stock:manage` |
+
+Las respuestas de stock no incluyen costo. El actor del movimiento se toma de la sesión autenticada y nunca del cuerpo de la solicitud. Los errores de inventario se mapean a 400 por entrada inválida, 404 por presentación inexistente y 409 cuando la operación contradice las existencias o reservas vigentes. El libro de movimientos es de solo agregado, con una sola bodega; no se implementan vencimiento de reservas, disparadores de la tienda en línea, apertura de bolsas, kits, ubicaciones ni conteos. La persistencia de desarrollo del inventario vive aislada en `packages/db/src/inventory/` y no se aplica a una base real.
+
 ## Decisiones de negocio pendientes
 
-- **Módulos comerciales:** catálogo, inventario, pedidos, compras, precios, clientes y ventas quedan para la etapa siguiente, con autorización explícita. La base técnica aislada del acceso del personal se rige por [Acceso interno](10-acceso-interno.md) y no autoriza módulos comerciales ni migraciones. No implementar lógica comercial a partir de ejemplos o del boceto.
+- **Módulos comerciales:** catálogo e inventario (backend) están autorizados e implementados; pedidos, compras, precios, clientes y ventas quedan pendientes de autorización. La base técnica aislada del acceso del personal se rige por [Acceso interno](10-acceso-interno.md) y no autoriza el resto de módulos comerciales ni migraciones. No implementar lógica comercial a partir de ejemplos o del boceto.
 - **Alcance del Manager:** perfiles e invitación del personal confirmados en [Acceso interno](10-acceso-interno.md); faltan la matriz detallada de permisos, la validación de pagos por rol, el ciclo de vida de invitaciones y la creación de la primera cuenta de Administración.
 - **Operación y datos:** validar reglas de stock por canal, uso de SQLite en producción, búsqueda, almacenamiento de imágenes e integraciones según necesidades comprobadas.
 
