@@ -2,6 +2,8 @@
 
 **Confirmado:** se venden productos simples, variantes, cajas, paquetes, unidades sueltas y kits. Se distingue el empaque cerrado de las unidades sueltas. Las variantes se diferencian por tamaño, color, diseño y material.
 
+**Avance de persistencia:** el catálogo ya guarda productos por nombre descriptivo, variantes por sus atributos y presentaciones por empaque cerrado o unidades sueltas, con unidades por presentación y marca de venta solo completa. También guarda precio de venta y costo en centavos como datos, con proyección de venta sin costo. Siguen pendientes el formato del código interno, los kits, la apertura de bolsas, las ubicaciones, los conteos, las reglas de borrado y las fórmulas o redondeos de precio. Ver [Persistencia](09-persistencia.md).
+
 La recepción y el registro de compras se rigen por [Compras y precios](06-compras-precios.md).
 
 ## Disponibilidad y reservas
