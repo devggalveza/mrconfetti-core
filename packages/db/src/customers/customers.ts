@@ -15,6 +15,7 @@ export const CUSTOMER_ERROR_CODES = [
   "INVALID_INPUT",
   "INVALID_DATABASE_PATH",
   "CUSTOMER_NOT_FOUND",
+  "CUSTOMER_ARCHIVED",
   "ADDRESS_NOT_FOUND",
   "FOREIGN_KEYS_DISABLED",
   "CONCURRENCY_CONFLICT",
@@ -26,6 +27,7 @@ const ERROR_MESSAGES: Record<CustomerErrorCode, string> = {
   INVALID_INPUT: "Invalid customer operation input",
   INVALID_DATABASE_PATH: "Database path must be an existing local SQLite file",
   CUSTOMER_NOT_FOUND: "Customer not found",
+  CUSTOMER_ARCHIVED: "Customer is archived",
   ADDRESS_NOT_FOUND: "Customer delivery address not found",
   FOREIGN_KEYS_DISABLED: "Foreign key enforcement is disabled",
   CONCURRENCY_CONFLICT: "Customer operation conflicted with a concurrent write",
@@ -121,6 +123,7 @@ const AddAddressSchema = z.object({
 
 const UpdateAddressSchema = z
   .object({
+    customerId: OpaqueIdSchema,
     addressId: OpaqueIdSchema,
     addressLine: AddressLineSchema.optional(),
     municipio: MunicipioSchema.nullable().optional(),
@@ -137,6 +140,7 @@ const UpdateAddressSchema = z
   );
 
 const ArchiveAddressSchema = z.object({
+  customerId: OpaqueIdSchema,
   addressId: OpaqueIdSchema,
   now: TimestampSchema.optional(),
 });
@@ -472,10 +476,14 @@ export const addCustomerAddress = async (
   };
   return withCustomersWriteTransaction(client, async (transaction) => {
     const customerRow = await transaction.execute({
-      sql: "SELECT id FROM customer WHERE id = ?",
+      sql: "SELECT id, archived_at FROM customer WHERE id = ?",
       args: [view.customerId],
     });
-    if (customerRow.rows.length === 0) throw new CustomerError("CUSTOMER_NOT_FOUND");
+    const existingCustomer = customerRow.rows[0];
+    if (!existingCustomer) throw new CustomerError("CUSTOMER_NOT_FOUND");
+    if (nullableNumber(existingCustomer.archived_at) !== null) {
+      throw new CustomerError("CUSTOMER_ARCHIVED");
+    }
     await transaction.execute({
       sql: "INSERT INTO customer_delivery_address (id, customer_id, address_line, municipio, departamento, reference, archived_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
       args: [
@@ -501,11 +509,20 @@ export const updateCustomerAddress = async (
   const requestedNow = data.now ?? Date.now();
   return withCustomersWriteTransaction(client, async (transaction) => {
     const existingResult = await transaction.execute({
-      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ?`,
-      args: [data.addressId],
+      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ? AND customer_id = ?`,
+      args: [data.addressId, data.customerId],
     });
     const existingRow = existingResult.rows[0];
     if (!existingRow) throw new CustomerError("ADDRESS_NOT_FOUND");
+    const customerResult = await transaction.execute({
+      sql: "SELECT archived_at FROM customer WHERE id = ?",
+      args: [data.customerId],
+    });
+    const customerRow = customerResult.rows[0];
+    if (!customerRow) throw new CustomerError("CUSTOMER_NOT_FOUND");
+    if (nullableNumber(customerRow.archived_at) !== null) {
+      throw new CustomerError("CUSTOMER_ARCHIVED");
+    }
     const existing = readAddress(existingRow);
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const updated: DeliveryAddressView = {
@@ -540,8 +557,8 @@ export const archiveCustomerAddress = async (
   const requestedNow = data.now ?? Date.now();
   return withCustomersWriteTransaction(client, async (transaction) => {
     const existingResult = await transaction.execute({
-      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ?`,
-      args: [data.addressId],
+      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ? AND customer_id = ?`,
+      args: [data.addressId, data.customerId],
     });
     const existingRow = existingResult.rows[0];
     if (!existingRow) throw new CustomerError("ADDRESS_NOT_FOUND");

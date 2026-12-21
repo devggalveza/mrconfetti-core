@@ -24,6 +24,25 @@ import {
   updateCatalogPresentationPricesRoute,
 } from "./contracts/catalog";
 import {
+  AddCustomerAddressBodySchema,
+  addCustomerAddressRoute,
+  archiveCustomerAddressRoute,
+  archiveCustomerRoute,
+  createCustomerRoute,
+  CreateCustomerBodySchema,
+  CustomerAddressResponseSchema,
+  CustomerDetailResponseSchema,
+  CustomerErrorResponseSchema,
+  CustomerListResponseSchema,
+  CustomerResponseSchema,
+  getCustomerRoute,
+  listCustomersRoute,
+  UpdateCustomerAddressBodySchema,
+  updateCustomerAddressRoute,
+  UpdateCustomerBodySchema,
+  updateCustomerRoute,
+} from "./contracts/customers";
+import {
   getInventoryStockRoute,
   InventoryErrorResponseSchema,
   InventoryMovementResponseSchema,
@@ -73,6 +92,15 @@ const componentSchemas = {
   AddCatalogVariantRequest: AddCatalogVariantBodySchema,
   AddCatalogPresentationRequest: AddCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesRequest: UpdateCatalogPresentationPricesBodySchema,
+  CustomerResponse: CustomerResponseSchema,
+  CustomerAddressResponse: CustomerAddressResponseSchema,
+  CustomerDetailResponse: CustomerDetailResponseSchema,
+  CustomerListResponse: CustomerListResponseSchema,
+  CustomerErrorResponse: CustomerErrorResponseSchema,
+  CreateCustomerRequest: CreateCustomerBodySchema,
+  UpdateCustomerRequest: UpdateCustomerBodySchema,
+  AddCustomerAddressRequest: AddCustomerAddressBodySchema,
+  UpdateCustomerAddressRequest: UpdateCustomerAddressBodySchema,
   InventoryStockResponse: InventoryStockResponseSchema,
   InventoryMovementResponse: InventoryMovementResponseSchema,
   InventoryRecordMovementRequest: RecordInventoryMovementBodySchema,
@@ -185,8 +213,14 @@ type JsonRequestBody = {
 
 type ContractParameter = {
   name: string;
-  in: "path" | "header";
-  required: true;
+  in: "path" | "query" | "header";
+  required: boolean;
+  schema: Record<string, unknown>;
+};
+
+type QueryParameterDefinition = {
+  name: string;
+  required?: boolean;
   schema: Record<string, unknown>;
 };
 
@@ -203,6 +237,7 @@ type ContractRouteDefinition = {
   security: ReadonlyArray<Record<string, readonly string[]>>;
   request?: {
     params?: unknown;
+    query?: unknown;
     headers?: unknown;
     body?: JsonRequestBody;
   };
@@ -323,6 +358,7 @@ type ContractHeaderParameter = {
 function createContractOperation(
   route: ContractRouteDefinition,
   parameters: readonly string[] = [],
+  queryParameters: readonly QueryParameterDefinition[] = [],
   headers: readonly ContractHeaderParameter[] = [],
 ): ContractOperation {
   const responses = Object.fromEntries(
@@ -336,20 +372,28 @@ function createContractOperation(
     security: cloneSecurity(route.security),
     responses,
   };
-  const pathParameters: ContractParameter[] = parameters.map((name) => ({
-    name,
-    in: "path",
-    required: true,
-    schema: { type: "string", minLength: 1 },
-  }));
-  const headerParameters: ContractParameter[] = headers.map((header) => ({
-    name: header.name,
-    in: "header",
-    required: true,
-    schema: header.schema,
-  }));
-  if (pathParameters.length > 0 || headerParameters.length > 0) {
-    operation.parameters = [...pathParameters, ...headerParameters];
+  const resolvedParameters: ContractParameter[] = [
+    ...parameters.map((name) => ({
+      name,
+      in: "path" as const,
+      required: true,
+      schema: { type: "string", minLength: 1 },
+    })),
+    ...queryParameters.map((parameter) => ({
+      name: parameter.name,
+      in: "query" as const,
+      required: parameter.required ?? false,
+      schema: parameter.schema,
+    })),
+    ...headers.map((header) => ({
+      name: header.name,
+      in: "header" as const,
+      required: true,
+      schema: header.schema,
+    })),
+  ];
+  if (resolvedParameters.length > 0) {
+    operation.parameters = resolvedParameters;
   }
   const body = route.request?.body;
   if (body !== undefined) {
@@ -473,6 +517,94 @@ function createComponents() {
   };
   const salesVariantRef = { $ref: "#/components/schemas/CatalogSalesVariant" };
   const administrationVariantRef = { $ref: "#/components/schemas/CatalogAdministrationVariant" };
+  const maxEpochMs = 8_640_000_000_000_000;
+  const customerId = { type: "string", minLength: 1 };
+  const customerTimestamp = { type: "integer", minimum: 0, maximum: maxEpochMs };
+  const customerNullableTimestamp = {
+    type: ["integer", "null"],
+    minimum: 0,
+    maximum: maxEpochMs,
+  };
+  const customerType = { type: "string", enum: ["individual", "business"] };
+  const customerTaxIdType = { type: "string", enum: ["nit", "consumidor_final"] };
+  const customerName = { type: "string", minLength: 1, maxLength: 200 };
+  const customerPhone = {
+    type: ["string", "null"],
+    minLength: 1,
+    maxLength: 40,
+  };
+  const customerTaxId = {
+    type: ["string", "null"],
+    minLength: 1,
+    maxLength: 30,
+  };
+  const customerAddressLine = { type: "string", minLength: 1, maxLength: 300 };
+  const customerMunicipio = {
+    type: ["string", "null"],
+    minLength: 1,
+    maxLength: 100,
+  };
+  const customerDepartamento = {
+    type: ["string", "null"],
+    minLength: 1,
+    maxLength: 100,
+  };
+  const customerReference = {
+    type: ["string", "null"],
+    minLength: 1,
+    maxLength: 300,
+  };
+  const customerResponseProperties = {
+    id: customerId,
+    type: customerType,
+    name: customerName,
+    phone: customerPhone,
+    taxIdType: customerTaxIdType,
+    taxId: customerTaxId,
+    archivedAt: customerNullableTimestamp,
+    createdAt: customerTimestamp,
+    updatedAt: customerTimestamp,
+  };
+  const customerRequired = [
+    "id",
+    "type",
+    "name",
+    "phone",
+    "taxIdType",
+    "taxId",
+    "archivedAt",
+    "createdAt",
+    "updatedAt",
+  ];
+  const customerAddressProperties = {
+    id: customerId,
+    customerId,
+    addressLine: customerAddressLine,
+    municipio: customerMunicipio,
+    departamento: customerDepartamento,
+    reference: customerReference,
+    archivedAt: customerNullableTimestamp,
+    createdAt: customerTimestamp,
+    updatedAt: customerTimestamp,
+  };
+  const customerAddressRequired = [
+    "id",
+    "customerId",
+    "addressLine",
+    "municipio",
+    "departamento",
+    "reference",
+    "archivedAt",
+    "createdAt",
+    "updatedAt",
+  ];
+  const createCustomerProperties = {
+    type: customerType,
+    name: customerName,
+    phone: customerPhone,
+    taxIdType: customerTaxIdType,
+    taxId: customerTaxId,
+  };
   return {
     schemas: {
       HealthResponse: {
@@ -789,6 +921,84 @@ function createComponents() {
           message: { type: "string" },
         },
       },
+      CustomerResponse: {
+        type: "object",
+        required: customerRequired,
+        properties: customerResponseProperties,
+      },
+      CustomerAddressResponse: {
+        type: "object",
+        required: customerAddressRequired,
+        properties: customerAddressProperties,
+      },
+      CustomerDetailResponse: {
+        type: "object",
+        required: [...customerRequired, "addresses"],
+        properties: {
+          ...customerResponseProperties,
+          addresses: {
+            type: "array",
+            items: { $ref: "#/components/schemas/CustomerAddressResponse" },
+          },
+        },
+      },
+      CustomerListResponse: {
+        type: "array",
+        items: { $ref: "#/components/schemas/CustomerResponse" },
+      },
+      CustomerErrorResponse: {
+        type: "object",
+        required: ["message"],
+        properties: {
+          message: { type: "string" },
+        },
+      },
+      CreateCustomerRequest: {
+        type: "object",
+        required: ["type", "name", "taxIdType"],
+        properties: createCustomerProperties,
+        oneOf: [
+          {
+            required: ["taxIdType", "taxId"],
+            properties: {
+              taxIdType: { type: "string", enum: ["nit"] },
+              taxId: { type: "string", minLength: 1, maxLength: 30 },
+            },
+          },
+          {
+            required: ["taxIdType"],
+            properties: {
+              taxIdType: { type: "string", enum: ["consumidor_final"] },
+              taxId: { type: ["null"] },
+            },
+          },
+        ],
+      },
+      UpdateCustomerRequest: {
+        type: "object",
+        minProperties: 1,
+        properties: createCustomerProperties,
+      },
+      AddCustomerAddressRequest: {
+        type: "object",
+        required: ["addressLine"],
+        properties: {
+          addressLine: customerAddressLine,
+          municipio: customerMunicipio,
+          departamento: customerDepartamento,
+          reference: customerReference,
+        },
+      },
+      UpdateCustomerAddressRequest: {
+        type: "object",
+        minProperties: 1,
+        properties: {
+          addressLine: customerAddressLine,
+          municipio: customerMunicipio,
+          departamento: customerDepartamento,
+          reference: customerReference,
+        },
+      },
     },
     securitySchemes: {
       bearerAuth: {
@@ -862,8 +1072,43 @@ export function createOpenApiDocument() {
         [recordInventoryMovementRoute.method]: createContractOperation(
           recordInventoryMovementRoute,
           ["presentationId"],
+          [],
           [{ name: "Idempotency-Key", schema: { type: "string", format: "uuid" } }],
         ),
+      },
+      [listCustomersRoute.path]: {
+        [listCustomersRoute.method]: createContractOperation(listCustomersRoute, [], [
+          { name: "query", schema: { type: "string", maxLength: 100 } },
+          { name: "limit", schema: { type: "integer", minimum: 1, maximum: 100 } },
+          { name: "includeArchived", schema: { type: "boolean" } },
+        ]),
+        [createCustomerRoute.method]: createContractOperation(createCustomerRoute),
+      },
+      [getCustomerRoute.path]: {
+        [getCustomerRoute.method]: createContractOperation(getCustomerRoute, ["customerId"]),
+        [updateCustomerRoute.method]: createContractOperation(updateCustomerRoute, ["customerId"]),
+      },
+      [archiveCustomerRoute.path]: {
+        [archiveCustomerRoute.method]: createContractOperation(archiveCustomerRoute, [
+          "customerId",
+        ]),
+      },
+      [addCustomerAddressRoute.path]: {
+        [addCustomerAddressRoute.method]: createContractOperation(addCustomerAddressRoute, [
+          "customerId",
+        ]),
+      },
+      [updateCustomerAddressRoute.path]: {
+        [updateCustomerAddressRoute.method]: createContractOperation(updateCustomerAddressRoute, [
+          "customerId",
+          "addressId",
+        ]),
+      },
+      [archiveCustomerAddressRoute.path]: {
+        [archiveCustomerAddressRoute.method]: createContractOperation(archiveCustomerAddressRoute, [
+          "customerId",
+          "addressId",
+        ]),
       },
     },
     components: createComponents(),
