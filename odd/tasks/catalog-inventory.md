@@ -49,6 +49,7 @@ Scope: catálogo e inventario (backend) only; other commercial modules remain un
 | U3 | S2, S4, S5, S6, S9, S10, S11, S12, S13, S14 | `packages/api` contracts/document/openapi.json, `apps/server/src/modules/catalog`, app wiring, capability additions, unit + integration + authz tests. Depends: U1 | b9a4c42 |
 | U4 | S3, S7, S8, S9, S13, S14 | same shared files as U3 (contracts/document/openapi.json), `apps/server/src/modules/inventory`, tests. Sequential after U3 and U2 | ad694ef |
 | U3/U4 | S2, S3, S4, S5, S6, S9, S10, S11, S12, S13, S14 | review fixes: `packages/api` contracts/document/openapi.json, `packages/db/src/catalog/catalog.ts`, `apps/tests` contracts and integration tests | — |
+| U5 inventory hardening | S3, S13, S14 | idempotent stock movements with `Idempotency-Key`, inventory validation error shape, additive migration, Drizzle parity, tests and docs | — |
 
 ## Log
 
@@ -56,3 +57,4 @@ Scope: catálogo e inventario (backend) only; other commercial modules remain un
 - **L2.** Exploration handoff mapped confirmed rules and the staff module pattern; units U1-U4 proposed.
 - **L3.** Implementation commits: T1 `be32c14`; U1 `7452763` + `88a1880`; U2 `9f8cc02` + `f9c9f7a`; U3 `b9a4c42`. La rama supera el corte de ~400 líneas, por lo que la publicación debe dividirse en PRs encadenados: persistencia / API de catálogo / API de inventario.
 - **L4.** Revisiones nativas de `b9a4c42` y `ad694ef` aprobadas con hallazgos asesores; correcciones de seguimiento R1-001, R3-001..R3-003 (U3) y R3-001 (U4); diferidos: R4-001 clave de idempotencia para el POST de movimientos de stock y R3-002 (U4) forma del cuerpo de error de validación.
+- **L5.** User request: «ya quedo mergeado, cotinua, y te autorizo el modulo comercial». Se autorizó cerrar los diferidos de U4: movimientos de stock idempotentes mediante cabecera UUID `Idempotency-Key` persistida atómicamente con clave única global, y respuestas de validación de inventario con la forma `InventoryErrorResponse`. El arreglo de validación quedó acotado a inventario; catálogo y personal conservan la forma predeterminada de error de validación como pendiente.

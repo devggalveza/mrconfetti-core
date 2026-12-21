@@ -19,6 +19,10 @@ const INVENTORY_SQL = readFileSync(
   new URL("../../../../packages/db/src/inventory/001-inventory.sql", import.meta.url),
   "utf8",
 );
+const INVENTORY_IDEMPOTENCY_SQL = readFileSync(
+  new URL("../../../../packages/db/src/inventory/002-movement-idempotency.sql", import.meta.url),
+  "utf8",
+);
 
 export interface InventoryTestDatabase {
   root: string;
@@ -33,6 +37,7 @@ export async function createInventoryTestDatabase(): Promise<InventoryTestDataba
   const client = createClient({ url: pathToFileURL(dbPath).href });
   await client.executeMultiple(CATALOG_SQL);
   await client.executeMultiple(INVENTORY_SQL);
+  await client.executeMultiple(INVENTORY_IDEMPOTENCY_SQL);
   return {
     root,
     dbPath,

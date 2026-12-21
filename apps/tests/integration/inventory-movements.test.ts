@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 import { addPresentation, addVariant, createProduct } from "../../../packages/db/src/catalog/catalog";
@@ -18,6 +20,7 @@ import {
 const MISSING_ID = "99999999-9999-4999-8999-999999999999";
 const databases: InventoryTestDatabase[] = [];
 const roots: string[] = [];
+const movementKey = () => randomUUID();
 
 const openDatabase = async (): Promise<InventoryTestDatabase> => {
   const database = await createInventoryTestDatabase();
@@ -64,6 +67,13 @@ const countMovements = async (client: InventoryClient, presentationId: string): 
   return Number(result.rows[0]?.total ?? 0);
 };
 
+const countIdempotency = async (client: InventoryClient): Promise<number> => {
+  const result = await client.execute(
+    "SELECT COUNT(*) AS total FROM inventory_movement_idempotency",
+  );
+  return Number(result.rows[0]?.total ?? 0);
+};
+
 afterEach(async () => {
   await disposeInventoryDatabases(databases, roots);
 });
@@ -82,6 +92,7 @@ describe("inventory stock movement ledger", () => {
 
     const receipt = await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "receipt",
       quantity: 10,
       actorId: "  vendedor-1  ",
@@ -99,6 +110,7 @@ describe("inventory stock movement ledger", () => {
 
     const reservation = await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "reservation",
       quantity: 4,
       now: 2_100,
@@ -114,6 +126,7 @@ describe("inventory stock movement ledger", () => {
 
     const release = await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "reservation_release",
       quantity: 1,
       now: 2_200,
@@ -134,12 +147,14 @@ describe("inventory stock movement ledger", () => {
     const presentationId = await seedPresentation(database.client);
     await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "receipt",
       quantity: 100,
       now: 2_000,
     });
     await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "reservation",
       quantity: 60,
       reason: "pedido WhatsApp",
@@ -155,6 +170,7 @@ describe("inventory stock movement ledger", () => {
     await expectCode(
       recordStockMovement(database.client, {
         presentationId,
+        idempotencyKey: movementKey(),
         kind: "reservation",
         quantity: 41,
         reason: "pedido tienda",
@@ -172,6 +188,7 @@ describe("inventory stock movement ledger", () => {
 
     await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "reservation",
       quantity: 40,
       reason: "pedido tienda",
@@ -186,6 +203,7 @@ describe("inventory stock movement ledger", () => {
     await expectCode(
       recordStockMovement(database.client, {
         presentationId,
+        idempotencyKey: movementKey(),
         kind: "reservation",
         quantity: 1,
         now: 2_400,
@@ -199,12 +217,14 @@ describe("inventory stock movement ledger", () => {
     const presentationId = await seedPresentation(database.client);
     await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "receipt",
       quantity: 10,
       now: 2_000,
     });
     await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "reservation",
       quantity: 6,
       now: 2_100,
@@ -213,6 +233,7 @@ describe("inventory stock movement ledger", () => {
     await expectCode(
       recordStockMovement(database.client, {
         presentationId,
+        idempotencyKey: movementKey(),
         kind: "adjustment",
         direction: "decrease",
         quantity: 5,
@@ -224,6 +245,7 @@ describe("inventory stock movement ledger", () => {
     await expectCode(
       recordStockMovement(database.client, {
         presentationId,
+        idempotencyKey: movementKey(),
         kind: "reservation_release",
         quantity: 7,
         now: 2_250,
@@ -240,6 +262,7 @@ describe("inventory stock movement ledger", () => {
 
     const decrease = await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "adjustment",
       direction: "decrease",
       quantity: 4,
@@ -256,6 +279,7 @@ describe("inventory stock movement ledger", () => {
 
     const increase = await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "adjustment",
       direction: "increase",
       quantity: 3,
@@ -276,6 +300,7 @@ describe("inventory stock movement ledger", () => {
     const presentationId = await seedPresentation(database.client);
     await recordStockMovement(database.client, {
       presentationId,
+      idempotencyKey: movementKey(),
       kind: "receipt",
       quantity: 5,
       now: 2_000,
@@ -284,16 +309,27 @@ describe("inventory stock movement ledger", () => {
     const beforeCount = await countMovements(database.client, presentationId);
 
     await expectCode(
-      recordStockMovement(database.client, { presentationId: MISSING_ID, kind: "receipt", quantity: 1 }),
-      "PRESENTATION_NOT_FOUND",
-    );
-    await expectCode(
-      recordStockMovement(database.client, { presentationId: MISSING_ID, kind: "reservation", quantity: 1 }),
+      recordStockMovement(database.client, {
+        presentationId: MISSING_ID,
+        idempotencyKey: movementKey(),
+        kind: "receipt",
+        quantity: 1,
+      }),
       "PRESENTATION_NOT_FOUND",
     );
     await expectCode(
       recordStockMovement(database.client, {
         presentationId: MISSING_ID,
+        idempotencyKey: movementKey(),
+        kind: "reservation",
+        quantity: 1,
+      }),
+      "PRESENTATION_NOT_FOUND",
+    );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId: MISSING_ID,
+        idempotencyKey: movementKey(),
         kind: "adjustment",
         direction: "increase",
         quantity: 1,
@@ -306,40 +342,84 @@ describe("inventory stock movement ledger", () => {
     });
 
     await expectCode(
-      recordStockMovement(database.client, { presentationId, kind: "receipt", quantity: 0 }),
-      "INVALID_INPUT",
-    );
-    await expectCode(
-      recordStockMovement(database.client, { presentationId, kind: "receipt", quantity: -3 }),
-      "INVALID_INPUT",
-    );
-    await expectCode(
-      recordStockMovement(database.client, { presentationId, kind: "receipt", quantity: 1.5 }),
-      "INVALID_INPUT",
-    );
-    await expectCode(
-      recordStockMovement(database.client, { presentationId: "not-a-uuid", kind: "receipt", quantity: 1 }),
-      "INVALID_INPUT",
-    );
-    await expectCode(
-      recordStockMovement(database.client, { presentationId, kind: "sale" as never, quantity: 1 }),
-      "INVALID_INPUT",
-    );
-    await expectCode(
-      recordStockMovement(database.client, { presentationId, kind: "receipt", quantity: 1, actorId: "   " }),
-      "INVALID_INPUT",
-    );
-    await expectCode(
-      recordStockMovement(database.client, { presentationId, kind: "receipt", quantity: 1, now: -1 }),
-      "INVALID_INPUT",
-    );
-    await expectCode(
-      recordStockMovement(database.client, { presentationId, kind: "adjustment", direction: "decrease", quantity: 1 } as never),
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey: movementKey(),
+        kind: "receipt",
+        quantity: 0,
+      }),
       "INVALID_INPUT",
     );
     await expectCode(
       recordStockMovement(database.client, {
         presentationId,
+        idempotencyKey: movementKey(),
+        kind: "receipt",
+        quantity: -3,
+      }),
+      "INVALID_INPUT",
+    );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey: movementKey(),
+        kind: "receipt",
+        quantity: 1.5,
+      }),
+      "INVALID_INPUT",
+    );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId: "not-a-uuid",
+        idempotencyKey: movementKey(),
+        kind: "receipt",
+        quantity: 1,
+      }),
+      "INVALID_INPUT",
+    );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey: movementKey(),
+        kind: "sale" as never,
+        quantity: 1,
+      }),
+      "INVALID_INPUT",
+    );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey: movementKey(),
+        kind: "receipt",
+        quantity: 1,
+        actorId: "   ",
+      }),
+      "INVALID_INPUT",
+    );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey: movementKey(),
+        kind: "receipt",
+        quantity: 1,
+        now: -1,
+      }),
+      "INVALID_INPUT",
+    );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey: movementKey(),
+        kind: "adjustment",
+        direction: "decrease",
+        quantity: 1,
+      } as never),
+      "INVALID_INPUT",
+    );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey: movementKey(),
         kind: "adjustment",
         direction: "decrease",
         quantity: 1,
@@ -350,14 +430,155 @@ describe("inventory stock movement ledger", () => {
     await expectCode(
       recordStockMovement(database.client, {
         presentationId,
+        idempotencyKey: movementKey(),
         kind: "adjustment",
         quantity: 1,
         reason: "merma",
       } as never),
       "INVALID_INPUT",
     );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey: "not-a-uuid",
+        kind: "receipt",
+        quantity: 1,
+      }),
+      "INVALID_INPUT",
+    );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        kind: "receipt",
+        quantity: 1,
+      } as never),
+      "INVALID_INPUT",
+    );
 
     await expect(getPresentationStock(database.client, presentationId)).resolves.toEqual(before);
     await expect(countMovements(database.client, presentationId)).resolves.toBe(beforeCount);
+  });
+
+  it("replays the same idempotency key and payload without recording or changing stock", async () => {
+    const database = await openDatabase();
+    const presentationId = await seedPresentation(database.client);
+    const idempotencyKey = movementKey();
+    const input = {
+      presentationId,
+      idempotencyKey,
+      kind: "receipt" as const,
+      quantity: 7,
+      reason: "compra",
+      actorId: "admin-1",
+    };
+
+    const first = await recordStockMovement(database.client, { ...input, now: 2_000 });
+    const stockAfterFirst = await getPresentationStock(database.client, presentationId);
+    const countAfterFirst = await countMovements(database.client, presentationId);
+    const keysAfterFirst = await countIdempotency(database.client);
+
+    const replay = await recordStockMovement(database.client, { ...input, now: 9_999 });
+    expect(replay).toEqual(first);
+    await expect(getPresentationStock(database.client, presentationId)).resolves.toEqual(
+      stockAfterFirst,
+    );
+    await expect(countMovements(database.client, presentationId)).resolves.toBe(countAfterFirst);
+    await expect(countIdempotency(database.client)).resolves.toBe(keysAfterFirst);
+  });
+
+  it("rejects reusing an idempotency key with a different payload without changing the ledger", async () => {
+    const database = await openDatabase();
+    const presentationId = await seedPresentation(database.client);
+    const idempotencyKey = movementKey();
+    await recordStockMovement(database.client, {
+      presentationId,
+      idempotencyKey,
+      kind: "receipt",
+      quantity: 7,
+      actorId: "admin-1",
+      now: 2_000,
+    });
+    const before = await getPresentationStock(database.client, presentationId);
+
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey,
+        kind: "receipt",
+        quantity: 8,
+        actorId: "admin-1",
+        now: 2_100,
+      }),
+      "IDEMPOTENCY_KEY_CONFLICT",
+    );
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey,
+        kind: "receipt",
+        quantity: 7,
+        actorId: "admin-2",
+        now: 2_100,
+      }),
+      "IDEMPOTENCY_KEY_CONFLICT",
+    );
+    await expect(getPresentationStock(database.client, presentationId)).resolves.toEqual(before);
+    await expect(countMovements(database.client, presentationId)).resolves.toBe(1);
+  });
+
+  it("records separate movements for distinct keys with the same payload", async () => {
+    const database = await openDatabase();
+    const presentationId = await seedPresentation(database.client);
+
+    const first = await recordStockMovement(database.client, {
+      presentationId,
+      idempotencyKey: movementKey(),
+      kind: "receipt",
+      quantity: 5,
+      now: 2_000,
+    });
+    const second = await recordStockMovement(database.client, {
+      presentationId,
+      idempotencyKey: movementKey(),
+      kind: "receipt",
+      quantity: 5,
+      now: 2_100,
+    });
+
+    expect(second.id).not.toBe(first.id);
+    await expect(countMovements(database.client, presentationId)).resolves.toBe(2);
+    await expect(getPresentationStock(database.client, presentationId)).resolves.toEqual({
+      presentationId,
+      onHand: 10,
+      reserved: 0,
+      available: 10,
+    });
+  });
+
+  it("creates one movement when duplicate submissions with the same key run concurrently", async () => {
+    const database = await openDatabase();
+    const presentationId = await seedPresentation(database.client);
+    const input = {
+      presentationId,
+      idempotencyKey: movementKey(),
+      kind: "receipt" as const,
+      quantity: 9,
+      actorId: "admin-1",
+    };
+
+    const [first, second] = await Promise.all([
+      recordStockMovement(database.client, { ...input, now: 2_000 }),
+      recordStockMovement(database.client, { ...input, now: 2_100 }),
+    ]);
+
+    expect(second).toEqual(first);
+    await expect(countMovements(database.client, presentationId)).resolves.toBe(1);
+    await expect(countIdempotency(database.client)).resolves.toBe(1);
+    await expect(getPresentationStock(database.client, presentationId)).resolves.toEqual({
+      presentationId,
+      onHand: 9,
+      reserved: 0,
+      available: 9,
+    });
   });
 });
