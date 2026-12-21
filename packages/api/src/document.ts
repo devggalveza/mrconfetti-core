@@ -183,15 +183,17 @@ type JsonRequestBody = {
   };
 };
 
+type ContractParameter = {
+  name: string;
+  in: "path" | "header";
+  required: true;
+  schema: Record<string, unknown>;
+};
+
 type ContractOperation = {
   tags: string[];
   security: Array<Record<string, string[]>>;
-  parameters?: Array<{
-    name: string;
-    in: "path";
-    required: true;
-    schema: { type: "string" };
-  }>;
+  parameters?: ContractParameter[];
   requestBody?: OpenApiRequestBody;
   responses: Record<string, OpenApiResponse>;
 };
@@ -201,6 +203,7 @@ type ContractRouteDefinition = {
   security: ReadonlyArray<Record<string, readonly string[]>>;
   request?: {
     params?: unknown;
+    headers?: unknown;
     body?: JsonRequestBody;
   };
   responses: Record<number, ResponseConfig>;
@@ -312,9 +315,15 @@ function toOpenApiRequestBody(body: JsonRequestBody): OpenApiRequestBody {
   };
 }
 
+type ContractHeaderParameter = {
+  name: string;
+  schema: Record<string, unknown>;
+};
+
 function createContractOperation(
   route: ContractRouteDefinition,
   parameters: readonly string[] = [],
+  headers: readonly ContractHeaderParameter[] = [],
 ): ContractOperation {
   const responses = Object.fromEntries(
     Object.entries(route.responses).map(([status, response]) => [
@@ -327,13 +336,20 @@ function createContractOperation(
     security: cloneSecurity(route.security),
     responses,
   };
-  if (parameters.length > 0) {
-    operation.parameters = parameters.map((name) => ({
-      name,
-      in: "path",
-      required: true,
-      schema: { type: "string", minLength: 1 },
-    }));
+  const pathParameters: ContractParameter[] = parameters.map((name) => ({
+    name,
+    in: "path",
+    required: true,
+    schema: { type: "string", minLength: 1 },
+  }));
+  const headerParameters: ContractParameter[] = headers.map((header) => ({
+    name: header.name,
+    in: "header",
+    required: true,
+    schema: header.schema,
+  }));
+  if (pathParameters.length > 0 || headerParameters.length > 0) {
+    operation.parameters = [...pathParameters, ...headerParameters];
   }
   const body = route.request?.body;
   if (body !== undefined) {
@@ -843,9 +859,11 @@ export function createOpenApiDocument() {
         ]),
       },
       [recordInventoryMovementRoute.path]: {
-        [recordInventoryMovementRoute.method]: createContractOperation(recordInventoryMovementRoute, [
-          "presentationId",
-        ]),
+        [recordInventoryMovementRoute.method]: createContractOperation(
+          recordInventoryMovementRoute,
+          ["presentationId"],
+          [{ name: "Idempotency-Key", schema: { type: "string", format: "uuid" } }],
+        ),
       },
     },
     components: createComponents(),

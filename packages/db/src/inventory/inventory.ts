@@ -18,8 +18,8 @@ export type InventoryClient = Client;
 
 export const INVENTORY_ERROR_CODES = [
   "INVALID_INPUT", "INVALID_DATABASE_PATH", "PRESENTATION_NOT_FOUND", "INSUFFICIENT_AVAILABLE",
-  "ADJUSTMENT_BELOW_RESERVED", "RELEASE_EXCEEDS_RESERVED", "FOREIGN_KEYS_DISABLED",
-  "CONCURRENCY_CONFLICT", "PERSISTENCE_FAILED",
+  "ADJUSTMENT_BELOW_RESERVED", "RELEASE_EXCEEDS_RESERVED", "IDEMPOTENCY_KEY_CONFLICT",
+  "FOREIGN_KEYS_DISABLED", "CONCURRENCY_CONFLICT", "PERSISTENCE_FAILED",
 ] as const;
 export type InventoryErrorCode = (typeof INVENTORY_ERROR_CODES)[number];
 
@@ -30,6 +30,7 @@ const ERROR_MESSAGES: Record<InventoryErrorCode, string> = {
   INSUFFICIENT_AVAILABLE: "Available stock cannot cover the reservation",
   ADJUSTMENT_BELOW_RESERVED: "Adjustment would move on-hand stock below reserved stock",
   RELEASE_EXCEEDS_RESERVED: "Release exceeds currently reserved stock",
+  IDEMPOTENCY_KEY_CONFLICT: "Idempotency key already used with a different request",
   FOREIGN_KEYS_DISABLED: "Foreign key enforcement is disabled",
   CONCURRENCY_CONFLICT: "Inventory operation conflicted with a concurrent write",
   PERSISTENCE_FAILED: "Inventory persistence failed",
@@ -52,6 +53,7 @@ const QuantitySchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const OptionalTextSchema = z.string().trim().min(1).optional();
 const BaseMovementFields = {
   presentationId: OpaqueIdSchema,
+  idempotencyKey: OpaqueIdSchema,
   quantity: QuantitySchema,
   reason: OptionalTextSchema,
   actorId: OptionalTextSchema,
@@ -97,7 +99,24 @@ export interface PresentationStockView {
   available: number;
 }
 
-const activeWriteClients = new WeakSet<Client>();
+const writeQueues = new WeakMap<Client, Promise<void>>();
+
+const acquireWriteSlot = async (client: InventoryClient): Promise<() => void> => {
+  const previous = writeQueues.get(client) ?? Promise.resolve();
+  let release = (): void => {};
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => current);
+  writeQueues.set(client, tail);
+  await previous;
+  return () => {
+    release();
+    if (writeQueues.get(client) === tail) {
+      writeQueues.delete(client);
+    }
+  };
+};
 
 const parseInput = <S extends z.ZodType>(schema: S, input: unknown): z.infer<S> => {
   const result = schema.safeParse(input);
@@ -144,8 +163,7 @@ const withInventoryWriteTransaction = async <T>(
   work: (transaction: Transaction) => Promise<T>,
 ): Promise<T> => {
   if (client.protocol !== "file") throw new InventoryError("INVALID_DATABASE_PATH");
-  if (activeWriteClients.has(client)) throw new InventoryError("CONCURRENCY_CONFLICT");
-  activeWriteClients.add(client);
+  const release = await acquireWriteSlot(client);
   try {
     let transaction: Transaction;
     try {
@@ -169,7 +187,7 @@ const withInventoryWriteTransaction = async <T>(
       closeQuietly(transaction);
     }
   } finally {
-    activeWriteClients.delete(client);
+    release();
   }
 };
 
@@ -211,6 +229,43 @@ const readTotals = async (
   };
 };
 
+const readMovementByIdempotencyKey = async (
+  executor: Transaction,
+  idempotencyKey: string,
+): Promise<StockMovementView | null> => {
+  const result = await executor.execute({
+    sql: `SELECT movement.id, movement.presentation_id, movement.kind, movement.direction,
+      movement.quantity, movement.reason, movement.actor_id, movement.created_at
+      FROM inventory_movement_idempotency AS idempotency
+      JOIN inventory_stock_movement AS movement ON movement.id = idempotency.movement_id
+      WHERE idempotency.idempotency_key = ?`,
+    args: [idempotencyKey],
+  });
+  const row = result.rows[0];
+  if (row === undefined) return null;
+  return {
+    id: String(row.id),
+    presentationId: String(row.presentation_id),
+    kind: String(row.kind) as InventoryMovementKind,
+    direction: row.direction === null ? null : (String(row.direction) as AdjustmentDirection),
+    quantity: Number(row.quantity),
+    reason: row.reason === null ? null : String(row.reason),
+    actorId: row.actor_id === null ? null : String(row.actor_id),
+    createdAt: Number(row.created_at),
+  };
+};
+
+const matchesMovementPayload = (
+  movement: StockMovementView,
+  input: RecordStockMovementInput,
+): boolean =>
+  movement.presentationId === input.presentationId &&
+  movement.kind === input.kind &&
+  movement.direction === (input.kind === "adjustment" ? input.direction : null) &&
+  movement.quantity === input.quantity &&
+  movement.reason === (input.reason ?? null) &&
+  movement.actorId === (input.actorId ?? null);
+
 const movementView = (input: RecordStockMovementInput, id: string, createdAt: number): StockMovementView => ({
   id,
   presentationId: input.presentationId,
@@ -250,6 +305,13 @@ export const recordStockMovement = async (
   const now = data.now ?? Date.now();
   const id = randomUUID();
   return withInventoryWriteTransaction(client, async (transaction) => {
+    const existing = await readMovementByIdempotencyKey(transaction, data.idempotencyKey);
+    if (existing !== null) {
+      if (!matchesMovementPayload(existing, data)) {
+        throw new InventoryError("IDEMPOTENCY_KEY_CONFLICT");
+      }
+      return existing;
+    }
     await ensurePresentationExists(transaction, data.presentationId);
     const totals = await readTotals(transaction, data.presentationId);
     assertInvariant(data, totals);
@@ -266,6 +328,10 @@ export const recordStockMovement = async (
         view.actorId,
         view.createdAt,
       ],
+    });
+    await transaction.execute({
+      sql: "INSERT INTO inventory_movement_idempotency (idempotency_key, movement_id) VALUES (?, ?)",
+      args: [data.idempotencyKey, view.id],
     });
     return view;
   });

@@ -240,6 +240,21 @@ describe("inventory route contracts", () => {
     },
   );
 
+  it("requires a UUID idempotency key header on movement recording", () => {
+    const headers = recordInventoryMovementRoute.request.headers as {
+      safeParse(value: unknown): { success: boolean };
+    };
+    expect(headers).toBeDefined();
+    expect(
+      headers.safeParse({ "Idempotency-Key": "44444444-4444-4444-8444-444444444444" }).success,
+    ).toBe(true);
+    expect(headers.safeParse({}).success).toBe(false);
+    expect(headers.safeParse({ "Idempotency-Key": "not-a-uuid" }).success).toBe(false);
+    expect(headers.safeParse({ "idempotency-key": "44444444-4444-4444-8444-444444444444" }).success).toBe(
+      false,
+    );
+  });
+
   it("publishes inventory operations and schemas in the shared OpenAPI document", () => {
     const document = createOpenApiDocument();
     const paths = document.paths as unknown as Record<
@@ -297,21 +312,47 @@ describe("inventory route contracts", () => {
       Record<
         string,
         {
-          parameters?: Array<{ name: string; schema: Record<string, unknown> }>;
+          parameters?: Array<{
+            name: string;
+            in: string;
+            required: boolean;
+            schema: Record<string, unknown>;
+          }>;
         }
       >
     >;
-    const paramSchema = (path: string, method: string, name: string) =>
-      paths[path]?.[method]?.parameters?.find((parameter) => parameter.name === name)?.schema;
+    const parameter = (path: string, method: string, name: string, location: string) =>
+      paths[path]?.[method]?.parameters?.find(
+        (candidate) => candidate.name === name && candidate.in === location,
+      );
     expect(
-      paramSchema("/api/inventory/presentations/{presentationId}/stock", "get", "presentationId"),
+      parameter(
+        "/api/inventory/presentations/{presentationId}/stock",
+        "get",
+        "presentationId",
+        "path",
+      )?.schema,
     ).toEqual({ type: "string", minLength: 1 });
     expect(
-      paramSchema(
+      parameter(
         "/api/inventory/presentations/{presentationId}/movements",
         "post",
         "presentationId",
-      ),
+        "path",
+      )?.schema,
     ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      parameter(
+        "/api/inventory/presentations/{presentationId}/movements",
+        "post",
+        "Idempotency-Key",
+        "header",
+      ),
+    ).toMatchObject({
+      name: "Idempotency-Key",
+      in: "header",
+      required: true,
+      schema: { type: "string", format: "uuid" },
+    });
   });
 });

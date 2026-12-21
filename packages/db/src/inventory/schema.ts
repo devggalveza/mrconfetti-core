@@ -6,6 +6,35 @@ import { catalogPresentation } from "../catalog/schema";
 const restrictReference = { onDelete: "restrict", onUpdate: "restrict" } as const;
 const MAX_SAFE_INTEGER_SQL = sql`9007199254740991`;
 
+export const inventoryMovementIdempotency = sqliteTable(
+  "inventory_movement_idempotency",
+  {
+    idempotencyKey: text("idempotency_key").primaryKey(),
+    movementId: text("movement_id")
+      .notNull()
+      .unique()
+      .references(() => inventoryStockMovement.id, restrictReference),
+  },
+  (table) => [
+    check(
+      "inventory_movement_idempotency_key_check",
+      sql`typeof(${table.idempotencyKey}) = 'text'
+        and length(${table.idempotencyKey}) = 36
+        and ${table.idempotencyKey} = lower(${table.idempotencyKey})
+        and substr(${table.idempotencyKey}, 9, 1) = '-'
+        and substr(${table.idempotencyKey}, 14, 1) = '-'
+        and substr(${table.idempotencyKey}, 19, 1) = '-'
+        and substr(${table.idempotencyKey}, 24, 1) = '-'
+        and length(replace(${table.idempotencyKey}, '-', '')) = 32
+        and replace(${table.idempotencyKey}, '-', '') not glob '*[^0-9a-f]*'`,
+    ),
+    check(
+      "inventory_movement_idempotency_movement_check",
+      sql`length(trim(${table.movementId})) > 0`,
+    ),
+  ],
+);
+
 export const inventoryStockMovement = sqliteTable(
   "inventory_stock_movement",
   {

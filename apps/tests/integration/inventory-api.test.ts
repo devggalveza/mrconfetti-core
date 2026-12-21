@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -17,6 +19,8 @@ const MISSING_ID = "99999999-9999-4999-8999-999999999999";
 const stockPath = (id: string) => `/api/inventory/presentations/${id}/stock`;
 const movementsPath = (id: string) => `/api/inventory/presentations/${id}/movements`;
 const headers = { "content-type": "application/json" };
+const movementHeaders = () => ({ ...headers, "Idempotency-Key": randomUUID() });
+const movementHeadersWithKey = (key: string) => ({ ...headers, "Idempotency-Key": key });
 
 const databases: InventoryTestDatabase[] = [];
 const roots: string[] = [];
@@ -45,7 +49,7 @@ describe("inventory API authorization", () => {
       app.request(stockPath(seeded.presentationId)),
       app.request(movementsPath(seeded.presentationId), {
         method: "POST",
-        headers,
+        headers: movementHeaders(),
         body: JSON.stringify({ kind: "receipt", quantity: 1 }),
       }),
     ]);
@@ -73,7 +77,7 @@ describe("inventory API authorization", () => {
 
     const movement = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({ kind: "receipt", quantity: 5 }),
     });
     expect(movement.status).toBe(403);
@@ -91,7 +95,7 @@ describe("inventory API authorization", () => {
       app.request(stockPath(seeded.presentationId)),
       app.request(movementsPath(seeded.presentationId), {
         method: "POST",
-        headers,
+        headers: movementHeaders(),
         body: JSON.stringify({ kind: "receipt", quantity: 5 }),
       }),
     ]);
@@ -125,7 +129,7 @@ describe("inventory API administration flows", () => {
 
     const receipt = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({ kind: "receipt", quantity: 10 }),
     });
     expect(receipt.status).toBe(201);
@@ -152,7 +156,7 @@ describe("inventory API administration flows", () => {
 
     const reservation = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({
         kind: "reservation",
         quantity: 4,
@@ -180,7 +184,7 @@ describe("inventory API administration flows", () => {
 
     const release = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({ kind: "reservation_release", quantity: 2 }),
     });
     expect(release.status).toBe(201);
@@ -212,14 +216,14 @@ describe("inventory API administration flows", () => {
     });
     const receipt = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({ kind: "receipt", quantity: 5 }),
     });
     expect(receipt.status).toBe(201);
 
     const overReservation = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({ kind: "reservation", quantity: 6 }),
     });
     expect(overReservation.status).toBe(409);
@@ -244,18 +248,19 @@ describe("inventory API administration flows", () => {
     });
     const receipt = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({ kind: "receipt", quantity: 5 }),
     });
     expect(receipt.status).toBe(201);
 
     const invalidAdjustment = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({ kind: "adjustment", direction: "decrease", quantity: 2 }),
     });
     expect(invalidAdjustment.status).toBe(400);
     expect(invalidAdjustment.headers.get("content-type")).toContain("application/json");
+    await expect(invalidAdjustment.json()).resolves.toEqual({ message: "Invalid request" });
     await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
       presentationId: seeded.presentationId,
       onHand: 5,
@@ -266,7 +271,7 @@ describe("inventory API administration flows", () => {
 
     const adjustment = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({
         kind: "adjustment",
         direction: "decrease",
@@ -290,6 +295,127 @@ describe("inventory API administration flows", () => {
     });
   });
 
+  it("replays the same Idempotency-Key and payload with the original movement and unchanged stock", async () => {
+    const seeded = await seedInventory();
+    const app = createInventoryApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    const key = randomUUID();
+    const body = JSON.stringify({ kind: "receipt", quantity: 10 });
+    const first = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeadersWithKey(key),
+      body,
+    });
+    expect(first.status).toBe(201);
+    const firstBody = await first.json();
+    const stockAfterFirst = await (await app.request(stockPath(seeded.presentationId))).json();
+    const countAfterFirst = await countMovements(seeded.database);
+
+    const replay = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeadersWithKey(key),
+      body,
+    });
+    expect(replay.status).toBe(201);
+    await expect(replay.json()).resolves.toEqual(firstBody);
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual(
+      stockAfterFirst,
+    );
+    expect(await countMovements(seeded.database)).toBe(countAfterFirst);
+  });
+
+  it("returns 409 when an Idempotency-Key is reused with a different payload", async () => {
+    const seeded = await seedInventory();
+    const app = createInventoryApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    const key = randomUUID();
+    const first = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeadersWithKey(key),
+      body: JSON.stringify({ kind: "receipt", quantity: 10 }),
+    });
+    expect(first.status).toBe(201);
+    const conflict = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeadersWithKey(key),
+      body: JSON.stringify({ kind: "receipt", quantity: 11 }),
+    });
+    expect(conflict.status).toBe(409);
+    await expect(conflict.json()).resolves.toEqual({
+      message: "Idempotency key already used with a different request",
+    });
+    expect(await countMovements(seeded.database)).toBe(1);
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
+      presentationId: seeded.presentationId,
+      onHand: 10,
+      reserved: 0,
+      available: 10,
+    });
+  });
+
+  it("returns 400 with the error contract when the Idempotency-Key is missing or invalid", async () => {
+    const seeded = await seedInventory();
+    const app = createInventoryApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    const body = JSON.stringify({ kind: "receipt", quantity: 5 });
+    const missing = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers,
+      body,
+    });
+    expect(missing.status).toBe(400);
+    await expect(missing.json()).resolves.toEqual({ message: "Invalid request" });
+
+    const invalid = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeadersWithKey("not-a-uuid"),
+      body,
+    });
+    expect(invalid.status).toBe(400);
+    await expect(invalid.json()).resolves.toEqual({ message: "Invalid request" });
+    expect(await countMovements(seeded.database)).toBe(0);
+  });
+
+  it("creates exactly one movement for concurrent duplicate submissions with the same key", async () => {
+    const seeded = await seedInventory();
+    const app = createInventoryApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    const key = randomUUID();
+    const body = JSON.stringify({ kind: "receipt", quantity: 6 });
+    const responses = await Promise.all([
+      app.request(movementsPath(seeded.presentationId), {
+        method: "POST",
+        headers: movementHeadersWithKey(key),
+        body,
+      }),
+      app.request(movementsPath(seeded.presentationId), {
+        method: "POST",
+        headers: movementHeadersWithKey(key),
+        body,
+      }),
+    ]);
+    for (const response of responses) {
+      expect(response.status).toBe(201);
+    }
+    const payloads = await Promise.all(responses.map((response) => response.json()));
+    expect(payloads[1]).toEqual(payloads[0]);
+    expect(await countMovements(seeded.database)).toBe(1);
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
+      presentationId: seeded.presentationId,
+      onHand: 6,
+      reserved: 0,
+      available: 6,
+    });
+  });
+
   it("returns 404 for an unknown presentation on reads and movements", async () => {
     const seeded = await seedInventory();
     const app = createInventoryApp(seeded.database, {
@@ -304,7 +430,7 @@ describe("inventory API administration flows", () => {
 
     const movement = await app.request(movementsPath(MISSING_ID), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({ kind: "receipt", quantity: 1 }),
     });
     expect(movement.status).toBe(404);
@@ -328,7 +454,7 @@ describe("inventory API administration flows", () => {
     expect((await app.request(stockPath(seeded.presentationId))).status).toBe(500);
     const movement = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
-      headers,
+      headers: movementHeaders(),
       body: JSON.stringify({ kind: "receipt", quantity: 1 }),
     });
     expect(movement.status).toBe(500);
