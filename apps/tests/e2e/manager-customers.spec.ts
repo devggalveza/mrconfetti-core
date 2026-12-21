@@ -432,34 +432,27 @@ test("shows saved notice with retry when a mutation refresh fails", async ({ pag
   await expect(notice).toHaveCount(0);
 });
 
-test("keeps the newest customer snapshot when refresh responses resolve out of order", async ({ page }) => {
-  const firstRefresh = deferred();
-  const secondRefresh = deferred();
+test("locks the customer form while a save refresh is pending and keeps the draft", async ({ page }) => {
+  const refreshGate = deferred();
   await openCustomersApi(page, {
     profile: SALES,
-    customerGetGates: [undefined, firstRefresh.promise, secondRefresh.promise],
+    customerGetGates: [undefined, refreshGate.promise],
   });
 
   await page.goto("/clientes/customer-1");
   await expect(page.getByRole("heading", { name: "María López" })).toBeVisible();
-  await page.getByLabel("Nombre").fill("Cambio Uno");
-  await page.getByRole("button", { name: "Guardar cambios" }).click();
-  await page.getByLabel("Nombre").fill("Cambio Dos");
+  await page.getByLabel("Nombre").fill("María Guardada");
   await page.getByRole("button", { name: "Guardar cambios" }).click();
 
-  secondRefresh.resolve();
-  await expect(page.getByRole("heading", { name: "Cambio Dos" })).toBeVisible();
+  await expect(page.getByLabel("Nombre")).toBeDisabled();
+  await expect(page.getByLabel("Nombre")).toHaveValue("María Guardada");
+  await expect(page.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+  expect((await requestsTo(page, "PATCH", "/api/customers/customer-1")).length).toBe(1);
 
-  const staleResponse = page.waitForResponse(
-    (response) =>
-      response.url().includes("/api/customers/customer-1") &&
-      response.request().method() === "GET",
-  );
-  firstRefresh.resolve();
-  await staleResponse;
-
-  await expect(page.getByRole("heading", { name: "Cambio Dos" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Cambio Uno" })).toHaveCount(0);
+  refreshGate.resolve();
+  await expect(page.getByRole("heading", { name: "María Guardada" })).toBeVisible();
+  await expect(page.getByLabel("Nombre")).toBeEnabled();
+  await expect(page.getByLabel("Nombre")).toHaveValue("María Guardada");
 });
 
 for (const scenario of [
@@ -779,4 +772,34 @@ test("maps an address mutation 404 to the customer not found state", async ({ pa
 
   await expect(page.getByText("No encontramos el cliente solicitado.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "María López" })).toHaveCount(0);
+});
+
+test("disables mutations while a post-update refresh fails and recovers from the notice", async ({ page }) => {
+  await openCustomersApi(page, {
+    profile: SALES,
+    failures: { getFailures: [null, 503] },
+  });
+
+  await page.goto("/clientes/customer-1");
+  const card = page.locator("li", { hasText: "5a avenida 10-20" });
+  await card.getByRole("button", { name: "Editar dirección" }).click();
+  await card.getByLabel("Dirección").fill("5a avenida 10-25");
+  await card.getByRole("button", { name: "Guardar dirección" }).click();
+
+  const notice = page
+    .getByRole("alert")
+    .filter({ hasText: "El cambio se guardó, pero no pudimos actualizar los datos. Intentá nuevamente." });
+  await expect(notice).toBeVisible();
+  await expect(card.getByRole("button", { name: "Editar dirección" })).toBeDisabled();
+  await expect(card.getByRole("button", { name: "Archivar dirección" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Agregar dirección" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Archivar cliente" })).toBeDisabled();
+
+  await notice.getByRole("button", { name: "Reintentar" }).click();
+  const updatedCard = page.locator("li", { hasText: "5a avenida 10-25" });
+  await expect(updatedCard).toBeVisible();
+  await expect(updatedCard.getByRole("button", { name: "Editar dirección" })).toBeEnabled();
+  await updatedCard.getByRole("button", { name: "Editar dirección" }).click();
+  await expect(updatedCard.getByLabel("Dirección")).toHaveValue("5a avenida 10-25");
 });

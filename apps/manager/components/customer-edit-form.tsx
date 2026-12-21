@@ -30,10 +30,12 @@ export function CustomerEditForm({
   customer,
   onSaved,
   onNotFound,
+  disabled,
 }: {
   customer: CustomerDetailResponse;
   onSaved: () => void;
   onNotFound: () => void;
+  disabled: boolean;
 }) {
   const router = useRouter();
   const [type, setType] = useState<CustomerType>(customer.type);
@@ -43,10 +45,11 @@ export function CustomerEditForm({
   const [taxId, setTaxId] = useState(customer.taxId ?? "");
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  const locked = submitting || disabled;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) {
+    if (locked) {
       return;
     }
     const nextErrors: FormErrors = {};
@@ -126,7 +129,7 @@ export function CustomerEditForm({
               id="edit-customer-type"
               name="type"
               value={type}
-              disabled={submitting}
+              disabled={locked}
               onChange={(event) => setType(event.target.value as CustomerType)}
               className={INPUT_CLASS}
             >
@@ -142,7 +145,7 @@ export function CustomerEditForm({
               id="edit-customer-tax-id-type"
               name="taxIdType"
               value={taxIdType}
-              disabled={submitting}
+              disabled={locked}
               onChange={(event) => {
                 const next = event.target.value as CustomerTaxIdType;
                 setTaxIdType(next);
@@ -167,7 +170,7 @@ export function CustomerEditForm({
               type="text"
               autoComplete="off"
               value={name}
-              disabled={submitting}
+              disabled={locked}
               aria-invalid={errors.name ? "true" : undefined}
               aria-describedby={errors.name ? "edit-customer-name-error" : undefined}
               onChange={(event) => setName(event.target.value)}
@@ -189,7 +192,7 @@ export function CustomerEditForm({
               type="text"
               autoComplete="off"
               value={phone}
-              disabled={submitting}
+              disabled={locked}
               onChange={(event) => setPhone(event.target.value)}
               className={INPUT_CLASS}
             />
@@ -205,7 +208,7 @@ export function CustomerEditForm({
                 type="text"
                 autoComplete="off"
                 value={taxId}
-                disabled={submitting}
+                disabled={locked}
                 aria-invalid={errors.taxId ? "true" : undefined}
                 aria-describedby={errors.taxId ? "edit-customer-tax-id-error" : undefined}
                 onChange={(event) => setTaxId(event.target.value)}
@@ -219,7 +222,7 @@ export function CustomerEditForm({
             </div>
           ) : null}
         </div>
-        <Button type="submit" className="min-h-10" disabled={submitting}>
+        <Button type="submit" className="min-h-10" disabled={locked}>
           {submitting ? "Guardando…" : "Guardar cambios"}
         </Button>
       </form>

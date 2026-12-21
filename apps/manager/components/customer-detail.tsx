@@ -214,15 +214,17 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
           {state.customer.archivedAt === null && canManage ? (
             <>
               <CustomerEditForm
-                key={`${state.customer.id}:${state.customer.updatedAt}`}
+                key={state.customer.id}
                 customer={state.customer}
                 onSaved={handleChanged}
                 onNotFound={handleNotFound}
+                disabled={refreshState !== "idle"}
               />
               <CustomerArchiveAction
                 customerId={state.customer.id}
                 onArchived={handleChanged}
                 onNotFound={handleNotFound}
+                disabled={refreshState !== "idle"}
               />
             </>
           ) : null}
@@ -231,6 +233,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
             customerId={state.customer.id}
             addresses={state.customer.addresses}
             editable={state.customer.archivedAt === null && canManage}
+            disabled={refreshState !== "idle"}
             onChanged={handleChanged}
             onNotFound={handleNotFound}
           />

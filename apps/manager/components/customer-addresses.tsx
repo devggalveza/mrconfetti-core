@@ -72,17 +72,19 @@ function AddAddressForm({
   customerId,
   onChanged,
   onNotFound,
+  disabled,
 }: {
   customerId: string;
   onChanged: () => void;
   onNotFound: () => void;
+  disabled: boolean;
 }) {
   const router = useRouter();
   const [values, setValues] = useState<AddressValues>(EMPTY_ADDRESS);
   const [errors, setErrors] = useState<{ addressLine?: string; form?: string }>({});
   const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const locked = submitting || uncertain;
+  const locked = submitting || uncertain || disabled;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -242,18 +244,21 @@ function AddressCard({
   editable,
   onChanged,
   onNotFound,
+  disabled,
 }: {
   customerId: string;
   address: CustomerAddressResponse;
   editable: boolean;
   onChanged: () => void;
   onNotFound: () => void;
+  disabled: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState<AddressValues>(() => valuesFromAddress(address));
   const [errors, setErrors] = useState<{ addressLine?: string; form?: string }>({});
   const [submitting, setSubmitting] = useState(false);
+  const locked = submitting || disabled;
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
@@ -380,6 +385,7 @@ function AddressCard({
               type="button"
               variant="outline"
               size="sm"
+              disabled={disabled}
               onClick={openEditor}
             >
               Editar dirección
@@ -388,6 +394,7 @@ function AddressCard({
               type="button"
               variant="outline"
               size="sm"
+              disabled={disabled}
               onClick={() => {
                 setArchiveError(null);
                 setConfirmArchive(true);
@@ -413,7 +420,7 @@ function AddressCard({
                 type="text"
                 autoComplete="off"
                 value={values.addressLine}
-                disabled={submitting}
+                disabled={locked}
                 aria-invalid={errors.addressLine ? "true" : undefined}
                 onChange={(event) => {
                   setValues({ ...values, addressLine: event.target.value });
@@ -437,7 +444,7 @@ function AddressCard({
                 type="text"
                 autoComplete="off"
                 value={values.municipio}
-                disabled={submitting}
+                disabled={locked}
                 onChange={(event) => {
                   setValues({ ...values, municipio: event.target.value });
                   setErrors({});
@@ -455,7 +462,7 @@ function AddressCard({
                 type="text"
                 autoComplete="off"
                 value={values.departamento}
-                disabled={submitting}
+                disabled={locked}
                 onChange={(event) => {
                   setValues({ ...values, departamento: event.target.value });
                   setErrors({});
@@ -473,7 +480,7 @@ function AddressCard({
                 type="text"
                 autoComplete="off"
                 value={values.reference}
-                disabled={submitting}
+                disabled={locked}
                 onChange={(event) => {
                   setValues({ ...values, reference: event.target.value });
                   setErrors({});
@@ -483,7 +490,7 @@ function AddressCard({
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="outline" size="sm" disabled={submitting}>
+            <Button type="submit" variant="outline" size="sm" disabled={locked}>
               {submitting ? "Guardando…" : "Guardar dirección"}
             </Button>
             <Button
@@ -511,7 +518,7 @@ function AddressCard({
               type="button"
               variant="destructive"
               size="sm"
-              disabled={archiving}
+              disabled={archiving || disabled}
               onClick={() => {
                 void handleArchive();
               }}
@@ -543,12 +550,14 @@ export function CustomerAddresses({
   editable,
   onChanged,
   onNotFound,
+  disabled,
 }: {
   customerId: string;
   addresses: CustomerAddressResponse[];
   editable: boolean;
   onChanged: () => void;
   onNotFound: () => void;
+  disabled: boolean;
 }) {
   return (
     <section aria-labelledby="customer-addresses-title" className="space-y-4">
@@ -569,6 +578,7 @@ export function CustomerAddresses({
               editable={editable}
               onChanged={onChanged}
               onNotFound={onNotFound}
+              disabled={disabled}
             />
           ))}
         </ul>
@@ -578,6 +588,7 @@ export function CustomerAddresses({
           customerId={customerId}
           onChanged={onChanged}
           onNotFound={onNotFound}
+          disabled={disabled}
         />
       ) : null}
     </section>

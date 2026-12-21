@@ -11,10 +11,12 @@ export function CustomerArchiveAction({
   customerId,
   onArchived,
   onNotFound,
+  disabled,
 }: {
   customerId: string;
   onArchived: () => void;
   onNotFound: () => void;
+  disabled: boolean;
 }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
@@ -22,7 +24,7 @@ export function CustomerArchiveAction({
   const [error, setError] = useState<string | null>(null);
 
   async function handleArchive() {
-    if (submitting) {
+    if (submitting || disabled) {
       return;
     }
     if (!API_BASE) {
@@ -68,6 +70,7 @@ export function CustomerArchiveAction({
           type="button"
           variant="outline"
           className="min-h-10"
+          disabled={disabled}
           onClick={() => {
             setError(null);
             setConfirming(true);
@@ -88,7 +91,7 @@ export function CustomerArchiveAction({
           type="button"
           variant="destructive"
           className="min-h-10"
-          disabled={submitting}
+          disabled={submitting || disabled}
           onClick={() => {
             void handleArchive();
           }}
