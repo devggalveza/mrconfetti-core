@@ -29,14 +29,15 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
   const [state, setState] = useState<DetailState>({ phase: "loading" });
   const [refreshState, setRefreshState] = useState<RefreshState>("idle");
   const [attempt, setAttempt] = useState(0);
-  const startedRef = useRef(-1);
+  const startedRef = useRef<string | null>(null);
   const requestIdRef = useRef(0);
 
   useEffect(() => {
-    if (startedRef.current === attempt) {
+    const loadKey = `${productId}:${attempt}`;
+    if (startedRef.current === loadKey) {
       return;
     }
-    startedRef.current = attempt;
+    startedRef.current = loadKey;
     setRefreshState("idle");
     if (!API_BASE) {
       setState({ phase: "error" });
