@@ -15,6 +15,16 @@ import {
   getPresentationStock as readPresentationStock,
   recordStockMovement as recordInventoryMovement,
 } from "@mrconfetti-core/db/inventory/inventory";
+import {
+  addCustomerAddress,
+  archiveCustomer,
+  archiveCustomerAddress,
+  createCustomer,
+  getCustomer,
+  listCustomers,
+  updateCustomer,
+  updateCustomerAddress,
+} from "@mrconfetti-core/db/customers/customers";
 import { deactivateStaffMember } from "@mrconfetti-core/db/staff/lifecycle";
 import { env, parseManagerOrigin } from "@mrconfetti-core/env/server";
 
@@ -24,6 +34,7 @@ import { createStaffLookup } from "./lib/staff-lookup";
 const staffClient = db.$client;
 const catalogClient = db.$client;
 const inventoryClient = db.$client;
+const customersClient = db.$client;
 
 const app = createApp({
   corsOrigin: env.CORS_ORIGIN,
@@ -50,6 +61,14 @@ const app = createApp({
   updatePresentationPrices: (input) => updatePresentationPrices(catalogClient, input),
   getPresentationStock: (presentationId) => readPresentationStock(inventoryClient, presentationId),
   recordStockMovement: (input) => recordInventoryMovement(inventoryClient, input),
+  listCustomers: (input) => listCustomers(customersClient, input),
+  getCustomer: (customerId) => getCustomer(customersClient, customerId),
+  createCustomer: (input) => createCustomer(customersClient, input),
+  updateCustomer: (input) => updateCustomer(customersClient, input),
+  archiveCustomer: (customerId) => archiveCustomer(customersClient, { customerId }),
+  addCustomerAddress: (input) => addCustomerAddress(customersClient, input),
+  updateCustomerAddress: (input) => updateCustomerAddress(customersClient, input),
+  archiveCustomerAddress: (input) => archiveCustomerAddress(customersClient, input),
 });
 
 export default app;

@@ -139,6 +139,7 @@ describe("customer persistence lifecycle", () => {
     });
 
     const updated = await updateCustomerAddress(database.client, {
+      customerId: customer.id,
       addressId: home.id,
       addressLine: "5a avenida 10-22 zona 1",
       reference: null,
@@ -152,11 +153,13 @@ describe("customer persistence lifecycle", () => {
     });
 
     const archived = await archiveCustomerAddress(database.client, {
+      customerId: customer.id,
       addressId: office.id,
       now: 1_400,
     });
     expect(archived).toMatchObject({ archivedAt: 1_400, updatedAt: 1_400 });
     const archivedAgain = await archiveCustomerAddress(database.client, {
+      customerId: customer.id,
       addressId: office.id,
       now: 2_000,
     });
@@ -165,6 +168,40 @@ describe("customer persistence lifecycle", () => {
     const loaded = await getCustomer(database.client, customer.id);
     expect(loaded?.addresses.map((address) => address.id)).toEqual([home.id, office.id]);
     expect(loaded?.addresses[1]).toMatchObject({ archivedAt: 1_400 });
+  });
+
+  it("rejects address updates and archives through another customer without changing data", async () => {
+    const database = await openDatabase();
+    const owner = await seedCustomer(database.client, { name: "Ana", now: 1_000 });
+    const other = await seedCustomer(database.client, { name: "Luis", now: 1_100 });
+    const address = await addCustomerAddress(database.client, {
+      customerId: owner.id,
+      addressLine: "5a avenida 10-20 zona 1",
+      municipio: "Guatemala",
+      now: 1_200,
+    });
+    const ownerBefore = await getCustomer(database.client, owner.id);
+    const otherBefore = await getCustomer(database.client, other.id);
+
+    await expectCode(
+      updateCustomerAddress(database.client, {
+        customerId: other.id,
+        addressId: address.id,
+        addressLine: "Dirección ajena",
+        now: 1_300,
+      }),
+      "ADDRESS_NOT_FOUND",
+    );
+    await expectCode(
+      archiveCustomerAddress(database.client, {
+        customerId: other.id,
+        addressId: address.id,
+        now: 1_400,
+      }),
+      "ADDRESS_NOT_FOUND",
+    );
+    await expect(getCustomer(database.client, owner.id)).resolves.toEqual(ownerBefore);
+    await expect(getCustomer(database.client, other.id)).resolves.toEqual(otherBefore);
   });
 
   it("archives customers instead of deleting them and hides them from the default list", async () => {
@@ -335,12 +372,14 @@ describe("customer persistence lifecycle", () => {
     await expectCode(addCustomerAddress(database.client, { customerId: customer.id, addressLine: "5a avenida", reference: "r".repeat(301) }), "INVALID_INPUT");
     await expectCode(addCustomerAddress(database.client, { customerId: customer.id, addressLine: "5a avenida", now: -1 }), "INVALID_INPUT");
 
-    await expectCode(updateCustomerAddress(database.client, { addressId: MISSING_ID, addressLine: "Otra" }), "ADDRESS_NOT_FOUND");
-    await expectCode(updateCustomerAddress(database.client, { addressId: "not-a-uuid", addressLine: "Otra" }), "INVALID_INPUT");
-    await expectCode(updateCustomerAddress(database.client, { addressId: address.id }), "INVALID_INPUT");
-    await expectCode(updateCustomerAddress(database.client, { addressId: address.id, addressLine: "   " }), "INVALID_INPUT");
-    await expectCode(archiveCustomerAddress(database.client, { addressId: MISSING_ID }), "ADDRESS_NOT_FOUND");
-    await expectCode(archiveCustomerAddress(database.client, { addressId: "not-a-uuid" }), "INVALID_INPUT");
+    await expectCode(updateCustomerAddress(database.client, { customerId: customer.id, addressId: MISSING_ID, addressLine: "Otra" }), "ADDRESS_NOT_FOUND");
+    await expectCode(updateCustomerAddress(database.client, { customerId: customer.id, addressId: "not-a-uuid", addressLine: "Otra" }), "INVALID_INPUT");
+    await expectCode(updateCustomerAddress(database.client, { customerId: "not-a-uuid", addressId: address.id, addressLine: "Otra" }), "INVALID_INPUT");
+    await expectCode(updateCustomerAddress(database.client, { customerId: customer.id, addressId: address.id }), "INVALID_INPUT");
+    await expectCode(updateCustomerAddress(database.client, { customerId: customer.id, addressId: address.id, addressLine: "   " }), "INVALID_INPUT");
+    await expectCode(archiveCustomerAddress(database.client, { customerId: customer.id, addressId: MISSING_ID }), "ADDRESS_NOT_FOUND");
+    await expectCode(archiveCustomerAddress(database.client, { customerId: customer.id, addressId: "not-a-uuid" }), "INVALID_INPUT");
+    await expectCode(archiveCustomerAddress(database.client, { customerId: "not-a-uuid", addressId: address.id }), "INVALID_INPUT");
 
     const boundaryAddress = await addCustomerAddress(database.client, {
       customerId: customer.id,
@@ -350,7 +389,7 @@ describe("customer persistence lifecycle", () => {
       reference: "r".repeat(300),
     });
     expect(boundaryAddress.addressLine).toHaveLength(300);
-    await archiveCustomerAddress(database.client, { addressId: boundaryAddress.id });
+    await archiveCustomerAddress(database.client, { customerId: customer.id, addressId: boundaryAddress.id });
 
     const clean = await openDatabase();
     const customerClean = await seedCustomer(clean.client);
@@ -362,9 +401,9 @@ describe("customer persistence lifecycle", () => {
     const cleanCustomerBefore = await getCustomer(clean.client, customerClean.id);
     const cleanListBefore = await listCustomers(clean.client, { includeArchived: true });
     await expectCode(updateCustomer(clean.client, { customerId: customerClean.id, name: "  " }), "INVALID_INPUT");
-    await expectCode(updateCustomerAddress(clean.client, { addressId: addressClean.id, municipio: "  " }), "INVALID_INPUT");
+    await expectCode(updateCustomerAddress(clean.client, { customerId: customerClean.id, addressId: addressClean.id, municipio: "  " }), "INVALID_INPUT");
     await expectCode(archiveCustomer(clean.client, { customerId: MISSING_ID }), "CUSTOMER_NOT_FOUND");
-    await expectCode(archiveCustomerAddress(clean.client, { addressId: MISSING_ID }), "ADDRESS_NOT_FOUND");
+    await expectCode(archiveCustomerAddress(clean.client, { customerId: customerClean.id, addressId: MISSING_ID }), "ADDRESS_NOT_FOUND");
     await expect(getCustomer(clean.client, customerClean.id)).resolves.toEqual(cleanCustomerBefore);
     await expect(listCustomers(clean.client, { includeArchived: true })).resolves.toEqual(cleanListBefore);
 

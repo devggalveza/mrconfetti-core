@@ -112,6 +112,53 @@ export type {
 } from "./contracts/inventory";
 
 export {
+  AddCustomerAddressBodySchema,
+  addCustomerAddressRoute,
+  archiveCustomerAddressRoute,
+  archiveCustomerRoute,
+  createCustomerRoute,
+  CreateCustomerBodySchema,
+  CustomerAddressParamsSchema,
+  CustomerAddressResponseSchema,
+  CustomerDetailResponseSchema,
+  CustomerErrorResponseSchema,
+  CustomerListResponseSchema,
+  CustomerParamsSchema,
+  CustomerResponseSchema,
+  CustomerTaxIdTypeSchema,
+  CustomerTypeSchema,
+  getCustomerRoute,
+  ListCustomersQuerySchema,
+  listCustomersRoute,
+  UpdateCustomerAddressBodySchema,
+  updateCustomerAddressRoute,
+  UpdateCustomerBodySchema,
+  updateCustomerRoute,
+} from "./contracts/customers";
+export type {
+  AddCustomerAddressBody,
+  AddCustomerAddressRoute,
+  ArchiveCustomerAddressRoute,
+  ArchiveCustomerRoute,
+  CreateCustomerBody,
+  CreateCustomerRoute,
+  CustomerAddressResponse,
+  CustomerDetailResponse,
+  CustomerErrorResponse,
+  CustomerListResponse,
+  CustomerResponse,
+  CustomerTaxIdType,
+  CustomerType,
+  GetCustomerRoute,
+  ListCustomersQuery,
+  ListCustomersRoute,
+  UpdateCustomerAddressBody,
+  UpdateCustomerAddressRoute,
+  UpdateCustomerBody,
+  UpdateCustomerRoute,
+} from "./contracts/customers";
+
+export {
   createOpenApiDocument,
   openApiDocument,
 } from "./document";

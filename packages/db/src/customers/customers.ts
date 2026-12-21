@@ -121,6 +121,7 @@ const AddAddressSchema = z.object({
 
 const UpdateAddressSchema = z
   .object({
+    customerId: OpaqueIdSchema,
     addressId: OpaqueIdSchema,
     addressLine: AddressLineSchema.optional(),
     municipio: MunicipioSchema.nullable().optional(),
@@ -137,6 +138,7 @@ const UpdateAddressSchema = z
   );
 
 const ArchiveAddressSchema = z.object({
+  customerId: OpaqueIdSchema,
   addressId: OpaqueIdSchema,
   now: TimestampSchema.optional(),
 });
@@ -501,8 +503,8 @@ export const updateCustomerAddress = async (
   const requestedNow = data.now ?? Date.now();
   return withCustomersWriteTransaction(client, async (transaction) => {
     const existingResult = await transaction.execute({
-      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ?`,
-      args: [data.addressId],
+      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ? AND customer_id = ?`,
+      args: [data.addressId, data.customerId],
     });
     const existingRow = existingResult.rows[0];
     if (!existingRow) throw new CustomerError("ADDRESS_NOT_FOUND");
@@ -540,8 +542,8 @@ export const archiveCustomerAddress = async (
   const requestedNow = data.now ?? Date.now();
   return withCustomersWriteTransaction(client, async (transaction) => {
     const existingResult = await transaction.execute({
-      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ?`,
-      args: [data.addressId],
+      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ? AND customer_id = ?`,
+      args: [data.addressId, data.customerId],
     });
     const existingRow = existingResult.rows[0];
     if (!existingRow) throw new CustomerError("ADDRESS_NOT_FOUND");

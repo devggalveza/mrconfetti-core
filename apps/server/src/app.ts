@@ -14,6 +14,17 @@ import {
   type CatalogVariantCreator,
 } from "./modules/catalog";
 import {
+  registerCustomersRoutes,
+  type CustomerAddressArchiver,
+  type CustomerAddressCreator,
+  type CustomerAddressUpdater,
+  type CustomerArchiver,
+  type CustomerCreator,
+  type CustomerLister,
+  type CustomerReader,
+  type CustomerUpdater,
+} from "./modules/customers";
+import {
   registerInventoryRoutes,
   type InventoryMovementRecorder,
   type InventoryStockReader,
@@ -48,6 +59,14 @@ export type CreateAppDependencies = {
   updatePresentationPrices?: CatalogPresentationPriceUpdater;
   getPresentationStock?: InventoryStockReader;
   recordStockMovement?: InventoryMovementRecorder;
+  listCustomers?: CustomerLister;
+  getCustomer?: CustomerReader;
+  createCustomer?: CustomerCreator;
+  updateCustomer?: CustomerUpdater;
+  archiveCustomer?: CustomerArchiver;
+  addCustomerAddress?: CustomerAddressCreator;
+  updateCustomerAddress?: CustomerAddressUpdater;
+  archiveCustomerAddress?: CustomerAddressArchiver;
 };
 
 const denyAllStaffLookup: StaffLookup = async () => null;
@@ -70,6 +89,10 @@ const unavailableCatalogOperation = async (): Promise<never> => {
 
 const unavailableInventoryOperation = async (): Promise<never> => {
   throw new Error("Inventory is unavailable");
+};
+
+const unavailableCustomerOperation = async (): Promise<never> => {
+  throw new Error("Customers are unavailable");
 };
 
 function normalizeOrigin(value: string, message: string): string {
@@ -109,6 +132,14 @@ export function createApp({
   updatePresentationPrices = unavailableCatalogOperation,
   getPresentationStock = unavailableInventoryOperation,
   recordStockMovement = unavailableInventoryOperation,
+  listCustomers = unavailableCustomerOperation,
+  getCustomer = unavailableCustomerOperation,
+  createCustomer = unavailableCustomerOperation,
+  updateCustomer = unavailableCustomerOperation,
+  archiveCustomer = unavailableCustomerOperation,
+  addCustomerAddress = unavailableCustomerOperation,
+  updateCustomerAddress = unavailableCustomerOperation,
+  archiveCustomerAddress = unavailableCustomerOperation,
 }: CreateAppDependencies) {
   const resolvedCorsOrigin = normalizeOrigin(corsOrigin, "Invalid CORS origin");
   const resolvedManagerOrigin = normalizeOrigin(managerOrigin, "Invalid manager origin");
@@ -154,6 +185,18 @@ export function createApp({
     getStaffMembership,
     getPresentationStock,
     recordStockMovement,
+  });
+  registerCustomersRoutes(openApiApp, {
+    getSession: auth.getSession,
+    getStaffMembership,
+    listCustomers,
+    getCustomer,
+    createCustomer,
+    updateCustomer,
+    archiveCustomer,
+    addCustomerAddress,
+    updateCustomerAddress,
+    archiveCustomerAddress,
   });
   registerSystemDocumentation(openApiApp);
   app.route("/", openApiApp);
