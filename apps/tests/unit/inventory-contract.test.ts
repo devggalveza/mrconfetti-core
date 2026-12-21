@@ -1,0 +1,358 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  InventoryAdjustmentDirectionSchema,
+  InventoryErrorResponseSchema,
+  InventoryMovementKindSchema,
+  InventoryMovementResponseSchema,
+  InventoryStockResponseSchema,
+  RecordInventoryMovementBodySchema,
+  createOpenApiDocument,
+  getInventoryStockRoute,
+  openApiDocument,
+  recordInventoryMovementRoute,
+} from "@mrconfetti-core/api";
+
+const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
+const PRESENTATION_ID = "33333333-3333-4333-8333-333333333333";
+const MOVEMENT_ID = "44444444-4444-4444-8444-444444444444";
+
+const STOCK = {
+  presentationId: PRESENTATION_ID,
+  onHand: 10,
+  reserved: 4,
+  available: 6,
+};
+
+const MOVEMENT = {
+  id: MOVEMENT_ID,
+  presentationId: PRESENTATION_ID,
+  kind: "reservation",
+  direction: null,
+  quantity: 4,
+  reason: "pedido",
+  actorId: "admin-1",
+  createdAt: 2000,
+};
+
+describe("inventory stock schemas", () => {
+  it("accepts stock totals without cost fields", () => {
+    expect(InventoryStockResponseSchema.parse(STOCK)).toEqual(STOCK);
+    expect(
+      InventoryStockResponseSchema.safeParse({ ...STOCK, costCentavos: 300 }).success,
+    ).toBe(false);
+    expect(
+      InventoryStockResponseSchema.safeParse({ ...STOCK, available: -1 }).success,
+    ).toBe(false);
+    expect(InventoryStockResponseSchema.safeParse({ ...STOCK, onHand: 1.5 }).success).toBe(false);
+    expect(InventoryStockResponseSchema.safeParse({ presentationId: "" }).success).toBe(false);
+  });
+
+  it("accepts stock movements with nullable direction, reason and actor", () => {
+    expect(InventoryMovementResponseSchema.parse(MOVEMENT)).toEqual(MOVEMENT);
+    expect(
+      InventoryMovementResponseSchema.parse({
+        ...MOVEMENT,
+        kind: "adjustment",
+        direction: "decrease",
+        reason: "merma",
+        actorId: null,
+      }),
+    ).toMatchObject({ kind: "adjustment", direction: "decrease", actorId: null });
+    expect(InventoryMovementResponseSchema.safeParse({ ...MOVEMENT, kind: "sale" }).success).toBe(
+      false,
+    );
+    expect(
+      InventoryMovementResponseSchema.safeParse({ ...MOVEMENT, quantity: 0 }).success,
+    ).toBe(false);
+    expect(
+      InventoryMovementResponseSchema.safeParse({ ...MOVEMENT, createdAt: -1 }).success,
+    ).toBe(false);
+    expect(
+      InventoryMovementResponseSchema.safeParse({ ...MOVEMENT, direction: "sideways" }).success,
+    ).toBe(false);
+  });
+
+  it("rejects integers above the safe integer bound", () => {
+    expect(
+      InventoryStockResponseSchema.safeParse({ ...STOCK, onHand: MAX_SAFE_INTEGER + 1 }).success,
+    ).toBe(false);
+    expect(
+      InventoryMovementResponseSchema.safeParse({ ...MOVEMENT, quantity: MAX_SAFE_INTEGER + 1 })
+        .success,
+    ).toBe(false);
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({
+        kind: "receipt",
+        quantity: MAX_SAFE_INTEGER + 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({
+        kind: "receipt",
+        quantity: MAX_SAFE_INTEGER,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("validates movement kinds and adjustment directions", () => {
+    expect(InventoryMovementKindSchema.options).toEqual([
+      "receipt",
+      "adjustment",
+      "reservation",
+      "reservation_release",
+    ]);
+    expect(InventoryAdjustmentDirectionSchema.options).toEqual(["increase", "decrease"]);
+  });
+});
+
+describe("inventory movement request schema", () => {
+  it("accepts receipt, reservation, release and adjustment with required reason", () => {
+    expect(RecordInventoryMovementBodySchema.parse({ kind: "receipt", quantity: 10 })).toEqual({
+      kind: "receipt",
+      quantity: 10,
+    });
+    expect(
+      RecordInventoryMovementBodySchema.parse({
+        kind: "receipt",
+        quantity: 10,
+        reason: "  compra  ",
+      }),
+    ).toEqual({ kind: "receipt", quantity: 10, reason: "compra" });
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({
+        kind: "reservation",
+        quantity: 4,
+        reason: "pedido",
+      }).success,
+    ).toBe(true);
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({
+        kind: "reservation_release",
+        quantity: 2,
+      }).success,
+    ).toBe(true);
+    expect(
+      RecordInventoryMovementBodySchema.parse({
+        kind: "adjustment",
+        direction: "decrease",
+        quantity: 1,
+        reason: "merma",
+      }),
+    ).toEqual({ kind: "adjustment", direction: "decrease", quantity: 1, reason: "merma" });
+  });
+
+  it("rejects adjustments without reason, reasonless blanks and invalid quantities", () => {
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({
+        kind: "adjustment",
+        direction: "decrease",
+        quantity: 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({
+        kind: "adjustment",
+        direction: "decrease",
+        quantity: 1,
+        reason: "   ",
+      }).success,
+    ).toBe(false);
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({
+        kind: "adjustment",
+        quantity: 1,
+        reason: "merma",
+      }).success,
+    ).toBe(false);
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({
+        kind: "adjustment",
+        direction: "decrease",
+        quantity: 1,
+        reason: "merma",
+      }).success,
+    ).toBe(true);
+    expect(RecordInventoryMovementBodySchema.safeParse({ kind: "receipt", quantity: 0 }).success).toBe(
+      false,
+    );
+    expect(RecordInventoryMovementBodySchema.safeParse({ kind: "receipt", quantity: -1 }).success).toBe(
+      false,
+    );
+    expect(
+      RecordInventoryMovementBodySchema.safeParse({ kind: "receipt", quantity: 1.5 }).success,
+    ).toBe(false);
+    expect(RecordInventoryMovementBodySchema.safeParse({ kind: "sale", quantity: 1 }).success).toBe(
+      false,
+    );
+  });
+
+  it("strips actor ids from request bodies so the session stays authoritative", () => {
+    const parsed = RecordInventoryMovementBodySchema.parse({
+      kind: "receipt",
+      quantity: 3,
+      actorId: "spoofed",
+    });
+    expect(parsed).toEqual({ kind: "receipt", quantity: 3 });
+    expect(parsed).not.toHaveProperty("actorId");
+  });
+
+  it("accepts error messages", () => {
+    expect(InventoryErrorResponseSchema.parse({ message: "Permission denied" })).toEqual({
+      message: "Permission denied",
+    });
+    expect(InventoryErrorResponseSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("inventory route contracts", () => {
+  const routes = [
+    [getInventoryStockRoute, "get", "/api/inventory/presentations/{presentationId}/stock", 200],
+    [
+      recordInventoryMovementRoute,
+      "post",
+      "/api/inventory/presentations/{presentationId}/movements",
+      201,
+    ],
+  ] as const;
+
+  it.each(routes)(
+    "defines a plain authenticated inventory route %s",
+    (route, method, path, status) => {
+      const contract = route as {
+        method: string;
+        path: string;
+        tags: string[];
+        security: unknown;
+        responses: Record<number, { description: string }>;
+      };
+      expect(contract.method).toBe(method);
+      expect(contract.path).toBe(path);
+      expect(contract.tags).toEqual(["Inventory"]);
+      expect(contract.security).toEqual([{ bearerAuth: [] }]);
+      expect(contract.responses[status]?.description).toEqual(expect.any(String));
+      expect(contract.responses[400]).toBeDefined();
+      expect(contract.responses[401]).toBeDefined();
+      expect(contract.responses[403]).toBeDefined();
+      expect(contract.responses[404]).toBeDefined();
+      expect(contract.responses[409]).toBeDefined();
+      expect("getRoutingPath" in route).toBe(false);
+    },
+  );
+
+  it("requires a UUID idempotency key header on movement recording", () => {
+    const headers = recordInventoryMovementRoute.request.headers as {
+      safeParse(value: unknown): { success: boolean };
+    };
+    expect(headers).toBeDefined();
+    expect(
+      headers.safeParse({ "idempotency-key": "44444444-4444-4444-8444-444444444444" }).success,
+    ).toBe(true);
+    expect(headers.safeParse({}).success).toBe(false);
+    expect(headers.safeParse({ "idempotency-key": "not-a-uuid" }).success).toBe(false);
+    expect(
+      headers.safeParse({ "Idempotency-Key": "44444444-4444-4444-8444-444444444444" }).success,
+    ).toBe(false);
+  });
+
+  it("publishes inventory operations and schemas in the shared OpenAPI document", () => {
+    const document = createOpenApiDocument();
+    const paths = document.paths as unknown as Record<
+      string,
+      Record<string, { tags: string[]; security: unknown }>
+    >;
+    for (const [route, method, path] of routes) {
+      const operation = paths[path]?.[method];
+      expect(operation?.tags).toEqual(route.tags);
+      expect(operation?.security).toEqual(route.security);
+    }
+    const components = document.components.schemas as unknown as Record<string, unknown>;
+    expect(components.InventoryStockResponse).toBeDefined();
+    expect(components.InventoryMovementResponse).toBeDefined();
+    expect(components.InventoryRecordMovementRequest).toBeDefined();
+    expect(components.InventoryErrorResponse).toBeDefined();
+    expect(JSON.stringify(components.InventoryStockResponse)).not.toContain("cost");
+    expect(openApiDocument).toEqual(document);
+  });
+
+  it("publishes inventory contract bounds in the shared OpenAPI document", () => {
+    const document = createOpenApiDocument();
+    const schemas = document.components.schemas as unknown as Record<
+      string,
+      {
+        properties?: Record<string, Record<string, unknown>>;
+        oneOf?: Array<{ properties?: Record<string, Record<string, unknown>> }>;
+      }
+    >;
+    expect(schemas.InventoryStockResponse?.properties).toMatchObject({
+      presentationId: { type: "string", minLength: 1 },
+      onHand: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
+      reserved: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
+      available: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
+    });
+    expect(schemas.InventoryMovementResponse?.properties).toMatchObject({
+      id: { type: "string", minLength: 1 },
+      presentationId: { type: "string", minLength: 1 },
+      direction: { type: ["string", "null"], enum: ["increase", "decrease", null] },
+      quantity: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
+      createdAt: { type: "integer", minimum: 0 },
+    });
+    expect(schemas.InventoryRecordMovementRequest?.oneOf).toHaveLength(4);
+    for (const variant of schemas.InventoryRecordMovementRequest?.oneOf ?? []) {
+      expect(variant.properties?.quantity).toEqual({
+        type: "integer",
+        minimum: 1,
+        maximum: MAX_SAFE_INTEGER,
+      });
+      expect(variant.properties?.reason).toEqual({ type: "string", minLength: 1 });
+    }
+
+    const paths = document.paths as unknown as Record<
+      string,
+      Record<
+        string,
+        {
+          parameters?: Array<{
+            name: string;
+            in: string;
+            required: boolean;
+            schema: Record<string, unknown>;
+          }>;
+        }
+      >
+    >;
+    const parameter = (path: string, method: string, name: string, location: string) =>
+      paths[path]?.[method]?.parameters?.find(
+        (candidate) => candidate.name === name && candidate.in === location,
+      );
+    expect(
+      parameter(
+        "/api/inventory/presentations/{presentationId}/stock",
+        "get",
+        "presentationId",
+        "path",
+      )?.schema,
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      parameter(
+        "/api/inventory/presentations/{presentationId}/movements",
+        "post",
+        "presentationId",
+        "path",
+      )?.schema,
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      parameter(
+        "/api/inventory/presentations/{presentationId}/movements",
+        "post",
+        "Idempotency-Key",
+        "header",
+      ),
+    ).toMatchObject({
+      name: "Idempotency-Key",
+      in: "header",
+      required: true,
+      schema: { type: "string", format: "uuid" },
+    });
+  });
+});

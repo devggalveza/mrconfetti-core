@@ -28,6 +28,8 @@
 
 **Pendiente:** qué datos son obligatorios en cada caso, cuándo se registra un cliente y cuándo se atiende como invitado, y cómo se asocian las direcciones a un cliente registrado o a un invitado.
 
+**Implementado en desarrollo aislado:** la persistencia de clientes y direcciones de entrega vive en `packages/db/src/customers/` (sin HTTP): tipo `individual` o `business`, nombre, teléfono, NIT o consumidor final, varias direcciones por cliente y archivo lógico en lugar de borrado. No vincula cuentas de la tienda ni usuarios internos y no fija los datos obligatorios ni el manejo de invitados, que siguen pendientes.
+
 ## Cotizaciones
 
 **Confirmado:**

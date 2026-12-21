@@ -4,6 +4,31 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 
 import type { StaffLookup } from "./lib/staff-authorization";
+import {
+  registerCatalogRoutes,
+  type CatalogLister,
+  type CatalogPresentationCreator,
+  type CatalogPresentationPriceUpdater,
+  type CatalogProductCreator,
+  type CatalogProductReader,
+  type CatalogVariantCreator,
+} from "./modules/catalog";
+import {
+  registerCustomersRoutes,
+  type CustomerAddressArchiver,
+  type CustomerAddressCreator,
+  type CustomerAddressUpdater,
+  type CustomerArchiver,
+  type CustomerCreator,
+  type CustomerLister,
+  type CustomerReader,
+  type CustomerUpdater,
+} from "./modules/customers";
+import {
+  registerInventoryRoutes,
+  type InventoryMovementRecorder,
+  type InventoryStockReader,
+} from "./modules/inventory";
 import { registerPrivateRoutes, type SessionLookup } from "./modules/private";
 import {
   registerStaffRoutes,
@@ -26,6 +51,22 @@ export type CreateAppDependencies = {
   deactivateStaffMember?: StaffDeactivation;
   createStaffInvitation?: StaffInvitationCreator;
   acceptStaffInvitation?: StaffInvitationAcceptor;
+  listCatalog?: CatalogLister;
+  getProduct?: CatalogProductReader;
+  createProduct?: CatalogProductCreator;
+  addVariant?: CatalogVariantCreator;
+  addPresentation?: CatalogPresentationCreator;
+  updatePresentationPrices?: CatalogPresentationPriceUpdater;
+  getPresentationStock?: InventoryStockReader;
+  recordStockMovement?: InventoryMovementRecorder;
+  listCustomers?: CustomerLister;
+  getCustomer?: CustomerReader;
+  createCustomer?: CustomerCreator;
+  updateCustomer?: CustomerUpdater;
+  archiveCustomer?: CustomerArchiver;
+  addCustomerAddress?: CustomerAddressCreator;
+  updateCustomerAddress?: CustomerAddressUpdater;
+  archiveCustomerAddress?: CustomerAddressArchiver;
 };
 
 const denyAllStaffLookup: StaffLookup = async () => null;
@@ -40,6 +81,18 @@ const unavailableStaffInvitationCreation: StaffInvitationCreator = async () => {
 
 const unavailableStaffInvitationAcceptance: StaffInvitationAcceptor = async () => {
   throw new Error("Staff invitation acceptance is unavailable");
+};
+
+const unavailableCatalogOperation = async (): Promise<never> => {
+  throw new Error("Catalog is unavailable");
+};
+
+const unavailableInventoryOperation = async (): Promise<never> => {
+  throw new Error("Inventory is unavailable");
+};
+
+const unavailableCustomerOperation = async (): Promise<never> => {
+  throw new Error("Customers are unavailable");
 };
 
 function normalizeOrigin(value: string, message: string): string {
@@ -71,6 +124,22 @@ export function createApp({
   deactivateStaffMember = unavailableStaffDeactivation,
   createStaffInvitation = unavailableStaffInvitationCreation,
   acceptStaffInvitation = unavailableStaffInvitationAcceptance,
+  listCatalog = unavailableCatalogOperation,
+  getProduct = unavailableCatalogOperation,
+  createProduct = unavailableCatalogOperation,
+  addVariant = unavailableCatalogOperation,
+  addPresentation = unavailableCatalogOperation,
+  updatePresentationPrices = unavailableCatalogOperation,
+  getPresentationStock = unavailableInventoryOperation,
+  recordStockMovement = unavailableInventoryOperation,
+  listCustomers = unavailableCustomerOperation,
+  getCustomer = unavailableCustomerOperation,
+  createCustomer = unavailableCustomerOperation,
+  updateCustomer = unavailableCustomerOperation,
+  archiveCustomer = unavailableCustomerOperation,
+  addCustomerAddress = unavailableCustomerOperation,
+  updateCustomerAddress = unavailableCustomerOperation,
+  archiveCustomerAddress = unavailableCustomerOperation,
 }: CreateAppDependencies) {
   const resolvedCorsOrigin = normalizeOrigin(corsOrigin, "Invalid CORS origin");
   const resolvedManagerOrigin = normalizeOrigin(managerOrigin, "Invalid manager origin");
@@ -82,8 +151,8 @@ export function createApp({
     "/*",
     cors({
       origin: allowedOrigins,
-      allowMethods: ["GET", "POST", "OPTIONS"],
-      allowHeaders: ["Content-Type", "Authorization"],
+      allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
+      allowHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
       credentials: true,
     }),
   );
@@ -100,6 +169,34 @@ export function createApp({
     createStaffInvitation,
     acceptStaffInvitation,
     managerOrigin: resolvedManagerOrigin,
+  });
+  registerCatalogRoutes(openApiApp, {
+    getSession: auth.getSession,
+    getStaffMembership,
+    listCatalog,
+    getProduct,
+    createProduct,
+    addVariant,
+    addPresentation,
+    updatePresentationPrices,
+  });
+  registerInventoryRoutes(openApiApp, {
+    getSession: auth.getSession,
+    getStaffMembership,
+    getPresentationStock,
+    recordStockMovement,
+  });
+  registerCustomersRoutes(openApiApp, {
+    getSession: auth.getSession,
+    getStaffMembership,
+    listCustomers,
+    getCustomer,
+    createCustomer,
+    updateCustomer,
+    archiveCustomer,
+    addCustomerAddress,
+    updateCustomerAddress,
+    archiveCustomerAddress,
   });
   registerSystemDocumentation(openApiApp);
   app.route("/", openApiApp);

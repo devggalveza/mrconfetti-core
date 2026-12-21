@@ -12,18 +12,15 @@ export const STAFF_CAPABILITIES = [
   "prices:manage",
   "costs:read",
   "catalog:read",
+  "catalog:manage",
   "stock:read",
+  "stock:manage",
   "customers:manage",
   "orders:manage",
   "preparation:read",
   "dispatch:read",
 ] as const;
 export type StaffCapability = (typeof STAFF_CAPABILITIES)[number];
-
-const OPERATION_CAPABILITIES = [
-  "catalog:read", "stock:read", "customers:manage",
-  "orders:manage", "preparation:read", "dispatch:read",
-] as const satisfies readonly StaffCapability[];
 
 export const STAFF_PERMISSION_MATRIX = Object.freeze({
   administration: Object.freeze([
@@ -32,7 +29,14 @@ export const STAFF_PERMISSION_MATRIX = Object.freeze({
     "permissions:manage",
     "prices:manage",
     "costs:read",
-    ...OPERATION_CAPABILITIES,
+    "catalog:read",
+    "catalog:manage",
+    "stock:read",
+    "stock:manage",
+    "customers:manage",
+    "orders:manage",
+    "preparation:read",
+    "dispatch:read",
   ] as const),
   sales: Object.freeze([
     "catalog:read",
@@ -71,7 +75,7 @@ function isStaffRole(value: unknown): value is StaffRole {
   return typeof value === "string" && (STAFF_ROLES as readonly string[]).includes(value);
 }
 
-async function readSessionUserId(getSession: SessionLookup, headers: Headers): Promise<string | null> {
+export async function readSessionUserId(getSession: SessionLookup, headers: Headers): Promise<string | null> {
   try {
     const session: unknown = await getSession(headers);
     if (!isRecord(session) || !isRecord(session.user)) {
@@ -123,6 +127,24 @@ export function capabilitiesForRoles(roles: readonly StaffRole[]): ReadonlySet<S
     }
   }
   return capabilities;
+}
+
+export async function readStaffCapabilities(
+  { getSession, getStaffMembership }: StaffGuardDependencies,
+  headers: Headers,
+): Promise<ReadonlySet<StaffCapability> | null> {
+  const userId = await readSessionUserId(getSession, headers);
+  if (userId === null) {
+    return null;
+  }
+  let membership: unknown;
+  try {
+    membership = await getStaffMembership(userId);
+  } catch {
+    return null;
+  }
+  const roles = readValidatedRoles(membership);
+  return roles === null ? null : capabilitiesForRoles(roles);
 }
 
 export function createStaffGuard({ getSession, getStaffMembership }: StaffGuardDependencies): (capability: StaffCapability) => MiddlewareHandler {

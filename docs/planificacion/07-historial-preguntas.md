@@ -1,6 +1,6 @@
 # Historial de preguntas y respuestas
 
-**Cómo leer este documento:** registro cronológico de las 100 preguntas realizadas durante el descubrimiento y de las 3 aclaraciones sobre reglas de desarrollo. Sirve como historial de conversación; las reglas vigentes viven en [Negocio y alcance](01-negocio.md), [Catálogo e inventario](02-inventario.md), [Del pedido al despacho](03-pedidos.md), [Compras y precios](06-compras-precios.md), [Plan por etapas](05-plan.md) y [Reglas de desarrollo](08-desarrollo.md).
+**Cómo leer este documento:** registro cronológico de las 100 preguntas realizadas durante el descubrimiento, de las 3 aclaraciones sobre reglas de desarrollo y de las autorizaciones comerciales posteriores. Sirve como historial de conversación; las reglas vigentes viven en [Negocio y alcance](01-negocio.md), [Catálogo e inventario](02-inventario.md), [Del pedido al despacho](03-pedidos.md), [Compras y precios](06-compras-precios.md), [Plan por etapas](05-plan.md) y [Reglas de desarrollo](08-desarrollo.md).
 
 Este registro conserva el sentido de las respuestas y las opciones elegidas. Algunas preguntas se abreviaron y se ajustó la puntuación. **Resumen de evolución** identifica una aclaración posterior y **Sin respuesta registrada** no equivale a «No».
 
@@ -18,7 +18,8 @@ Para registrar un cambio, agregá una nueva entrada con el siguiente número y u
 | 5. Caso de los 10 globos y reglas de pedidos | 24 | [Ir a la sección 5](#seccion-5) |
 | 6. Transportistas, guías y facturación | 29 | [Ir a la sección 6](#seccion-6) |
 | 7. Reglas de desarrollo | 3 | [Ir a la sección 7](#seccion-7) |
-| **Total** | **103** | |
+| 8. Autorización comercial | 2 | [Ir a la sección 8](#seccion-8) |
+| **Total** | **105** | |
 
 <a id="seccion-1"></a>
 ## 1. Cuestionario inicial
@@ -178,6 +179,17 @@ La respuesta original del usuario sobre desarrollo se registró con sus puntos e
 | <a id="p101"></a>101 | La respuesta pidió «1000 test» y a la vez conservar únicamente las pruebas vitales; ¿cómo se interpreta esa cantidad? | **Sin cuota fija (recomendado):** crear pruebas unitarias, de integración y end-to-end, y recortar de forma continua para conservar solo las vitales; no hay meta numérica. |
 | <a id="p102"></a>102 | ¿Qué hacer en esta etapa? | **Solo documentar las reglas:** registrarlas en la documentación; no instalar, crear proyectos, configurar herramientas ni modificar código. |
 | <a id="p103"></a>103 | ¿Desde cuándo aplica el flujo de worktree, commit y PR? | **Desde el desarrollo:** cada agente o tarea trabaja en su propio worktree, hace commit y sube un PR para aprobación desde que empieza el desarrollo; no aplica a esta etapa de descubrimiento. |
+
+[Volver al contenido](#contenido)
+
+<a id="seccion-8"></a>
+## 8. Autorización comercial
+
+| # | Pregunta | Respuesta |
+| ---: | --- | --- |
+| <a id="p104"></a>104 | ¿Se autoriza iniciar el desarrollo comercial y con qué módulo? | **2026-12-21.** «dale, continua, lanza varios agents para continuar con el desarrollo, el tema de acceso interno si falta algo dejalo pendiente no quiero deternemo por eso, asi que continuemos». Autorización: «Sí, autorizo el desarrollo comercial». Módulo elegido: «Catálogo e inventario (backend)». Los demás módulos comerciales, el despliegue y las migraciones de base real siguen sin autorizar. Ver [Catálogo e inventario](02-inventario.md) y [Plan por etapas](05-plan.md). |
+| <a id="p105"></a>105 | ¿Se autoriza el siguiente módulo comercial? | **2026-12-21.** «ya quedo mergeado, cotinua, y te autorizo el modulo comercial». Responde a [P104](#p104) y amplía el alcance a clientes (backend), tras la recomendación de continuar con «Clientes» porque «casi todas sus reglas ya están confirmadas (cliente opcional, NIT o consumidor final, varias direcciones, compras empresariales)». Pedidos, cotizaciones, compras, precios, ventas, el despliegue y las migraciones de base real siguen sin autorizar. Ver [Del pedido al despacho](03-pedidos.md#clientes-y-cuentas) y [Plan por etapas](05-plan.md). |
+| <a id="p106"></a>106 | ¿Se autoriza el siguiente alcance del Manager? | **2026-12-21.** «Continua». Opción elegida: «Manager: catálogo, inventario y clientes (recommended)», descrita como «Manager screens on top of the APIs that already exist. They reuse confirmed rules and need no new business decisions.» Autoriza las pantallas del Manager para catálogo, inventario y clientes sobre las APIs existentes; pedidos, cotizaciones, compras, precios, ventas, el despliegue y las migraciones de base real siguen sin autorizar. Ver [Plan por etapas](05-plan.md). |
 
 [Volver al contenido](#contenido)
 
