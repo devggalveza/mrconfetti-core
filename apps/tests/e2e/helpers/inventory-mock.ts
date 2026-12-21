@@ -68,8 +68,10 @@ export type MockInventoryOptions = {
     stockFailures?: MockInventoryFailure[];
     movementFailures?: MockInventoryFailure[];
   };
+  stockFailuresByPresentation?: Record<string, MockInventoryFailure[]>;
   staffFailures?: number[];
   sessionGate?: Promise<void>;
+  catalogGates?: (Promise<void> | undefined)[];
   stockGates?: (Promise<void> | undefined)[];
   stallMovement?: boolean;
 };
@@ -309,6 +311,12 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
     stockFailures: [...(options.failures?.stockFailures ?? [])],
     movementFailures: [...(options.failures?.movementFailures ?? [])],
   };
+  const stockFailuresByPresentation = new Map<string, MockInventoryFailure[]>();
+  for (const [presentationId, sequence] of Object.entries(
+    options.stockFailuresByPresentation ?? {},
+  )) {
+    stockFailuresByPresentation.set(presentationId, [...sequence]);
+  }
   const profile = {
     userId: options.profile.userId ?? "user-1",
     roles: options.profile.roles,
@@ -316,7 +324,10 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
   };
   const includeCost = profile.capabilities.includes("costs:read");
   const staffFailures = [...(options.staffFailures ?? [])];
+  const catalogGates = [...(options.catalogGates ?? [])];
   const stockGates = [...(options.stockGates ?? [])];
+  let inFlightStock = 0;
+  let maxInFlightStock = 0;
   const stocks = new Map<string, MockStockState>();
   const defaultStock = options.stock ?? { "presentation-1": { onHand: 8, reserved: 2 } };
   for (const [presentationId, state] of Object.entries(defaultStock)) {
@@ -533,6 +544,10 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
         await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
         return;
       }
+      const gate = catalogGates.shift();
+      if (gate) {
+        await gate;
+      }
       await fulfillJson(route, 200, products.map((item) => projectProduct(item, includeCost)));
       return;
     }
@@ -540,27 +555,36 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
     if (path.startsWith("/api/inventory/")) {
       const stockMatch = /^\/api\/inventory\/presentations\/([^/]+)\/stock$/.exec(path);
       if (stockMatch && method === "GET") {
-        if (!profile.capabilities.includes("stock:read")) {
-          await fulfillJson(route, 403, { message: "Permission denied" });
+        inFlightStock += 1;
+        if (inFlightStock > maxInFlightStock) {
+          maxInFlightStock = inFlightStock;
+        }
+        try {
+          if (!profile.capabilities.includes("stock:read")) {
+            await fulfillJson(route, 403, { message: "Permission denied" });
+            return;
+          }
+          const presentationId = decodeURIComponent(stockMatch[1] ?? "");
+          const scopedFailure = nextFailure(stockFailuresByPresentation.get(presentationId));
+          const failure = scopedFailure ?? nextFailure(failures.stockFailures);
+          if (failure !== null) {
+            await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+            return;
+          }
+          if (findPresentation(presentationId) === null) {
+            await fulfillJson(route, 404, { message: "Catalog presentation not found" });
+            return;
+          }
+          const view = stockView(presentationId);
+          const gate = stockGates.shift();
+          if (gate) {
+            await gate;
+          }
+          await fulfillJson(route, 200, view);
           return;
+        } finally {
+          inFlightStock -= 1;
         }
-        const failure = nextFailure(failures.stockFailures);
-        if (failure !== null) {
-          await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
-          return;
-        }
-        const presentationId = decodeURIComponent(stockMatch[1] ?? "");
-        if (findPresentation(presentationId) === null) {
-          await fulfillJson(route, 404, { message: "Catalog presentation not found" });
-          return;
-        }
-        const view = stockView(presentationId);
-        const gate = stockGates.shift();
-        if (gate) {
-          await gate;
-        }
-        await fulfillJson(route, 200, view);
-        return;
       }
 
       const movementMatch = /^\/api\/inventory\/presentations\/([^/]+)\/movements$/.exec(path);
@@ -611,6 +635,8 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
   return {
     products,
     movements,
+    inFlightStock: () => inFlightStock,
+    maxInFlightStock: () => maxInFlightStock,
     fetchLog: () => page.evaluate(() => window.__inventoryFetchLog ?? []),
   };
 }

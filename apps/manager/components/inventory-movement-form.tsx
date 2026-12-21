@@ -10,6 +10,7 @@ import {
   recordInventoryMovement,
   type InventoryAdjustmentDirection,
   type InventoryMovementResponse,
+  type RecordInventoryMovementBody,
 } from "@/lib/inventory-api";
 import { API_BASE } from "@/lib/server-api";
 
@@ -21,6 +22,9 @@ const LABEL_CLASS = "text-sm font-medium";
 const UNCERTAIN_MESSAGE =
   "No pudimos confirmar si se registró el movimiento. Reintentá; la misma clave evita duplicados.";
 
+const DISCARD_CONFIRMATION =
+  "El movimiento anterior puede haberse registrado igual. ¿Descartar y empezar de nuevo?";
+
 type FormErrors = {
   quantity?: string;
   reason?: string;
@@ -28,6 +32,8 @@ type FormErrors = {
 };
 
 type MovementFormKind = "receipt" | "adjustment";
+
+type StockCheckState = "idle" | "checking" | "checked" | "failed";
 
 function conflictMessageFor(message: string | null): string {
   if (message === "Adjustment would move on-hand stock below reserved stock") {
@@ -46,10 +52,12 @@ export function InventoryMovementForm({
   presentationId,
   onRecorded,
   onNotFound,
+  onCheckStock,
 }: {
   presentationId: string;
   onRecorded: (movement: InventoryMovementResponse) => void;
   onNotFound: () => void;
+  onCheckStock: () => Promise<boolean>;
 }) {
   const router = useRouter();
   const [kind, setKind] = useState<MovementFormKind>("receipt");
@@ -58,9 +66,14 @@ export function InventoryMovementForm({
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [uncertain, setUncertain] = useState(false);
+  const [stockCheck, setStockCheck] = useState<StockCheckState>("idle");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [success, setSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const keyRef = useRef<string | null>(null);
+  const pendingRef = useRef<{ key: string; body: RecordInventoryMovementBody } | null>(null);
+
+  const fieldsLocked = submitting || uncertain;
 
   function currentKey(): string {
     if (keyRef.current === null) {
@@ -71,13 +84,86 @@ export function InventoryMovementForm({
 
   function startNewIntent() {
     keyRef.current = null;
+    pendingRef.current = null;
     setUncertain(false);
+    setStockCheck("idle");
+    setConfirmDiscard(false);
     setSuccess(false);
+  }
+
+  function resetAfterDiscard() {
+    startNewIntent();
+    setErrors({});
+    setKind("receipt");
+    setDirection("increase");
+    setQuantity("");
+    setReason("");
+  }
+
+  async function sendMovement(body: RecordInventoryMovementBody, key: string) {
+    setErrors({});
+    setSubmitting(true);
+    const result = await recordInventoryMovement(API_BASE ?? "", presentationId, body, key);
+    setSubmitting(false);
+    if (result.ok) {
+      keyRef.current = null;
+      pendingRef.current = null;
+      setUncertain(false);
+      setStockCheck("idle");
+      setConfirmDiscard(false);
+      setSuccess(true);
+      setKind("receipt");
+      setDirection("increase");
+      setQuantity("");
+      setReason("");
+      onRecorded(result.data);
+      return;
+    }
+    if (result.failure.kind === "unauthenticated") {
+      router.replace("/login");
+      return;
+    }
+    if (result.failure.kind === "forbidden") {
+      pendingRef.current = null;
+      setUncertain(false);
+      setErrors({ form: "No tenés permiso para registrar movimientos." });
+      return;
+    }
+    if (result.failure.kind === "not-found") {
+      onNotFound();
+      return;
+    }
+    if (result.failure.kind === "invalid") {
+      pendingRef.current = null;
+      setUncertain(false);
+      setErrors({ form: "Revisá los datos del movimiento." });
+      return;
+    }
+    if (result.failure.kind === "conflict") {
+      pendingRef.current = null;
+      setUncertain(false);
+      if (result.failure.message === "Idempotency key already used with a different request") {
+        keyRef.current = null;
+      }
+      setErrors({ form: conflictMessageFor(result.failure.message) });
+      return;
+    }
+    setUncertain(true);
+    setStockCheck("idle");
+    setConfirmDiscard(false);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) {
+      return;
+    }
+    if (uncertain) {
+      const pending = pendingRef.current;
+      if (pending === null) {
+        return;
+      }
+      await sendMovement(pending.body, pending.key);
       return;
     }
     setSuccess(false);
@@ -110,50 +196,18 @@ export function InventoryMovementForm({
       setErrors({ form: "No pudimos registrar el movimiento. Intentá nuevamente." });
       return;
     }
-    setErrors({});
-    setSubmitting(true);
-    const result = await recordInventoryMovement(
-      API_BASE,
-      presentationId,
-      validated.data,
-      currentKey(),
-    );
-    setSubmitting(false);
-    if (result.ok) {
-      keyRef.current = null;
-      setUncertain(false);
-      setSuccess(true);
-      setKind("receipt");
-      setDirection("increase");
-      setQuantity("");
-      setReason("");
-      onRecorded(result.data);
+    const key = currentKey();
+    pendingRef.current = { key, body: validated.data };
+    await sendMovement(validated.data, key);
+  }
+
+  async function handleCheckStock() {
+    if (submitting || stockCheck === "checking") {
       return;
     }
-    if (result.failure.kind === "unauthenticated") {
-      router.replace("/login");
-      return;
-    }
-    if (result.failure.kind === "forbidden") {
-      setErrors({ form: "No tenés permiso para registrar movimientos." });
-      return;
-    }
-    if (result.failure.kind === "not-found") {
-      onNotFound();
-      return;
-    }
-    if (result.failure.kind === "invalid") {
-      setErrors({ form: "Revisá los datos del movimiento." });
-      return;
-    }
-    if (result.failure.kind === "conflict") {
-      if (result.failure.message === "Idempotency key already used with a different request") {
-        keyRef.current = null;
-      }
-      setErrors({ form: conflictMessageFor(result.failure.message) });
-      return;
-    }
-    setUncertain(true);
+    setStockCheck("checking");
+    const ok = await onCheckStock();
+    setStockCheck(ok ? "checked" : "failed");
   }
 
   return (
@@ -183,8 +237,11 @@ export function InventoryMovementForm({
             id="movement-kind"
             name="kind"
             value={kind}
-            disabled={submitting}
+            disabled={fieldsLocked}
             onChange={(event) => {
+              if (uncertain) {
+                return;
+              }
               setKind(event.target.value as MovementFormKind);
               setErrors({});
               startNewIntent();
@@ -204,8 +261,11 @@ export function InventoryMovementForm({
               id="movement-direction"
               name="direction"
               value={direction}
-              disabled={submitting}
+              disabled={fieldsLocked}
               onChange={(event) => {
+                if (uncertain) {
+                  return;
+                }
                 setDirection(event.target.value as InventoryAdjustmentDirection);
                 setErrors({});
                 startNewIntent();
@@ -228,10 +288,13 @@ export function InventoryMovementForm({
             inputMode="numeric"
             autoComplete="off"
             value={quantity}
-            disabled={submitting}
+            disabled={fieldsLocked}
             aria-invalid={errors.quantity ? "true" : undefined}
             aria-describedby={errors.quantity ? "movement-quantity-error" : undefined}
             onChange={(event) => {
+              if (uncertain) {
+                return;
+              }
               setQuantity(event.target.value);
               setErrors({});
               startNewIntent();
@@ -254,10 +317,13 @@ export function InventoryMovementForm({
             type="text"
             autoComplete="off"
             value={reason}
-            disabled={submitting}
+            disabled={fieldsLocked}
             aria-invalid={errors.reason ? "true" : undefined}
             aria-describedby={errors.reason ? "movement-reason-error" : undefined}
             onChange={(event) => {
+              if (uncertain) {
+                return;
+              }
               setReason(event.target.value);
               setErrors({});
               startNewIntent();
@@ -271,6 +337,64 @@ export function InventoryMovementForm({
           ) : null}
         </div>
       </div>
+      {uncertain ? (
+        <div className="space-y-3 rounded-lg border px-3 py-3">
+          {stockCheck === "checked" ? (
+            confirmDiscard ? (
+              <div className="space-y-2" role="group" aria-label="Confirmar descarte">
+                <p className="text-sm">{DISCARD_CONFIRMATION}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="min-h-10"
+                    disabled={submitting}
+                    onClick={resetAfterDiscard}
+                  >
+                    Confirmar descarte
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-10"
+                    disabled={submitting}
+                    onClick={() => setConfirmDiscard(false)}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-10"
+                disabled={submitting}
+                onClick={() => setConfirmDiscard(true)}
+              >
+                Descartar y empezar de nuevo
+              </Button>
+            )
+          ) : (
+            <div className="space-y-2">
+              {stockCheck === "failed" ? (
+                <CatalogFormAlert message="No pudimos revisar el stock actual. Intentá nuevamente." />
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-10"
+                disabled={submitting || stockCheck === "checking"}
+                onClick={() => {
+                  void handleCheckStock();
+                }}
+              >
+                {stockCheck === "checking" ? "Revisando stock…" : "Revisar stock actual"}
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : null}
       <Button type="submit" className="min-h-10" disabled={submitting}>
         {submitting
           ? "Registrando…"

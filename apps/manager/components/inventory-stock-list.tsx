@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import { useStaffProfile } from "@/components/manager-access-guard";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { formatQuetzales, presentationCost } from "@/lib/catalog-api";
 import {
+  getInventoryStock,
   loadInventoryOverview,
   packagingTypeLabel,
   variantLabel,
@@ -28,6 +29,7 @@ export function InventoryStockList() {
   const canReadCosts = profile.capabilities.includes("costs:read");
   const canManage = profile.capabilities.includes("stock:manage");
   const [state, setState] = useState<ListState>({ phase: "loading" });
+  const [pendingRows, setPendingRows] = useState<Record<string, boolean>>({});
   const [attempt, setAttempt] = useState(0);
   const startedRef = useRef(-1);
   const requestIdRef = useRef(0);
@@ -43,6 +45,7 @@ export function InventoryStockList() {
     }
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
+    setPendingRows({});
     void loadInventoryOverview(API_BASE).then((result) => {
       if (requestIdRef.current !== requestId) {
         return;
@@ -70,6 +73,41 @@ export function InventoryStockList() {
   function handleRetry() {
     setState({ phase: "loading" });
     setAttempt((value) => value + 1);
+  }
+
+  async function retryRow(presentationId: string) {
+    if (!API_BASE) {
+      return;
+    }
+    const listRequestId = requestIdRef.current;
+    setPendingRows((current) => ({ ...current, [presentationId]: true }));
+    const result = await getInventoryStock(API_BASE, presentationId);
+    setPendingRows((current) => {
+      const next = { ...current };
+      delete next[presentationId];
+      return next;
+    });
+    if (requestIdRef.current !== listRequestId) {
+      return;
+    }
+    if (!result.ok && result.failure.kind === "unauthenticated") {
+      router.replace("/login");
+      return;
+    }
+    if (!result.ok && result.failure.kind === "forbidden") {
+      setState({ phase: "denied" });
+      return;
+    }
+    setState((current) =>
+      current.phase === "ready"
+        ? {
+            phase: "ready",
+            entries: current.entries.map((entry) =>
+              entry.presentation.id === presentationId ? { ...entry, stock: result } : entry,
+            ),
+          }
+        : current,
+    );
   }
 
   return (
@@ -116,6 +154,7 @@ export function InventoryStockList() {
         <ul className="divide-y overflow-hidden rounded-xl border bg-card text-card-foreground">
           {state.entries.map(({ product, variant, presentation, stock }) => {
             const cost = presentationCost(presentation, canReadCosts);
+            const retrying = pendingRows[presentation.id] === true;
             return (
               <li
                 key={presentation.id}
@@ -137,10 +176,31 @@ export function InventoryStockList() {
                       {cost === null ? "Sin costo" : `Costo: ${formatQuetzales(cost)}`}
                     </p>
                   ) : null}
-                  <p className="text-sm">
-                    Existencia: {stock.onHand} · Reservado: {stock.reserved} · Disponible:{" "}
-                    {stock.available}
-                  </p>
+                  {stock.ok ? (
+                    <p className="text-sm">
+                      Existencia: {stock.data.onHand} · Reservado: {stock.data.reserved} ·
+                      Disponible: {stock.data.available}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="text-sm text-destructive">
+                        {stock.failure.kind === "not-found"
+                          ? "Esta presentación ya no existe."
+                          : "No pudimos consultar el stock de esta presentación."}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={retrying}
+                        onClick={() => {
+                          void retryRow(presentation.id);
+                        }}
+                      >
+                        Reintentar
+                      </Button>
+                    </div>
+                  )}
                 </div>
                 {canManage ? (
                   <Link

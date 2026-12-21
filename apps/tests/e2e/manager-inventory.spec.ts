@@ -40,6 +40,45 @@ function deferred() {
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const UNCERTAIN_MOVEMENT_MESSAGE =
+  "No pudimos confirmar si se registró el movimiento. Reintentá; la misma clave evita duplicados.";
+
+function presentationProduct(presentationId: string, name: string) {
+  const productId = `product-${presentationId}`;
+  const variantId = `variant-${presentationId}`;
+  return {
+    id: productId,
+    name,
+    createdAt: 1000,
+    updatedAt: 1000,
+    variants: [
+      {
+        id: variantId,
+        productId,
+        size: null,
+        color: null,
+        design: null,
+        material: null,
+        createdAt: 1100,
+        updatedAt: 1100,
+        presentations: [
+          {
+            id: presentationId,
+            variantId,
+            packagingType: "closed_packaging" as const,
+            unitsPerPresentation: 1,
+            soldOnlyComplete: false,
+            sellingPriceCentavos: 100,
+            costCentavos: 50,
+            createdAt: 1200,
+            updatedAt: 1200,
+          },
+        ],
+      },
+    ],
+  };
+}
+
 async function movementRequests(page: Page) {
   const log = await page.evaluate(() => window.__inventoryFetchLog ?? []);
   return log.filter(
@@ -127,7 +166,7 @@ test("denies direct inventory access for fulfillment and hides its navigation en
 test("shows a retryable error on a transient inventory list failure", async ({ page }) => {
   await openInventoryApi(page, {
     profile: SALES,
-    failures: { stockFailures: [503] },
+    failures: { catalogFailures: [503] },
   });
 
   await page.goto("/inventario");
@@ -137,6 +176,119 @@ test("shows a retryable error on a transient inventory list failure", async ({ p
   ).toBeVisible();
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+});
+
+test("marks failed and missing stock rows while rendering the other rows", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: SALES,
+    products: [
+      presentationProduct("presentation-1", "Globo metálico"),
+      presentationProduct("presentation-2", "Serpentina"),
+      presentationProduct("presentation-3", "Confeti"),
+    ],
+    stock: {
+      "presentation-1": { onHand: 8, reserved: 2 },
+      "presentation-2": { onHand: 5, reserved: 1 },
+      "presentation-3": { onHand: 3, reserved: 0 },
+    },
+    stockFailuresByPresentation: {
+      "presentation-2": [503],
+      "presentation-3": [404],
+    },
+  });
+
+  await page.goto("/inventario");
+
+  await expect(page.getByText(/Existencia: 8 · Reservado: 2 · Disponible: 6/)).toBeVisible();
+  const failedRow = page.locator("li", { hasText: "Serpentina" });
+  await expect(
+    failedRow.getByText("No pudimos consultar el stock de esta presentación."),
+  ).toBeVisible();
+  await expect(failedRow.getByRole("button", { name: "Reintentar" })).toBeVisible();
+  const removedRow = page.locator("li", { hasText: "Confeti" });
+  await expect(removedRow.getByText("Esta presentación ya no existe.")).toBeVisible();
+  await expect(removedRow.getByRole("button", { name: "Reintentar" })).toBeVisible();
+});
+
+test("retries only the failed stock row", async ({ page }) => {
+  const api = await openInventoryApi(page, {
+    profile: SALES,
+    products: [
+      presentationProduct("presentation-1", "Globo metálico"),
+      presentationProduct("presentation-2", "Serpentina"),
+    ],
+    stock: {
+      "presentation-1": { onHand: 8, reserved: 2 },
+      "presentation-2": { onHand: 5, reserved: 1 },
+    },
+    stockFailuresByPresentation: { "presentation-2": [503] },
+  });
+
+  await page.goto("/inventario");
+  const failedRow = page.locator("li", { hasText: "Serpentina" });
+  await expect(failedRow.getByRole("button", { name: "Reintentar" })).toBeVisible();
+  const stockRequests = async () =>
+    (await api.fetchLog()).filter(
+      (entry) => entry.method === "GET" && entry.url.includes("/stock"),
+    );
+  const before = await stockRequests();
+  const firstRowBefore = before.filter((entry) => entry.url.includes("presentation-1")).length;
+
+  await failedRow.getByRole("button", { name: "Reintentar" }).click();
+
+  await expect(failedRow.getByText(/Existencia: 5 · Reservado: 1 · Disponible: 4/)).toBeVisible();
+  const after = await stockRequests();
+  expect(after.filter((entry) => entry.url.includes("presentation-1")).length).toBe(
+    firstRowBefore,
+  );
+  expect(after.filter((entry) => entry.url.includes("presentation-2")).length).toBeGreaterThan(
+    before.filter((entry) => entry.url.includes("presentation-2")).length,
+  );
+});
+
+test("bounds concurrent stock requests while loading the overview", async ({ page }) => {
+  const gates = Array.from({ length: 6 }, () => deferred());
+  const products = Array.from({ length: 6 }, (_, index) =>
+    presentationProduct(`presentation-${index + 1}`, `Producto ${index + 1}`),
+  );
+  const stock = Object.fromEntries(
+    products.map((product, index) => [
+      product.variants[0]?.presentations[0]?.id ?? "",
+      { onHand: index + 1, reserved: 0 },
+    ]),
+  );
+  const api = await openInventoryApi(page, {
+    profile: SALES,
+    products,
+    stock,
+    stockGates: gates.map((gate) => gate.promise),
+  });
+
+  const navigation = page.goto("/inventario");
+  await expect.poll(() => api.inFlightStock(), { timeout: 5_000 }).toBe(4);
+  expect(api.maxInFlightStock()).toBeLessThanOrEqual(4);
+  for (const gate of gates) {
+    gate.resolve();
+  }
+  await navigation;
+  await expect(page.getByRole("link", { name: "Producto 6" })).toBeVisible();
+  expect(api.maxInFlightStock()).toBe(4);
+  expect(api.inFlightStock()).toBe(0);
+});
+
+test("shows the inventory denial when only stock access is denied", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: { roles: ["sales"], capabilities: ["catalog:read"] },
+  });
+
+  await page.goto("/inventario");
+
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "No tenés permiso para consultar el inventario." }),
+  ).toBeVisible();
+  await expect(page.getByText("Globo metálico")).toHaveCount(0);
 });
 
 test("shows the empty inventory state when there are no presentations", async ({ page }) => {
@@ -182,6 +334,25 @@ test("shows a retryable error on a transient detail stock failure", async ({ pag
   ).toBeVisible();
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+});
+
+test("shows stock before slow catalog metadata enriches the detail", async ({ page }) => {
+  const catalogGate = deferred();
+  await openInventoryApi(page, {
+    profile: ADMIN,
+    catalogGates: [catalogGate.promise],
+  });
+
+  await page.goto("/inventario/presentation-1");
+
+  await expect(page.getByText(/Existencia: 8 · Reservado: 2 · Disponible: 6/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Stock de la presentación" })).toBeVisible();
+  await expect(page.getByText("Presentación presentation-1")).toBeVisible();
+  await expect(page.getByText("Costo: Q 3.00")).toHaveCount(0);
+
+  catalogGate.resolve();
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByText("Costo: Q 3.00")).toBeVisible();
 });
 
 test("denies detail stock access when stock:read is missing", async ({ page }) => {
@@ -453,8 +624,7 @@ test("retries a stalled movement with the same idempotency key", async ({ page }
     page
       .getByRole("alert")
       .filter({
-        hasText:
-          "No pudimos confirmar si se registró el movimiento. Reintentá; la misma clave evita duplicados.",
+        hasText: UNCERTAIN_MOVEMENT_MESSAGE,
       }),
   ).toBeVisible({ timeout: 8_000 });
   await page.getByRole("button", { name: "Reintentar movimiento" }).click();
@@ -465,6 +635,108 @@ test("retries a stalled movement with the same idempotency key", async ({ page }
   expect(requests).toHaveLength(2);
   expect(requests[0]?.headers["idempotency-key"]).toBe(requests[1]?.headers["idempotency-key"]);
   expect(api.movements).toHaveLength(1);
+});
+
+test("locks movement fields while an ambiguous outcome is unresolved", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: ADMIN,
+    failures: { movementFailures: [{ status: 503, apply: true }] },
+  });
+
+  await page.goto("/inventario/presentation-1");
+  await page.getByLabel("Cantidad").fill("4");
+  await page.getByRole("button", { name: "Registrar movimiento" }).click();
+
+  await expect(
+    page.getByRole("alert").filter({ hasText: UNCERTAIN_MOVEMENT_MESSAGE }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Tipo de movimiento")).toBeDisabled();
+  await expect(page.getByLabel("Cantidad")).toBeDisabled();
+  await expect(page.getByLabel("Motivo")).toBeDisabled();
+  await expect(page.getByLabel("Cantidad")).toHaveValue("4");
+  await expect(page.getByRole("button", { name: "Reintentar movimiento" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Revisar stock actual" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Descartar y empezar de nuevo" })).toHaveCount(0);
+});
+
+test("requires checking stock and confirming before discarding an uncertain movement", async ({ page }) => {
+  const api = await openInventoryApi(page, {
+    profile: ADMIN,
+    failures: { movementFailures: [{ status: 503, apply: true }] },
+  });
+
+  await page.goto("/inventario/presentation-1");
+  await page.getByLabel("Cantidad").fill("4");
+  await page.getByRole("button", { name: "Registrar movimiento" }).click();
+
+  await expect(
+    page.getByRole("alert").filter({ hasText: UNCERTAIN_MOVEMENT_MESSAGE }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Descartar y empezar de nuevo" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Revisar stock actual" }).click();
+  await expect(page.getByText(/Existencia: 12 · Reservado: 2 · Disponible: 10/)).toBeVisible();
+
+  const discard = page.getByRole("button", { name: "Descartar y empezar de nuevo" });
+  await expect(discard).toBeVisible();
+  await discard.click();
+  const confirmation =
+    "El movimiento anterior puede haberse registrado igual. ¿Descartar y empezar de nuevo?";
+  await expect(page.getByText(confirmation)).toBeVisible();
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByText(confirmation)).toHaveCount(0);
+  await expect(
+    page.getByRole("alert").filter({ hasText: UNCERTAIN_MOVEMENT_MESSAGE }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Cantidad")).toBeDisabled();
+  await expect(page.getByLabel("Cantidad")).toHaveValue("4");
+  expect(api.movements).toHaveLength(1);
+
+  await discard.click();
+  await page.getByRole("button", { name: "Confirmar descarte" }).click();
+  await expect(page.getByText(confirmation)).toHaveCount(0);
+  await expect(
+    page.getByRole("alert").filter({ hasText: UNCERTAIN_MOVEMENT_MESSAGE }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("Cantidad")).toBeEnabled();
+  await expect(page.getByLabel("Cantidad")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Registrar movimiento" })).toBeVisible();
+  expect(api.movements).toHaveLength(1);
+
+  await page.getByLabel("Cantidad").fill("1");
+  await page.getByRole("button", { name: "Registrar movimiento" }).click();
+  await expect(page.getByText("Movimiento registrado.")).toBeVisible();
+  expect(api.movements.map((movement) => movement.quantity)).toEqual([4, 1]);
+  const requests = await movementRequests(page);
+  expect(requests).toHaveLength(2);
+  expect(requests[0]?.headers["idempotency-key"]).not.toBe(
+    requests[1]?.headers["idempotency-key"],
+  );
+});
+
+test("does not duplicate the movement in the mock after discarding an uncertain result", async ({ page }) => {
+  const api = await openInventoryApi(page, {
+    profile: ADMIN,
+    failures: { movementFailures: [{ status: 503, apply: true }] },
+  });
+
+  await page.goto("/inventario/presentation-1");
+  await page.getByLabel("Cantidad").fill("3");
+  await page.getByRole("button", { name: "Registrar movimiento" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: UNCERTAIN_MOVEMENT_MESSAGE }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Revisar stock actual" }).click();
+  await expect(page.getByText(/Existencia: 11 · Reservado: 2 · Disponible: 9/)).toBeVisible();
+  await page.getByRole("button", { name: "Descartar y empezar de nuevo" }).click();
+  await page.getByRole("button", { name: "Confirmar descarte" }).click();
+
+  await expect(page.getByText("Movimiento registrado.")).toHaveCount(0);
+  expect(api.movements).toHaveLength(1);
+  expect(api.movements[0]?.quantity).toBe(3);
+  expect(await movementRequests(page)).toHaveLength(1);
+  await expect(page.getByText(/Existencia: 11 · Reservado: 2 · Disponible: 9/)).toBeVisible();
 });
 
 test("shows a saved notice with retry when the post-movement stock refresh fails", async ({ page }) => {

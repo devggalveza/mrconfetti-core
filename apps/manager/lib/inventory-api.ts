@@ -56,7 +56,7 @@ export type InventoryStockEntry = {
   product: CatalogProductResponse;
   variant: CatalogVariantResponse;
   presentation: CatalogPresentationResponse;
-  stock: InventoryStockResponse;
+  stock: InventoryResult<InventoryStockResponse>;
 };
 
 export type InventoryPresentationContext = {
@@ -65,10 +65,7 @@ export type InventoryPresentationContext = {
   presentation: CatalogPresentationResponse;
 };
 
-export type InventoryPresentationDetailData = {
-  stock: InventoryStockResponse;
-  context: InventoryPresentationContext | null;
-};
+const STOCK_CONCURRENCY_LIMIT = 4;
 
 type Parseable<T> = {
   safeParse(input: unknown): { success: true; data: T } | { success: false };
@@ -213,52 +210,60 @@ export async function loadInventoryOverview(
   if (entries.length === 0) {
     return { ok: true, data: [] };
   }
-  const withStock = await Promise.all(
-    entries.map(async (entry) => {
-      const stockResult = await getInventoryStock(base, entry.presentation.id);
-      return { entry, stockResult };
-    }),
+  const stockResults: (InventoryResult<InventoryStockResponse> | null)[] = entries.map(
+    () => null,
   );
-  const data: InventoryStockEntry[] = [];
-  for (const item of withStock) {
-    if (!item.stockResult.ok) {
-      return { ok: false, failure: item.stockResult.failure };
+  let cursor = 0;
+  let blockedFailure: InventoryFailure | null = null;
+  async function stockWorker() {
+    while (blockedFailure === null) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= entries.length) {
+        return;
+      }
+      const entry = entries[index];
+      if (!entry) {
+        return;
+      }
+      const result = await getInventoryStock(base, entry.presentation.id);
+      if (
+        !result.ok &&
+        (result.failure.kind === "unauthenticated" || result.failure.kind === "forbidden")
+      ) {
+        if (blockedFailure === null) {
+          blockedFailure = result.failure;
+        }
+        return;
+      }
+      stockResults[index] = result;
     }
-    data.push({ ...item.entry, stock: item.stockResult.data });
   }
+  const workerCount = Math.min(STOCK_CONCURRENCY_LIMIT, entries.length);
+  await Promise.all(Array.from({ length: workerCount }, () => stockWorker()));
+  if (blockedFailure !== null) {
+    return { ok: false, failure: blockedFailure };
+  }
+  const data: InventoryStockEntry[] = entries.map((entry, index) => ({
+    ...entry,
+    stock: stockResults[index] ?? { ok: false, failure: { kind: "unavailable" } },
+  }));
   return { ok: true, data };
 }
 
-export async function loadInventoryPresentation(
-  base: string,
+export function findPresentationContext(
+  products: CatalogProductResponse[],
   presentationId: string,
-): Promise<InventoryResult<InventoryPresentationDetailData>> {
-  const [stockResult, catalogResult] = await Promise.all([
-    getInventoryStock(base, presentationId),
-    listCatalogProducts(base),
-  ]);
-  if (!stockResult.ok) {
-    return { ok: false, failure: stockResult.failure };
-  }
-  if (!catalogResult.ok && catalogResult.failure.kind === "unauthenticated") {
-    return { ok: false, failure: { kind: "unauthenticated" } };
-  }
-  let context: InventoryPresentationContext | null = null;
-  if (catalogResult.ok) {
-    for (const product of catalogResult.data) {
-      for (const variant of product.variants) {
-        const presentation = variant.presentations.find((item) => item.id === presentationId);
-        if (presentation) {
-          context = { productName: product.name, variant, presentation };
-          break;
-        }
-      }
-      if (context !== null) {
-        break;
+): InventoryPresentationContext | null {
+  for (const product of products) {
+    for (const variant of product.variants) {
+      const presentation = variant.presentations.find((item) => item.id === presentationId);
+      if (presentation) {
+        return { productName: product.name, variant, presentation };
       }
     }
   }
-  return { ok: true, data: { stock: stockResult.data, context } };
+  return null;
 }
 
 export function parseQuantityInput(value: string): number | null {
