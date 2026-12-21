@@ -53,7 +53,7 @@ const QuantitySchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const OptionalTextSchema = z.string().trim().min(1).optional();
 const BaseMovementFields = {
   presentationId: OpaqueIdSchema,
-  idempotencyKey: OpaqueIdSchema,
+  idempotencyKey: OpaqueIdSchema.transform((value) => value.toLowerCase()),
   quantity: QuantitySchema,
   reason: OptionalTextSchema,
   actorId: OptionalTextSchema,

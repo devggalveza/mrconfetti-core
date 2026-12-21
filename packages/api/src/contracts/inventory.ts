@@ -64,7 +64,7 @@ export const InventoryPresentationParamsSchema = z.object({
 });
 
 export const InventoryIdempotencyHeadersSchema = z.object({
-  "Idempotency-Key": InventoryIdempotencyKeySchema,
+  "idempotency-key": InventoryIdempotencyKeySchema,
 });
 
 const movementBase = {

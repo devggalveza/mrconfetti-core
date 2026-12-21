@@ -416,6 +416,53 @@ describe("inventory API administration flows", () => {
     });
   });
 
+  it("accepts lowercase and mixed-case Idempotency-Key headers", async () => {
+    const seeded = await seedInventory();
+    const app = createInventoryApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    const body = JSON.stringify({ kind: "receipt", quantity: 1 });
+    const lower = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": randomUUID() },
+      body,
+    });
+    expect(lower.status).toBe(201);
+    const mixed = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": randomUUID() },
+      body,
+    });
+    expect(mixed.status).toBe(201);
+    expect(await countMovements(seeded.database)).toBe(2);
+  });
+
+  it("normalizes uppercase Idempotency-Key values and replays them in lowercase", async () => {
+    const seeded = await seedInventory();
+    const app = createInventoryApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    const key = randomUUID().toUpperCase();
+    const body = JSON.stringify({ kind: "receipt", quantity: 4 });
+    const first = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeadersWithKey(key),
+      body,
+    });
+    expect(first.status).toBe(201);
+    const firstBody = await first.json();
+    const replay = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeadersWithKey(key.toLowerCase()),
+      body,
+    });
+    expect(replay.status).toBe(201);
+    await expect(replay.json()).resolves.toEqual(firstBody);
+    expect(await countMovements(seeded.database)).toBe(1);
+  });
+
   it("returns 404 for an unknown presentation on reads and movements", async () => {
     const seeded = await seedInventory();
     const app = createInventoryApp(seeded.database, {

@@ -112,7 +112,7 @@ export function registerInventoryRoutes(
           ...body,
           presentationId,
           actorId: userId,
-          idempotencyKey: headers["Idempotency-Key"],
+          idempotencyKey: headers["idempotency-key"],
         });
         return c.json(movement, 201);
       } catch (error) {

@@ -246,13 +246,13 @@ describe("inventory route contracts", () => {
     };
     expect(headers).toBeDefined();
     expect(
-      headers.safeParse({ "Idempotency-Key": "44444444-4444-4444-8444-444444444444" }).success,
+      headers.safeParse({ "idempotency-key": "44444444-4444-4444-8444-444444444444" }).success,
     ).toBe(true);
     expect(headers.safeParse({}).success).toBe(false);
-    expect(headers.safeParse({ "Idempotency-Key": "not-a-uuid" }).success).toBe(false);
-    expect(headers.safeParse({ "idempotency-key": "44444444-4444-4444-8444-444444444444" }).success).toBe(
-      false,
-    );
+    expect(headers.safeParse({ "idempotency-key": "not-a-uuid" }).success).toBe(false);
+    expect(
+      headers.safeParse({ "Idempotency-Key": "44444444-4444-4444-8444-444444444444" }).success,
+    ).toBe(false);
   });
 
   it("publishes inventory operations and schemas in the shared OpenAPI document", () => {
