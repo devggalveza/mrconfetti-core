@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { AccessError } from "@/components/access-error";
 import { LogoutButton } from "@/components/logout-button";
 import { ManagerAccessGuard } from "@/components/manager-access-guard";
 import { buttonVariants } from "@/components/ui/button";
@@ -23,6 +24,7 @@ const ROLE_LABELS: Record<StaffRole, string> = {
 
 type ProfileState =
   | { phase: "loading" }
+  | { phase: "error" }
   | { phase: "ready"; user: SessionUser; profile: StaffProfile };
 
 export default function ProfilePage() {
@@ -36,13 +38,14 @@ export default function ProfilePage() {
 function ProfileContent() {
   const router = useRouter();
   const [state, setState] = useState<ProfileState>({ phase: "loading" });
-  const startedRef = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const startedRef = useRef(-1);
 
   useEffect(() => {
-    if (startedRef.current) {
+    if (startedRef.current === attempt) {
       return;
     }
-    startedRef.current = true;
+    startedRef.current = attempt;
     if (!API_BASE) {
       router.replace("/login");
       return;
@@ -64,10 +67,28 @@ function ProfileContent() {
         router.replace("/login");
         return;
       }
-      router.replace("/sin-acceso");
+      if (staff.status === "forbidden") {
+        router.replace("/sin-acceso");
+        return;
+      }
+      setState({ phase: "error" });
     }
     void resolveProfile(API_BASE);
-  }, [router]);
+  }, [attempt, router]);
+
+  function handleRetry() {
+    setState({ phase: "loading" });
+    setAttempt((value) => value + 1);
+  }
+
+  if (state.phase === "error") {
+    return (
+      <AccessError
+        message="No pudimos cargar tu perfil. Intentá nuevamente."
+        onRetry={handleRetry}
+      />
+    );
+  }
 
   if (state.phase !== "ready") {
     return (

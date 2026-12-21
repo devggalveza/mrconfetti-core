@@ -2,20 +2,22 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AccessError } from "@/components/access-error";
 import { API_BASE, checkStaffAccess, loadSession } from "@/lib/server-api";
 
-type AccessState = "checking" | "granted";
+type AccessState = "checking" | "granted" | "error";
 
 export function ManagerAccessGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [state, setState] = useState<AccessState>("checking");
-  const startedRef = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const startedRef = useRef(-1);
 
   useEffect(() => {
-    if (startedRef.current) {
+    if (startedRef.current === attempt) {
       return;
     }
-    startedRef.current = true;
+    startedRef.current = attempt;
     if (!API_BASE) {
       router.replace("/login");
       return;
@@ -35,10 +37,28 @@ export function ManagerAccessGuard({ children }: { children: ReactNode }) {
         router.replace("/login");
         return;
       }
-      router.replace("/sin-acceso");
+      if (access === "forbidden") {
+        router.replace("/sin-acceso");
+        return;
+      }
+      setState("error");
     }
     void resolveAccess(API_BASE);
-  }, [router]);
+  }, [attempt, router]);
+
+  function handleRetry() {
+    setState("checking");
+    setAttempt((value) => value + 1);
+  }
+
+  if (state === "error") {
+    return (
+      <AccessError
+        message="No pudimos verificar tu acceso. Intentá nuevamente."
+        onRetry={handleRetry}
+      />
+    );
+  }
 
   if (state !== "granted") {
     return (

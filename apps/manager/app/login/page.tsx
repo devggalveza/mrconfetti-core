@@ -7,6 +7,7 @@ import { API_BASE, signInWithEmail, type SignInOutcome } from "@/lib/server-api"
 
 const MESSAGES: Record<Exclude<SignInOutcome, "verified">, string> = {
   unverified: "Verificá tu correo electrónico antes de ingresar.",
+  "sign-out-failed": "No pudimos cerrar la sesión de la cuenta sin verificar. Intentá nuevamente.",
   "invalid-credentials": "Correo o contraseña incorrectos.",
   "rate-limited": "Demasiados intentos. Esperá unos minutos e intentá nuevamente.",
   unavailable: "No pudimos conectar con el servicio. Intentá nuevamente.",

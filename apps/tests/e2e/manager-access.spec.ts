@@ -31,6 +31,8 @@ type MockApiOptions = {
   staffBody?: unknown;
   sessionFailure?: ApiFailure;
   staffFailure?: ApiFailure;
+  signOutFailure?: ApiFailure;
+  signOutStatus?: number;
 };
 
 const ACTIVE_STAFF = {
@@ -173,6 +175,16 @@ async function openMockApi(page: Page, options: MockApiOptions) {
       return;
     }
     counts.signOut += 1;
+    if (options.signOutStatus !== undefined) {
+      if (options.signOutStatus === 200 || options.signOutStatus === 401) {
+        state.signedIn = false;
+      }
+      await fulfillJson(route, options.signOutStatus, { success: options.signOutStatus === 200 });
+      return;
+    }
+    if (await applyFailure(route, options.signOutFailure, "private-signout-detail")) {
+      return;
+    }
     state.signedIn = false;
     await fulfillJson(route, 200, { success: true });
   });
@@ -370,7 +382,7 @@ for (const scenario of [
     expect(await page.content()).not.toContain("private-session-detail");
   });
 
-  test(`redirects to sin acceso without internal content on ${scenario.name} from the staff profile request`, async ({ page }) => {
+  test(`shows a retryable error state without internal content on ${scenario.name} from the staff profile request`, async ({ page }) => {
     const { counts } = await openMockApi(page, {
       user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
       signedIn: true,
@@ -379,8 +391,11 @@ for (const scenario of [
 
     await page.goto("/");
 
-    await expect(page).toHaveURL(/\/sin-acceso$/);
-    await expect(page.getByRole("heading", { name: "Sin acceso" })).toBeVisible();
+    await expect(page).not.toHaveURL(/\/sin-acceso$/);
+    await expect(page).not.toHaveURL(/\/login$/);
+    await expect(page.getByText("No pudimos verificar tu acceso. Intentá nuevamente.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sin acceso" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
     await expect(page.getByRole("link")).toHaveCount(0);
     expect(counts.staffProfile).toBe(1);
@@ -485,4 +500,238 @@ test("ends the session with the logout button on the manager home", async ({ pag
     cache: undefined,
     redirect: "error",
   });
+});
+
+test("retries the staff profile request after a transient failure and then grants access", async ({ page }) => {
+  let staffCalls = 0;
+  await page.route(SESSION_PATH, async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await fulfillPreflight(route);
+      return;
+    }
+    await fulfillJson(route, 200, {
+      user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+      session: { id: "session-1" },
+    });
+  });
+  await page.route(STAFF_PROFILE_PATH, async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await fulfillPreflight(route);
+      return;
+    }
+    staffCalls += 1;
+    if (staffCalls === 1) {
+      await fulfillJson(route, 503, { error: "private-staff-detail" });
+      return;
+    }
+    await fulfillJson(route, 200, ACTIVE_STAFF);
+  });
+
+  await page.goto("/");
+
+  await expect(page.getByText("No pudimos verificar tu acceso. Intentá nuevamente.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
+  expect(staffCalls).toBe(2);
+});
+
+test("shows a retryable error state on mi perfil when the staff profile request fails transiently", async ({ page }) => {
+  let staffCalls = 0;
+  await page.route(SESSION_PATH, async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await fulfillPreflight(route);
+      return;
+    }
+    await fulfillJson(route, 200, {
+      user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+      session: { id: "session-1" },
+    });
+  });
+  await page.route(STAFF_PROFILE_PATH, async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await fulfillPreflight(route);
+      return;
+    }
+    staffCalls += 1;
+    if (staffCalls === 2) {
+      await fulfillJson(route, 503, { error: "private-staff-detail" });
+      return;
+    }
+    await fulfillJson(route, 200, ACTIVE_STAFF);
+  });
+
+  await page.goto("/perfil");
+
+  await expect(page.getByText("No pudimos cargar tu perfil. Intentá nuevamente.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mi perfil" })).toHaveCount(0);
+  await expect(page.getByText("member@example.test")).toHaveCount(0);
+  await expect(page.getByText("Administración")).toHaveCount(0);
+  expect(await page.content()).not.toContain("private-staff-detail");
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.getByRole("heading", { name: "Mi perfil" })).toBeVisible();
+  await expect(page.getByText("member@example.test")).toBeVisible();
+  await expect(page.getByText("Administración")).toBeVisible();
+  expect(staffCalls).toBe(3);
+});
+
+test("treats a timed-out staff profile request as a retryable failure", async ({ page }) => {
+  test.setTimeout(20_000);
+  await page.route(SESSION_PATH, async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await fulfillPreflight(route);
+      return;
+    }
+    await fulfillJson(route, 200, {
+      user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+      session: { id: "session-1" },
+    });
+  });
+  await page.route(STAFF_PROFILE_PATH, async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await fulfillPreflight(route);
+      return;
+    }
+    await new Promise<void>(() => {});
+  });
+
+  await page.goto("/");
+
+  await expect(page.getByText("No pudimos verificar tu acceso. Intentá nuevamente.")).toBeVisible({
+    timeout: 8_000,
+  });
+  await expect(page.getByRole("heading", { name: "Sin acceso" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
+});
+
+test("treats a stalled staff profile response body as a retryable failure", async ({ page }) => {
+  test.setTimeout(20_000);
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    const stalledFetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (url.endsWith("/api/staff/me") && method !== "OPTIONS") {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode('{"userId":"user-1"'));
+            init?.signal?.addEventListener("abort", () => {
+              controller.error(new DOMException("Aborted", "AbortError"));
+            });
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, { status: 200, headers: { "content-type": "application/json" } }),
+        );
+      }
+      return originalFetch(input, init);
+    };
+    window.fetch = Object.assign(stalledFetch, { preconnect: window.fetch.preconnect });
+  });
+  await page.route(SESSION_PATH, async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await fulfillPreflight(route);
+      return;
+    }
+    await fulfillJson(route, 200, {
+      user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+      session: { id: "session-1" },
+    });
+  });
+
+  await page.goto("/");
+
+  await expect(page.getByText("No pudimos verificar tu acceso. Intentá nuevamente.")).toBeVisible({
+    timeout: 8_000,
+  });
+  await expect(page).not.toHaveURL(/\/sin-acceso$/);
+  await expect(page).not.toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Sin acceso" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Mi perfil" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
+});
+
+for (const scenario of [
+  { name: "a network failure", failure: "network" },
+  { name: "a non-2xx response", failure: "server-error" },
+] as const) {
+  test(`surfaces ${scenario.name} when signing out an unverified account`, async ({ page }) => {
+    const { state, counts } = await openMockApi(page, {
+      user: { id: "user-1", email: "unverified@example.test", emailVerified: false, name: "Persona" },
+      signOutFailure: scenario.failure,
+    });
+
+    await page.goto("/login");
+    await page.getByLabel("Correo electrónico").fill("unverified@example.test");
+    await page.getByLabel("Contraseña").fill("correct-password");
+    await page.getByRole("button", { name: "Iniciar sesión" }).click();
+
+    await expect(
+      page.getByText("No pudimos cerrar la sesión de la cuenta sin verificar. Intentá nuevamente."),
+    ).toBeVisible();
+    await expect(page.getByText("Verificá tu correo electrónico antes de ingresar.")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
+    expect(state.signedIn).toBe(true);
+    expect(counts.signOut).toBe(1);
+    expect(await page.content()).not.toContain("private-signout-detail");
+  });
+}
+
+test("surfaces a failing sign-out on the manager home and stays on the page", async ({ page }) => {
+  const { state, counts } = await openMockApi(page, {
+    user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+    signedIn: true,
+    signOutFailure: "server-error",
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
+  await page.getByRole("button", { name: "Cerrar sesión" }).click();
+
+  await expect(page.getByText("No pudimos cerrar la sesión. Intentá nuevamente.")).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toHaveCount(0);
+  expect(state.signedIn).toBe(true);
+  expect(counts.signOut).toBe(1);
+  expect(await page.content()).not.toContain("private-signout-detail");
+});
+
+test("treats an unauthorized sign-out response as signed out and returns to login", async ({ page }) => {
+  const { state, counts } = await openMockApi(page, {
+    user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+    signedIn: true,
+    signOutStatus: 401,
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
+  await page.getByRole("button", { name: "Cerrar sesión" }).click();
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
+  expect(state.signedIn).toBe(false);
+  expect(counts.signOut).toBe(1);
+});
+
+test("treats an unauthorized sign-out response after unverified login as signed out", async ({ page }) => {
+  const { state, counts } = await openMockApi(page, {
+    user: { id: "user-1", email: "unverified@example.test", emailVerified: false, name: "Persona" },
+    signOutStatus: 401,
+  });
+
+  await page.goto("/login");
+  await page.getByLabel("Correo electrónico").fill("unverified@example.test");
+  await page.getByLabel("Contraseña").fill("correct-password");
+  await page.getByRole("button", { name: "Iniciar sesión" }).click();
+
+  await expect(page.getByText("Verificá tu correo electrónico antes de ingresar.")).toBeVisible();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(state.signedIn).toBe(false);
+  expect(counts.signOut).toBe(1);
 });

@@ -23,6 +23,7 @@ export type StaffProfileResult =
 export type SignInOutcome =
   | "verified"
   | "unverified"
+  | "sign-out-failed"
   | "invalid-credentials"
   | "rate-limited"
   | "unavailable";
@@ -66,12 +67,38 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const STAFF_ROLES: StaffRole[] = ["administration", "sales", "fulfillment"];
+const REQUEST_TIMEOUT_MS = 5_000;
 
 export const API_BASE = resolveApiBase();
 
+type TimedResponse = {
+  status: number;
+  body: string;
+};
+
+async function requestWithTimeout(url: string, init: RequestInit): Promise<TimedResponse> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    const body = await response.text();
+    return { status: response.status, body };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseJsonOrNull(body: string): unknown {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+}
+
 export async function loadSessionState(base: string): Promise<SessionState> {
   try {
-    const response = await fetch(`${base}/api/auth/get-session`, {
+    const response = await requestWithTimeout(`${base}/api/auth/get-session`, {
       method: "GET",
       credentials: "include",
       cache: "no-store",
@@ -83,7 +110,7 @@ export async function loadSessionState(base: string): Promise<SessionState> {
     if (response.status !== 200) {
       return { result: "unavailable", user: null };
     }
-    const data: unknown = await response.json();
+    const data: unknown = JSON.parse(response.body);
     if (data === null) {
       return { result: "needs-session", user: null };
     }
@@ -113,7 +140,7 @@ export async function loadSession(base: string): Promise<SessionResult> {
 
 export async function loadStaffProfile(base: string): Promise<StaffProfileResult> {
   try {
-    const response = await fetch(`${base}/api/staff/me`, {
+    const response = await requestWithTimeout(`${base}/api/staff/me`, {
       method: "GET",
       credentials: "include",
       cache: "no-store",
@@ -128,7 +155,7 @@ export async function loadStaffProfile(base: string): Promise<StaffProfileResult
     if (response.status !== 200) {
       return { status: "unavailable" };
     }
-    const data: unknown = await response.json();
+    const data: unknown = JSON.parse(response.body);
     if (!isRecord(data) || typeof data.userId !== "string" || !Array.isArray(data.roles)) {
       return { status: "unavailable" };
     }
@@ -165,14 +192,14 @@ export async function checkStaffAccess(base: string): Promise<StaffAccessResult>
 
 export async function signOut(base: string): Promise<boolean> {
   try {
-    const response = await fetch(`${base}/api/auth/sign-out`, {
+    const response = await requestWithTimeout(`${base}/api/auth/sign-out`, {
       method: "POST",
       credentials: "include",
       redirect: "error",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
-    return response.status === 200;
+    return response.status === 200 || response.status === 401;
   } catch {
     return false;
   }
@@ -184,7 +211,7 @@ export async function signInWithEmail(
   password: string,
 ): Promise<SignInOutcome> {
   try {
-    const response = await fetch(`${base}/api/auth/sign-in/email`, {
+    const response = await requestWithTimeout(`${base}/api/auth/sign-in/email`, {
       method: "POST",
       credentials: "include",
       redirect: "error",
@@ -192,15 +219,15 @@ export async function signInWithEmail(
       body: JSON.stringify({ email, password }),
     });
     if (response.status === 200) {
-      const payload: unknown = await response.json().catch(() => null);
+      const payload: unknown = parseJsonOrNull(response.body);
       if (!isRecord(payload) || !isRecord(payload.user) || typeof payload.user.id !== "string") {
         return "unavailable";
       }
       if (payload.user.emailVerified === true) {
         return "verified";
       }
-      await signOut(base);
-      return "unverified";
+      const signedOut = await signOut(base);
+      return signedOut ? "unverified" : "sign-out-failed";
     }
     if (response.status === 403) {
       return "unverified";
