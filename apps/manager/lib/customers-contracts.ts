@@ -1,0 +1,28 @@
+export {
+  AddCustomerAddressBodySchema,
+  CreateCustomerBodySchema,
+  CustomerAddressResponseSchema,
+  CustomerDetailResponseSchema,
+  CustomerErrorResponseSchema,
+  CustomerListResponseSchema,
+  CustomerResponseSchema,
+  CustomerTaxIdTypeSchema,
+  CustomerTypeSchema,
+  ListCustomersQuerySchema,
+  UpdateCustomerAddressBodySchema,
+  UpdateCustomerBodySchema,
+} from "@mrconfetti-core/api";
+export type {
+  AddCustomerAddressBody,
+  CreateCustomerBody,
+  CustomerAddressResponse,
+  CustomerDetailResponse,
+  CustomerErrorResponse,
+  CustomerListResponse,
+  CustomerResponse,
+  CustomerTaxIdType,
+  CustomerType,
+  ListCustomersQuery,
+  UpdateCustomerAddressBody,
+  UpdateCustomerBody,
+} from "@mrconfetti-core/api";
