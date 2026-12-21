@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { API_BASE, isRecord, loadSession } from "@/lib/server-api";
 
-type SessionResult = "verified" | "needs-session" | "needs-verification" | "unavailable";
 type Stage =
   | "loading"
   | "invalid-link"
@@ -28,73 +28,6 @@ const MESSAGES: Record<Stage, string> = {
   "accept-rejected": "No se pudo aceptar la invitación. Es posible que haya vencido o ya se haya utilizado.",
   "accept-unavailable": "No pudimos conectar con el servicio. Intentá nuevamente.",
 };
-
-function isLoopbackHostname(hostname: string): boolean {
-  const normalized = hostname.toLowerCase();
-  return (
-    normalized === "localhost" ||
-    normalized === "::1" ||
-    normalized === "[::1]" ||
-    normalized.startsWith("127.") ||
-    normalized.endsWith(".localhost")
-  );
-}
-
-function resolveApiBase(): string | null {
-  const configured = process.env.NEXT_PUBLIC_SERVER_URL?.trim();
-  const isProduction = process.env.NODE_ENV === "production";
-  if (!configured) {
-    return isProduction ? null : "http://localhost:3000";
-  }
-  try {
-    const url = new URL(configured);
-    if (url.username || url.password || url.search || url.hash || url.pathname !== "/") {
-      return null;
-    }
-    if (url.protocol !== "https:" && (isProduction || url.protocol !== "http:")) {
-      return null;
-    }
-    if (isProduction && isLoopbackHostname(url.hostname)) {
-      return null;
-    }
-    return url.origin;
-  } catch {
-    return null;
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-const API_BASE = resolveApiBase();
-
-async function loadSession(base: string): Promise<SessionResult> {
-  try {
-    const response = await fetch(`${base}/api/auth/get-session`, {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-      redirect: "error",
-    });
-    if (response.status === 401) {
-      return "needs-session";
-    }
-    if (response.status !== 200) {
-      return "unavailable";
-    }
-    const data: unknown = await response.json();
-    if (data === null) {
-      return "needs-session";
-    }
-    if (!isRecord(data) || !isRecord(data.user)) {
-      return "unavailable";
-    }
-    return data.user.emailVerified === true ? "verified" : "needs-verification";
-  } catch {
-    return "unavailable";
-  }
-}
 
 export default function AcceptInvitationPage() {
   const [stage, setStage] = useState<Stage>("loading");

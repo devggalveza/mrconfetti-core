@@ -36,7 +36,8 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | Documentación HTTP | `/openapi.json` sirve `createOpenApiDocument()` y `/docs` usa Scalar; mantener la paridad con el contrato compartido. |
 | Pruebas | Vitest en `apps/tests/unit` (contratos) y `apps/tests/integration` (app HTTP); Playwright en `apps/tests/e2e`. |
 | Persistencia | Convenciones de valores y reglas de integridad documentadas en [Persistencia](docs/planificacion/09-persistencia.md); esquema Drizzle y migración SQL de desarrollo aislada del personal en `packages/db/src/staff/`, sin historial aplicado ni tablas comerciales. |
-| Alcance | Código en inglés y sin comentarios; documentación en español. Solo catálogo, inventario y clientes (backend) están autorizados como módulos comerciales; el resto requiere autorización. |
+| Acceso Manager | `apps/manager` inicia sesión en `/login` contra Better Auth con correo y contraseña verificados y credenciales incluidas; las rutas protegidas comprueban sesión y membresía activa con `GET /api/staff/me`, redirigen sin acceso a `/sin-acceso` y conservan `/invitations/accept` disponible para invitados. |
+| Alcance | Código en inglés y sin comentarios; documentación en español. Están autorizados como módulos comerciales catálogo, inventario y clientes (backend), además de las pantallas del Manager para catálogo, inventario y clientes sobre las APIs existentes; el resto requiere autorización. |
 
 ## Manager y prompt de shadcn
 

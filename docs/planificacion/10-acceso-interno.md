@@ -49,6 +49,17 @@ No hay un perfil de Compras en las opciones confirmadas. Los textos son las resp
 
 La guarda y las rutas internas anteriores están conectadas a la sesión y a la base configurada, incluidas las invitaciones. `MANAGER_ORIGIN` es obligatoria al iniciar el servidor y se valida como origen `http` o `https` exacto, sin credenciales, ruta distinta de `/`, consulta ni fragmento; define el origen del Manager usado en los enlaces de invitación, se suma a `CORS_ORIGIN` como conjunto exacto permitido en CORS con credenciales y se agrega a `trustedOrigins` de Better Auth. El servidor falla al iniciar si `MANAGER_ORIGIN` falta o es inválida, sin usar `CORS_ORIGIN` como reemplazo. El aprovisionamiento operativo completo sigue pendiente y este límite no demuestra ni promete protección de producción.
 
+### Acceso del Manager
+
+| Tema | Comportamiento |
+| --- | --- |
+| Inicio de sesión | `/login` solicita correo y contraseña a Better Auth con `POST /api/auth/sign-in/email` y credenciales incluidas; una cuenta con correo sin verificar no ingresa y su sesión se cierra. |
+| Cierre de sesión | El botón «Cerrar sesión» solicita `POST /api/auth/sign-out` con credenciales incluidas y vuelve a `/login`. |
+| Guarda de rutas | Las pantallas del Manager comprueban la sesión de Better Auth; sin sesión o con correo sin verificar redirigen a `/login`. Con sesión verificada consultan `GET /api/staff/me` y, sin membresía activa, redirigen a `/sin-acceso`. |
+| Sin acceso | `/sin-acceso` muestra un mensaje claro sin detallar rutas ni contenidos internos y ofrece cerrar la sesión. |
+| Mi perfil | `/perfil` es una pantalla protegida por la guarda que muestra los datos propios de la sesión y los perfiles asignados devueltos por `GET /api/staff/me`, sin contenido interno antes de resolver la guarda y falla cerrada ante errores; el inicio enlaza a ella y mantiene disponible el cierre de sesión. |
+| Invitaciones | `/invitations/accept` sigue disponible para cuentas invitadas que todavía no tienen membresía y conserva su comprobación de sesión y correo verificado. |
+
 ## Preguntas pendientes
 
 | Tema | Decisión que falta |
@@ -57,11 +68,11 @@ La guarda y las rutas internas anteriores están conectadas a la sesión y a la 
 | Pagos | Qué perfil valida pagos y comprobantes, cómo se registra un rechazo y qué reglas aplican a los pagos en línea próximos; ver [Del pedido al despacho](03-pedidos.md). |
 | Permisos detallados | Matriz de operaciones por perfil, incluida la asignación de compras sin perfil propio, más allá de las descripciones confirmadas. |
 | Ciclo de vida | **Parcial:** vigencia de 24 horas, uso único y reactivación solo por invitación nueva confirmados; revocación, reenvío, cambio o baja de perfiles y operación de auditoría quedan pendientes. |
-| Identidad | Método de inicio de sesión del personal y recuperación de acceso; no se deduce de Better Auth. |
+| Identidad | **Parcial:** el inicio de sesión del Manager usa correo y contraseña con Better Auth y exige correo verificado; la recuperación de acceso y el resto de identidad siguen pendientes. |
 
 ## Límites y exclusiones
 
-- No se implementan módulos comerciales fuera de catálogo, inventario y clientes (backend) ni reglas de negocio fuera del alcance autorizado y del acceso técnico del personal.
+- No se implementan módulos comerciales fuera de catálogo, inventario y clientes (backend) ni pantallas del Manager fuera de catálogo, inventario y clientes; tampoco reglas de negocio fuera del alcance autorizado y del acceso técnico del personal.
 - No se implementan envío real de correos, revocación, reenvío ni aprovisionamiento operativo de cuentas; la migración SQL de desarrollo aislada no se aplica a una base real.
 - Las reglas de invitación y el historial inmutable del primer alta están modelados y las invitaciones tienen rutas locales, pero el procedimiento operativo completo sigue pendiente.
 - No se afirma que el control esté desplegado ni que cubra todas las rutas o datos de producción.
