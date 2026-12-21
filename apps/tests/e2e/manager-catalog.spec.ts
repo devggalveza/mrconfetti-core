@@ -53,7 +53,7 @@ test("shows catalog navigation only for capabilities and keeps profile and sign-
   const nav = page.getByRole("navigation");
   await expect(nav.getByRole("link", { name: "Catálogo" })).toHaveAttribute("href", "/catalogo");
   await expect(nav.getByRole("link", { name: "Inventario" })).toHaveAttribute("href", "/inventario");
-  await expect(nav.getByRole("link", { name: "Clientes" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Clientes" })).toHaveAttribute("href", "/clientes");
   await expect(page.getByRole("link", { name: "Mi perfil" })).toHaveAttribute("href", "/perfil");
   await expect(page.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
 });
