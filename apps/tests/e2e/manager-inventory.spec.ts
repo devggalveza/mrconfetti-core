@@ -272,8 +272,36 @@ test("bounds concurrent stock requests while loading the overview", async ({ pag
   }
   await navigation;
   await expect(page.getByRole("link", { name: "Producto 6" })).toBeVisible();
+  await expect.poll(() => api.inFlightStock(), { timeout: 5_000 }).toBe(0);
+  await expect(page.getByText(/Existencia: 6 · Reservado: 0 · Disponible: 6/)).toBeVisible();
   expect(api.maxInFlightStock()).toBe(4);
-  expect(api.inFlightStock()).toBe(0);
+});
+
+test("renders settled stock rows while other rows are still loading", async ({ page }) => {
+  const pendingStock = deferred();
+  await openInventoryApi(page, {
+    profile: SALES,
+    products: [
+      presentationProduct("presentation-1", "Globo metálico"),
+      presentationProduct("presentation-2", "Serpentina"),
+    ],
+    stock: {
+      "presentation-1": { onHand: 8, reserved: 2 },
+      "presentation-2": { onHand: 5, reserved: 1 },
+    },
+    stockGatesByPresentation: { "presentation-2": [pendingStock.promise] },
+  });
+
+  await page.goto("/inventario");
+
+  await expect(page.getByText(/Existencia: 8 · Reservado: 2 · Disponible: 6/)).toBeVisible();
+  const loadingRow = page.locator("li", { hasText: "Serpentina" });
+  await expect(loadingRow.getByRole("status")).toContainText("Cargando stock…");
+  await expect(loadingRow.getByText(/Existencia: 5/)).toHaveCount(0);
+
+  pendingStock.resolve();
+  await expect(loadingRow.getByText(/Existencia: 5 · Reservado: 1 · Disponible: 4/)).toBeVisible();
+  await expect(loadingRow.getByRole("status")).toHaveCount(0);
 });
 
 test("shows the inventory denial when only stock access is denied", async ({ page }) => {
@@ -712,6 +740,44 @@ test("requires checking stock and confirming before discarding an uncertain move
   expect(requests[0]?.headers["idempotency-key"]).not.toBe(
     requests[1]?.headers["idempotency-key"],
   );
+});
+
+test("prevents a retry from overtaking an in-flight stock check", async ({ page }) => {
+  const stockCheckGate = deferred();
+  const api = await openInventoryApi(page, {
+    profile: ADMIN,
+    failures: {
+      movementFailures: [
+        { status: 503, apply: true },
+        { status: 503, apply: true },
+      ],
+    },
+    stockGatesByPresentation: {
+      "presentation-1": [undefined, stockCheckGate.promise],
+    },
+  });
+
+  await page.goto("/inventario/presentation-1");
+  await page.getByLabel("Cantidad").fill("4");
+  await page.getByRole("button", { name: "Registrar movimiento" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: UNCERTAIN_MOVEMENT_MESSAGE }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Revisar stock actual" }).click();
+  const retry = page.getByRole("button", { name: "Reintentar movimiento" });
+  await expect(retry).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Revisando stock…" })).toBeDisabled();
+  await page.locator("form[aria-label='Registrar movimiento']").evaluate((form) => {
+    (form as HTMLFormElement).requestSubmit();
+  });
+  expect(await movementRequests(page)).toHaveLength(1);
+
+  stockCheckGate.resolve();
+  await expect(page.getByText(/Existencia: 12 · Reservado: 2 · Disponible: 10/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Descartar y empezar de nuevo" })).toBeVisible();
+  expect(await movementRequests(page)).toHaveLength(1);
+  expect(api.movements).toHaveLength(1);
 });
 
 test("does not duplicate the movement in the mock after discarding an uncertain result", async ({ page }) => {

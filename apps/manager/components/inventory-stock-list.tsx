@@ -46,12 +46,35 @@ export function InventoryStockList() {
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     setPendingRows({});
-    void loadInventoryOverview(API_BASE).then((result) => {
-      if (requestIdRef.current !== requestId) {
+    const isCurrent = () => requestIdRef.current === requestId;
+    void loadInventoryOverview(API_BASE, {
+      isCurrent,
+      onCatalog: (entries) => {
+        if (!isCurrent()) {
+          return;
+        }
+        setState({ phase: "ready", entries });
+      },
+      onStock: (entry) => {
+        if (!isCurrent()) {
+          return;
+        }
+        setState((current) =>
+          current.phase === "ready"
+            ? {
+                phase: "ready",
+                entries: current.entries.map((item) =>
+                  item.presentation.id === entry.presentation.id ? entry : item,
+                ),
+              }
+            : current,
+        );
+      },
+    }).then((result) => {
+      if (!isCurrent()) {
         return;
       }
       if (result.ok) {
-        setState({ phase: "ready", entries: result.data });
         return;
       }
       if (result.failure.kind === "unauthenticated") {
@@ -176,7 +199,11 @@ export function InventoryStockList() {
                       {cost === null ? "Sin costo" : `Costo: ${formatQuetzales(cost)}`}
                     </p>
                   ) : null}
-                  {stock.ok ? (
+                  {stock === null ? (
+                    <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+                      Cargando stock…
+                    </p>
+                  ) : stock.ok ? (
                     <p className="text-sm">
                       Existencia: {stock.data.onHand} · Reservado: {stock.data.reserved} ·
                       Disponible: {stock.data.available}

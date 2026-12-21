@@ -56,7 +56,13 @@ export type InventoryStockEntry = {
   product: CatalogProductResponse;
   variant: CatalogVariantResponse;
   presentation: CatalogPresentationResponse;
-  stock: InventoryResult<InventoryStockResponse>;
+  stock: InventoryResult<InventoryStockResponse> | null;
+};
+
+export type InventoryOverviewCallbacks = {
+  onCatalog?: (entries: InventoryStockEntry[]) => void;
+  onStock?: (entry: InventoryStockEntry) => void;
+  isCurrent?: () => boolean;
 };
 
 export type InventoryPresentationContext = {
@@ -190,12 +196,17 @@ export function recordInventoryMovement(
 
 export async function loadInventoryOverview(
   base: string,
+  callbacks: InventoryOverviewCallbacks = {},
 ): Promise<InventoryResult<InventoryStockEntry[]>> {
+  const isCurrent = callbacks.isCurrent ?? (() => true);
   const catalogResult = await listCatalogProducts(base);
+  if (!isCurrent()) {
+    return { ok: true, data: [] };
+  }
   if (!catalogResult.ok) {
     return { ok: false, failure: mapCatalogFailure(catalogResult.failure) };
   }
-  const entries: {
+  const rows: {
     product: CatalogProductResponse;
     variant: CatalogVariantResponse;
     presentation: CatalogPresentationResponse;
@@ -203,30 +214,32 @@ export async function loadInventoryOverview(
   for (const product of catalogResult.data) {
     for (const variant of product.variants) {
       for (const presentation of variant.presentations) {
-        entries.push({ product, variant, presentation });
+        rows.push({ product, variant, presentation });
       }
     }
   }
-  if (entries.length === 0) {
+  callbacks.onCatalog?.(rows.map((row) => ({ ...row, stock: null })));
+  if (rows.length === 0) {
     return { ok: true, data: [] };
   }
-  const stockResults: (InventoryResult<InventoryStockResponse> | null)[] = entries.map(
-    () => null,
-  );
+  const stockResults: (InventoryResult<InventoryStockResponse> | null)[] = rows.map(() => null);
   let cursor = 0;
   let blockedFailure: InventoryFailure | null = null;
   async function stockWorker() {
-    while (blockedFailure === null) {
+    while (blockedFailure === null && isCurrent()) {
       const index = cursor;
       cursor += 1;
-      if (index >= entries.length) {
+      if (index >= rows.length) {
         return;
       }
-      const entry = entries[index];
-      if (!entry) {
+      const row = rows[index];
+      if (!row) {
         return;
       }
-      const result = await getInventoryStock(base, entry.presentation.id);
+      const result = await getInventoryStock(base, row.presentation.id);
+      if (!isCurrent()) {
+        return;
+      }
       if (
         !result.ok &&
         (result.failure.kind === "unauthenticated" || result.failure.kind === "forbidden")
@@ -237,16 +250,20 @@ export async function loadInventoryOverview(
         return;
       }
       stockResults[index] = result;
+      callbacks.onStock?.({ ...row, stock: result });
     }
   }
-  const workerCount = Math.min(STOCK_CONCURRENCY_LIMIT, entries.length);
+  const workerCount = Math.min(STOCK_CONCURRENCY_LIMIT, rows.length);
   await Promise.all(Array.from({ length: workerCount }, () => stockWorker()));
+  if (!isCurrent()) {
+    return { ok: true, data: [] };
+  }
   if (blockedFailure !== null) {
     return { ok: false, failure: blockedFailure };
   }
-  const data: InventoryStockEntry[] = entries.map((entry, index) => ({
-    ...entry,
-    stock: stockResults[index] ?? { ok: false, failure: { kind: "unavailable" } },
+  const data: InventoryStockEntry[] = rows.map((row, index) => ({
+    ...row,
+    stock: stockResults[index] ?? null,
   }));
   return { ok: true, data };
 }

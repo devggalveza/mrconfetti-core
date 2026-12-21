@@ -72,6 +72,8 @@ export function InventoryMovementForm({
   const [submitting, setSubmitting] = useState(false);
   const keyRef = useRef<string | null>(null);
   const pendingRef = useRef<{ key: string; body: RecordInventoryMovementBody } | null>(null);
+  const attemptGenerationRef = useRef(0);
+  const inFlightRef = useRef(false);
 
   const fieldsLocked = submitting || uncertain;
 
@@ -101,9 +103,13 @@ export function InventoryMovementForm({
   }
 
   async function sendMovement(body: RecordInventoryMovementBody, key: string) {
+    attemptGenerationRef.current += 1;
+    inFlightRef.current = true;
     setErrors({});
     setSubmitting(true);
     const result = await recordInventoryMovement(API_BASE ?? "", presentationId, body, key);
+    attemptGenerationRef.current += 1;
+    inFlightRef.current = false;
     setSubmitting(false);
     if (result.ok) {
       keyRef.current = null;
@@ -155,7 +161,7 @@ export function InventoryMovementForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) {
+    if (submitting || inFlightRef.current || stockCheck === "checking") {
       return;
     }
     if (uncertain) {
@@ -202,11 +208,16 @@ export function InventoryMovementForm({
   }
 
   async function handleCheckStock() {
-    if (submitting || stockCheck === "checking") {
+    if (inFlightRef.current || submitting || stockCheck === "checking") {
       return;
     }
+    const checkGeneration = attemptGenerationRef.current;
     setStockCheck("checking");
     const ok = await onCheckStock();
+    if (checkGeneration !== attemptGenerationRef.current || inFlightRef.current) {
+      setStockCheck("idle");
+      return;
+    }
     setStockCheck(ok ? "checked" : "failed");
   }
 
@@ -395,7 +406,11 @@ export function InventoryMovementForm({
           )}
         </div>
       ) : null}
-      <Button type="submit" className="min-h-10" disabled={submitting}>
+      <Button
+        type="submit"
+        className="min-h-10"
+        disabled={submitting || stockCheck === "checking"}
+      >
         {submitting
           ? "Registrando…"
           : uncertain

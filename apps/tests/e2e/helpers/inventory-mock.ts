@@ -73,6 +73,7 @@ export type MockInventoryOptions = {
   sessionGate?: Promise<void>;
   catalogGates?: (Promise<void> | undefined)[];
   stockGates?: (Promise<void> | undefined)[];
+  stockGatesByPresentation?: Record<string, (Promise<void> | undefined)[]>;
   stallMovement?: boolean;
 };
 
@@ -326,6 +327,12 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
   const staffFailures = [...(options.staffFailures ?? [])];
   const catalogGates = [...(options.catalogGates ?? [])];
   const stockGates = [...(options.stockGates ?? [])];
+  const stockGatesByPresentation = new Map<string, (Promise<void> | undefined)[]>();
+  for (const [presentationId, gates] of Object.entries(
+    options.stockGatesByPresentation ?? {},
+  )) {
+    stockGatesByPresentation.set(presentationId, [...gates]);
+  }
   let inFlightStock = 0;
   let maxInFlightStock = 0;
   const stocks = new Map<string, MockStockState>();
@@ -576,7 +583,8 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
             return;
           }
           const view = stockView(presentationId);
-          const gate = stockGates.shift();
+          const scopedGate = stockGatesByPresentation.get(presentationId)?.shift();
+          const gate = scopedGate ?? stockGates.shift();
           if (gate) {
             await gate;
           }
