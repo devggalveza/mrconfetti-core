@@ -6,6 +6,9 @@ import {
   getCatalogProductRoute,
   listCatalogRoute,
   updateCatalogPresentationPricesRoute,
+  updateCatalogPresentationRoute,
+  updateCatalogProductRoute,
+  updateCatalogVariantRoute,
 } from "@mrconfetti-core/api";
 import {
   isCatalogError,
@@ -17,7 +20,10 @@ import {
   type CreateProductInput,
   type ProductFor,
   type ProductView,
+  type UpdatePresentationInput,
   type UpdatePresentationPricesInput,
+  type UpdateProductInput,
+  type UpdateVariantInput,
   type VariantView,
 } from "@mrconfetti-core/db/catalog/catalog";
 
@@ -45,6 +51,11 @@ export type CatalogPresentationCreator = (
 export type CatalogPresentationPriceUpdater = (
   input: UpdatePresentationPricesInput,
 ) => Promise<AdministrationPresentationView>;
+export type CatalogProductUpdater = (input: UpdateProductInput) => Promise<ProductView>;
+export type CatalogVariantUpdater = (input: UpdateVariantInput) => Promise<VariantView>;
+export type CatalogPresentationUpdater = (
+  input: UpdatePresentationInput,
+) => Promise<AdministrationPresentationView>;
 
 export type CatalogRouteDependencies = {
   getSession: SessionLookup;
@@ -55,6 +66,9 @@ export type CatalogRouteDependencies = {
   addVariant: CatalogVariantCreator;
   addPresentation: CatalogPresentationCreator;
   updatePresentationPrices: CatalogPresentationPriceUpdater;
+  updateProduct: CatalogProductUpdater;
+  updateVariant: CatalogVariantUpdater;
+  updatePresentation: CatalogPresentationUpdater;
 };
 
 const ERROR_RESPONSES: Record<
@@ -73,6 +87,10 @@ const ERROR_RESPONSES: Record<
   DUPLICATE_PRESENTATION: {
     status: 409,
     message: "Catalog presentation combination already exists for variant",
+  },
+  PRESENTATION_HAS_STOCK_MOVEMENTS: {
+    status: 409,
+    message: "Catalog presentation with stock movements cannot change packaging or units",
   },
   FOREIGN_KEYS_DISABLED: { status: 500, message: "Internal server error" },
   CONCURRENCY_CONFLICT: { status: 409, message: "Conflict" },
@@ -102,6 +120,9 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
     addVariant,
     addPresentation,
     updatePresentationPrices,
+    updateProduct,
+    updateVariant,
+    updatePresentation,
   } = dependencies;
 
   const guard = createStaffGuard({ getSession, getStaffMembership });
@@ -209,6 +230,87 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
       try {
         const presentation = await updatePresentationPrices({ presentationId, ...body });
         return c.json(presentation, 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...updateCatalogProductRoute, middleware: manageGuard }),
+    async (c) => {
+      const projection = await projectionForCaller(c.req.raw.headers);
+      if (projection === null) {
+        return c.json({ message: "Permission denied" }, 403);
+      }
+      const { productId } = c.req.valid("param");
+      const { name } = c.req.valid("json");
+      try {
+        await updateProduct({ productId, name });
+        const product = await getProduct(productId, projection);
+        if (product === null) {
+          return c.json({ message: "Catalog product not found" }, 404);
+        }
+        return c.json(product, 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...updateCatalogVariantRoute, middleware: manageGuard }),
+    async (c) => {
+      const projection = await projectionForCaller(c.req.raw.headers);
+      if (projection === null) {
+        return c.json({ message: "Permission denied" }, 403);
+      }
+      const { variantId } = c.req.valid("param");
+      const body = c.req.valid("json");
+      try {
+        const updated = await updateVariant({ variantId, ...body });
+        const product = await getProduct(updated.productId, projection);
+        const variant = product?.variants.find((entry) => entry.id === variantId);
+        if (variant === undefined) {
+          return c.json({ message: "Catalog variant not found" }, 404);
+        }
+        return c.json(variant, 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...updateCatalogPresentationRoute, middleware: manageGuard }),
+    async (c) => {
+      const projection = await projectionForCaller(c.req.raw.headers);
+      if (projection === null) {
+        return c.json({ message: "Permission denied" }, 403);
+      }
+      const { presentationId } = c.req.valid("param");
+      const body = c.req.valid("json");
+      try {
+        const presentation = await updatePresentation({ presentationId, ...body });
+        if (projection === "administration") {
+          return c.json(presentation, 200);
+        }
+        return c.json(
+          {
+            id: presentation.id,
+            variantId: presentation.variantId,
+            packagingType: presentation.packagingType,
+            unitsPerPresentation: presentation.unitsPerPresentation,
+            soldOnlyComplete: presentation.soldOnlyComplete,
+            sellingPriceCentavos: presentation.sellingPriceCentavos,
+            createdAt: presentation.createdAt,
+            updatedAt: presentation.updatedAt,
+          },
+          200,
+        );
       } catch (error) {
         const mapped = mapCatalogError(error);
         return c.json({ message: mapped.message }, mapped.status);

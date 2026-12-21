@@ -8,7 +8,10 @@ import {
   getProductForSales,
   listCatalogForAdministration,
   listCatalogForSales,
+  updatePresentation,
   updatePresentationPrices,
+  updateProduct,
+  updateVariant,
 } from "@mrconfetti-core/db/catalog/catalog";
 import { acceptStaffInvitation, createStaffInvitation } from "@mrconfetti-core/db/staff/invitations";
 import {
@@ -59,6 +62,9 @@ const app = createApp({
   addVariant: (input) => addVariant(catalogClient, input),
   addPresentation: (input) => addPresentation(catalogClient, input),
   updatePresentationPrices: (input) => updatePresentationPrices(catalogClient, input),
+  updateProduct: (input) => updateProduct(catalogClient, input),
+  updateVariant: (input) => updateVariant(catalogClient, input),
+  updatePresentation: (input) => updatePresentation(catalogClient, input),
   getPresentationStock: (presentationId) => readPresentationStock(inventoryClient, presentationId),
   recordStockMovement: (input) => recordInventoryMovement(inventoryClient, input),
   listCustomers: (input) => listCustomers(customersClient, input),
