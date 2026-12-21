@@ -77,7 +77,7 @@ type TimedResponse = {
   close: () => void;
 };
 
-async function openTimedRequest(url: string, init: RequestInit): Promise<TimedResponse> {
+export async function openTimedRequest(url: string, init: RequestInit): Promise<TimedResponse> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   const clear = () => {

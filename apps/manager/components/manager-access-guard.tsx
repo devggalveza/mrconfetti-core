@@ -1,15 +1,33 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AccessError } from "@/components/access-error";
-import { API_BASE, checkStaffAccess, loadSession } from "@/lib/server-api";
+import {
+  API_BASE,
+  loadSession,
+  loadStaffProfile,
+  type StaffProfile,
+} from "@/lib/server-api";
 
-type AccessState = "checking" | "granted" | "error";
+type AccessState =
+  | { phase: "checking" }
+  | { phase: "granted"; profile: StaffProfile }
+  | { phase: "error" };
+
+const StaffProfileContext = createContext<StaffProfile | null>(null);
+
+export function useStaffProfile(): StaffProfile {
+  const profile = useContext(StaffProfileContext);
+  if (profile === null) {
+    throw new Error("Staff profile is not available");
+  }
+  return profile;
+}
 
 export function ManagerAccessGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const [state, setState] = useState<AccessState>("checking");
+  const [state, setState] = useState<AccessState>({ phase: "checking" });
   const [attempt, setAttempt] = useState(0);
   const startedRef = useRef(-1);
 
@@ -28,30 +46,30 @@ export function ManagerAccessGuard({ children }: { children: ReactNode }) {
         router.replace("/login");
         return;
       }
-      const access = await checkStaffAccess(base);
-      if (access === "member") {
-        setState("granted");
+      const staff = await loadStaffProfile(base);
+      if (staff.status === "member") {
+        setState({ phase: "granted", profile: staff.profile });
         return;
       }
-      if (access === "needs-session") {
+      if (staff.status === "needs-session") {
         router.replace("/login");
         return;
       }
-      if (access === "forbidden") {
+      if (staff.status === "forbidden") {
         router.replace("/sin-acceso");
         return;
       }
-      setState("error");
+      setState({ phase: "error" });
     }
     void resolveAccess(API_BASE);
   }, [attempt, router]);
 
   function handleRetry() {
-    setState("checking");
+    setState({ phase: "checking" });
     setAttempt((value) => value + 1);
   }
 
-  if (state === "error") {
+  if (state.phase === "error") {
     return (
       <AccessError
         message="No pudimos verificar tu acceso. Intentá nuevamente."
@@ -60,7 +78,7 @@ export function ManagerAccessGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  if (state !== "granted") {
+  if (state.phase !== "granted") {
     return (
       <main className="grid min-h-screen place-items-center bg-background px-4 text-foreground">
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
@@ -70,5 +88,7 @@ export function ManagerAccessGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  return <>{children}</>;
+  return (
+    <StaffProfileContext.Provider value={state.profile}>{children}</StaffProfileContext.Provider>
+  );
 }
