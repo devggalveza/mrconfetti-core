@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import { useStaffProfile } from "@/components/manager-access-guard";
@@ -18,6 +19,7 @@ type ListState =
   | { phase: "ready"; products: CatalogProductListResponse };
 
 export function CatalogProductList() {
+  const router = useRouter();
   const profile = useStaffProfile();
   const canManage = profile.capabilities.includes("catalog:manage");
   const [state, setState] = useState<ListState>({ phase: "loading" });
@@ -38,13 +40,17 @@ export function CatalogProductList() {
         setState({ phase: "ready", products: result.data });
         return;
       }
-      if (result.failure.kind === "forbidden" || result.failure.kind === "unauthenticated") {
+      if (result.failure.kind === "unauthenticated") {
+        router.replace("/login");
+        return;
+      }
+      if (result.failure.kind === "forbidden") {
         setState({ phase: "denied" });
         return;
       }
       setState({ phase: "error" });
     });
-  }, [attempt]);
+  }, [attempt, router]);
 
   function handleRetry() {
     setState({ phase: "loading" });

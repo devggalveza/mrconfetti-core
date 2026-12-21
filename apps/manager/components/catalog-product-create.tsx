@@ -61,12 +61,16 @@ export function CatalogProductCreate() {
       setErrors({ name: "Revisá el nombre del producto." });
       return;
     }
-    if (result.failure.kind === "forbidden" || result.failure.kind === "unauthenticated") {
+    if (result.failure.kind === "unauthenticated") {
+      router.replace("/login");
+      return;
+    }
+    if (result.failure.kind === "forbidden") {
       setErrors({ form: "No tenés permiso para crear productos." });
       return;
     }
     if (result.failure.kind === "conflict") {
-      setErrors({ name: "Ya existe un producto con ese nombre." });
+      setErrors({ form: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." });
       return;
     }
     setErrors({ form: "No pudimos crear el producto. Intentá nuevamente." });

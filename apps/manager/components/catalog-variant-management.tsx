@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,7 @@ export function AddCatalogVariantForm({
   productId: string;
   onChanged: () => void;
 }) {
+  const router = useRouter();
   const [values, setValues] = useState<VariantValues>(EMPTY_VARIANT);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -87,7 +89,11 @@ export function AddCatalogVariantForm({
       setError("Revisá los datos de la variante.");
       return;
     }
-    if (result.failure.kind === "forbidden" || result.failure.kind === "unauthenticated") {
+    if (result.failure.kind === "unauthenticated") {
+      router.replace("/login");
+      return;
+    }
+    if (result.failure.kind === "forbidden") {
       setError("No tenés permiso para modificar el catálogo.");
       return;
     }
@@ -183,6 +189,7 @@ function AddCatalogPresentationForm({
   variantId: string;
   onChanged: () => void;
 }) {
+  const router = useRouter();
   const [packagingType, setPackagingType] = useState<CatalogPackagingType>("closed_packaging");
   const [units, setUnits] = useState("1");
   const [soldOnlyComplete, setSoldOnlyComplete] = useState(false);
@@ -234,7 +241,11 @@ function AddCatalogPresentationForm({
       setError("Revisá los datos de la presentación.");
       return;
     }
-    if (result.failure.kind === "forbidden" || result.failure.kind === "unauthenticated") {
+    if (result.failure.kind === "unauthenticated") {
+      router.replace("/login");
+      return;
+    }
+    if (result.failure.kind === "forbidden") {
       setError("No tenés permiso para modificar el catálogo.");
       return;
     }
@@ -320,6 +331,7 @@ function PresentationPriceEditor({
   canReadCosts: boolean;
   onChanged: () => void;
 }) {
+  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [sellingInput, setSellingInput] = useState(
     centavosToInputValue(presentation.sellingPriceCentavos),
@@ -393,10 +405,14 @@ function PresentationPriceEditor({
       return;
     }
     if (result.failure.kind === "conflict") {
-      setErrors({ form: "El precio cambió mientras editabas. Intentá nuevamente." });
+      setErrors({ form: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." });
       return;
     }
-    if (result.failure.kind === "forbidden" || result.failure.kind === "unauthenticated") {
+    if (result.failure.kind === "unauthenticated") {
+      router.replace("/login");
+      return;
+    }
+    if (result.failure.kind === "forbidden") {
       setErrors({ form: "No tenés permiso para modificar precios." });
       return;
     }

@@ -230,3 +230,148 @@ test("shows a clear denial on catalog mutations forbidden by the API", async ({ 
   await expect(page.getByRole("alert").filter({ hasText: "No tenés permiso para crear productos." })).toBeVisible();
   await expect(page).toHaveURL(/\/catalogo\/nuevo$/);
 });
+
+test("shows neutral retryable copy when product creation conflicts", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { createFailures: [409] },
+  });
+
+  await page.goto("/catalogo/nuevo");
+  await page.getByLabel("Nombre del producto").fill("Producto concurrente");
+  await page.getByRole("button", { name: "Crear producto" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/catalogo\/nuevo$/);
+
+  await page.getByRole("button", { name: "Crear producto" }).click();
+  await expect(page.getByRole("heading", { name: "Producto concurrente" })).toBeVisible();
+});
+
+test("redirects to login when a catalog list session expires", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: SALES,
+    failures: { listFailures: [401] },
+  });
+
+  await page.goto("/catalogo");
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+  await expect(page.getByText("Globo metálico")).toHaveCount(0);
+});
+
+test("redirects to login when a catalog mutation session expires", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { createFailures: [401] },
+  });
+
+  await page.goto("/catalogo/nuevo");
+  await page.getByLabel("Nombre del producto").fill("Sesión vencida");
+  await page.getByRole("button", { name: "Crear producto" }).click();
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+});
+
+test("shows a not found state on product detail", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN });
+
+  await page.goto("/catalogo/no-existe");
+
+  await expect(page.getByText("No encontramos el producto solicitado.")).toBeVisible();
+  await expect(page.getByText("Cargando producto…")).toHaveCount(0);
+});
+
+test("shows a retryable error on transient product detail failure", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { getFailures: [503] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "No pudimos cargar el producto. Intentá nuevamente." }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+});
+
+test("shows price update 403 and 409 feedback", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { pricesFailures: [403, 409] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  await page.getByRole("button", { name: "Editar precios" }).click();
+  await page.getByLabel("Precio de venta (Q)").fill("6.00");
+  await page.getByRole("button", { name: "Guardar precios" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "No tenés permiso para modificar precios." }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Guardar precios" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Guardar precios" }).click();
+  await expect(page.getByText("Precio de venta: Q 6.00")).toBeVisible();
+});
+
+test("shows retryable errors on variant and presentation mutations", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { variantFailures: [503], presentationFailures: [503] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  await page.getByLabel("Color").fill("Verde");
+  await page.getByRole("button", { name: "Agregar variante" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "No pudimos guardar la variante. Intentá nuevamente." }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Agregar variante" }).click();
+  const greenVariant = page.locator("article", { hasText: "Verde" });
+  await expect(greenVariant).toBeVisible();
+
+  await greenVariant.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(
+    greenVariant.getByRole("alert").filter({ hasText: "No pudimos guardar la presentación. Intentá nuevamente." }),
+  ).toBeVisible();
+  await greenVariant.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(greenVariant.getByText("Empaque cerrado · 1 unidades")).toBeVisible();
+});
+
+test("catalog route shows no protected content while the guard is unresolved", async ({ page }) => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await openCatalogApi(page, { profile: ADMIN, sessionGate: gate });
+
+  const navigation = page.goto("/catalogo");
+  await expect(page.getByRole("status")).toContainText("Verificando acceso");
+  await expect(page.getByRole("heading", { name: "Catálogo" })).toHaveCount(0);
+  await expect(page.getByText("Globo metálico")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Catálogo" })).toHaveCount(0);
+  release();
+  await navigation;
+  await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+});
+
+test("catalog route shows no protected content when the guard fails transiently", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN, staffFailures: [503] });
+
+  await page.goto("/catalogo");
+
+  await expect(page.getByText("No pudimos verificar tu acceso. Intentá nuevamente.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Catálogo" })).toHaveCount(0);
+  await expect(page.getByText("Globo metálico")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Catálogo" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+});

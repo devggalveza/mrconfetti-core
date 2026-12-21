@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import {
@@ -19,6 +20,7 @@ type DetailState =
   | { phase: "ready"; product: CatalogProductResponse };
 
 export function CatalogProductDetail({ productId }: { productId: string }) {
+  const router = useRouter();
   const profile = useStaffProfile();
   const canReadCosts = profile.capabilities.includes("costs:read");
   const canManage = profile.capabilities.includes("catalog:manage");
@@ -40,7 +42,11 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
         setState({ phase: "ready", product: result.data });
         return;
       }
-      if (result.failure.kind === "forbidden" || result.failure.kind === "unauthenticated") {
+      if (result.failure.kind === "unauthenticated") {
+        router.replace("/login");
+        return;
+      }
+      if (result.failure.kind === "forbidden") {
         setState({ phase: "denied" });
         return;
       }
@@ -50,7 +56,7 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
       }
       setState({ phase: "error" });
     });
-  }, [attempt, productId]);
+  }, [attempt, productId, router]);
 
   function reloadProduct() {
     if (!API_BASE) {
@@ -59,6 +65,10 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
     void getCatalogProduct(API_BASE, productId).then((result) => {
       if (result.ok) {
         setState({ phase: "ready", product: result.data });
+        return;
+      }
+      if (result.failure.kind === "unauthenticated") {
+        router.replace("/login");
       }
     });
   }

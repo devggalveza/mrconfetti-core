@@ -52,6 +52,8 @@ export type MockCatalogOptions = {
   products?: MockProduct[];
   failures?: MockCatalogSequence;
   rejectProductName?: string;
+  staffFailures?: number[];
+  sessionGate?: Promise<void>;
 };
 
 export type CatalogFetchLogEntry = {
@@ -210,6 +212,7 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
     capabilities: options.profile.capabilities,
   };
   const includeCost = profile.capabilities.includes("costs:read");
+  const staffFailures = [...(options.staffFailures ?? [])];
   let sequence = products.length + 10;
 
   await page.addInitScript(() => {
@@ -239,6 +242,9 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
     const method = route.request().method();
 
     if (path === "/api/auth/get-session") {
+      if (options.sessionGate) {
+        await options.sessionGate;
+      }
       await fulfillJson(route, 200, {
         user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
         session: { id: "session-1" },
@@ -247,6 +253,11 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
     }
 
     if (path === "/api/staff/me") {
+      const failure = nextFailure(staffFailures);
+      if (failure !== null) {
+        await fulfillFailure(route, failure);
+        return;
+      }
       await fulfillJson(route, 200, profile);
       return;
     }
