@@ -1,12 +1,12 @@
 # Persistencia: modelo y convenciones
 
-**Estado: preparación técnica.** Ya están definidas y probadas las convenciones de valores y las reglas técnicas de integridad en SQLite. El acceso interno del personal suma un esquema Drizzle y una migración SQL de desarrollo aislada en `packages/db/src/staff/`, sin historial de migraciones aplicado, ni base de datos real, ni tablas comerciales. Este documento describe lo implementado; no es una política de negocio.
+**Estado: preparación técnica.** Ya están definidas y probadas las convenciones de valores y las reglas técnicas de integridad en SQLite. El acceso interno del personal y la persistencia del catálogo suman esquemas Drizzle y migraciones SQL de desarrollo aisladas en `packages/db/src/staff/` y `packages/db/src/catalog/`, sin historial de migraciones aplicado, ni base de datos real. Inventario, pedidos, compras, precios, clientes y ventas siguen sin tablas. Este documento describe lo implementado; no es una política de negocio.
 
 ## Camino rápido
 
 1. Importá los esquemas de valores desde `@mrconfetti-core/db/conventions`.
 2. Usá `@mrconfetti-core/db` solo si el entorno está configurado; importarlo valida `DATABASE_URL` y el resto del entorno del servidor.
-3. Para los esquemas Drizzle existentes importá los archivos concretos (`@mrconfetti-core/db/schema/task`, `@mrconfetti-core/db/schema/auth`) y el esquema aislado del personal desde `@mrconfetti-core/db/staff/schema`.
+3. Para los esquemas Drizzle existentes importá los archivos concretos (`@mrconfetti-core/db/schema/task`, `@mrconfetti-core/db/schema/auth`), el esquema aislado del personal desde `@mrconfetti-core/db/staff/schema` y el del catálogo desde `@mrconfetti-core/db/catalog/schema`.
 4. Comprobá el comportamiento con las pruebas de `apps/tests` (ver [Pruebas que sostienen estas reglas](#pruebas-que-sostienen-estas-reglas)).
 
 ## Convenciones de valores (implementadas)
@@ -47,6 +47,8 @@ CalendarDateSchema.parse("2024-02-29");
 | `@mrconfetti-core/db/schema/task` | `packages/db/src/schema/task.ts` | `task` |
 | `@mrconfetti-core/db/schema/auth` | `packages/db/src/schema/auth.ts` | `user`, `session`, `account`, `verification` y sus relaciones |
 | `@mrconfetti-core/db/staff/schema` | `packages/db/src/staff/schema.ts` | Tablas Drizzle aisladas del personal que referencian `user` |
+| `@mrconfetti-core/db/catalog/schema` | `packages/db/src/catalog/schema.ts` | Tablas Drizzle aisladas del catálogo |
+| `@mrconfetti-core/db/catalog/catalog` | `packages/db/src/catalog/catalog.ts` | Funciones de dominio del catálogo con cliente libsql explícito |
 
 El índice `packages/db/src/schema/index.ts` existe pero no es un subpath público: `@mrconfetti-core/db/schema` no resuelve. Importá los archivos concretos. Las pruebas de `apps/tests` importan el módulo de convenciones por ruta relativa (`../../../packages/db/src/conventions`) porque ese proyecto no depende de `@mrconfetti-core/db`.
 
@@ -59,6 +61,16 @@ El índice `packages/db/src/schema/index.ts` existe pero no es un subpath públi
 
 Tablas: `staff_bootstrap_history` (registro único e inmutable del primer alta, que exige cuenta verificada), `staff_invitation` y `staff_invitation_role`, `staff_membership` y `staff_membership_role`, `staff_audit_event`. Las referencias usan `ON DELETE RESTRICT`; las invitaciones vencen a las 24 horas, guardan solo el digest único y se aceptan con el correo verificado de destino. Reactivar un acceso inactivo exige atómicamente una invitación distinta aceptada después de la desactivación; no se permite cambiar procedencia ni invitación mientras sigue inactivo. El detalle de acceso está en [Acceso interno](10-acceso-interno.md).
 
+## Esquema aislado del catálogo (desarrollo)
+
+| Archivo | Rol |
+| --- | --- |
+| `packages/db/src/catalog/001-catalog.sql` | Migración SQL aditiva e idempotente para SQLite/libSQL de desarrollo; no es historial Drizzle ni se aplicó a una base real. |
+| `packages/db/src/catalog/schema.ts` | Esquema Drizzle tipado de las tablas del catálogo. |
+| `packages/db/src/catalog/catalog.ts` | Operaciones de dominio con validación Zod, transacciones explícitas, `PRAGMA foreign_keys` y códigos de error tipados. |
+
+Tablas: `catalog_product` (nombre descriptivo), `catalog_variant` (tamaño, color, diseño y material opcionales, con combinación única por producto) y `catalog_presentation` (empaque cerrado o unidades sueltas, unidades por presentación positivas y marca de venta solo completa). Las referencias usan `ON DELETE RESTRICT`. Guarda precio de venta y costo en centavos como datos, sin fórmulas, redondeo, promociones ni flete; las lecturas de venta excluyen el costo y las de administración lo incluyen. No implementa formato de código interno, kits, apertura de bolsas, ubicaciones, conteos ni reglas de borrado.
+
 ## Mapeo a SQLite (estado actual)
 
 | Concepto | Columna SQLite | Uso en los esquemas actuales |
@@ -70,7 +82,7 @@ Tablas: `staff_bootstrap_history` (registro único e inmutable del primer alta, 
 | Referencia | clave foránea | `session.userId`, `account.userId` y `task.userId` con `onDelete: "cascade"` |
 | Unicidad | restricción `unique` | `user.email`, `session.token`, `task` no tiene columnas únicas |
 
-Los esquemas existentes son los de Better Auth y la tabla técnica `task`; el esquema aislado del personal agrega tablas de desarrollo que referencian `user`, sin tablas comerciales. La convención de identificador opaco no se aplica todavía a `user.id` ni a `task.id`. El cliente `db` de `packages/db/src/index.ts` tampoco configura `PRAGMA foreign_keys`; verificarlo al habilitar la base real.
+Los esquemas existentes son los de Better Auth y la tabla técnica `task`; los esquemas aislados del personal y del catálogo agregan tablas de desarrollo, el primero referenciando `user` y el segundo sin referencias a `auth`. La convención de identificador opaco no se aplica todavía a `user.id` ni a `task.id`. El cliente `db` de `packages/db/src/index.ts` tampoco configura `PRAGMA foreign_keys`; verificarlo al habilitar la base real.
 
 ## Restricciones de integridad y transacciones
 
@@ -113,8 +125,8 @@ Reglas técnicas acordadas en el ejemplo:
 | Tema | Estado |
 | --- | --- |
 | Producción | El ejemplo aislado en `:memory:` no demuestra el comportamiento del cliente libsql/Turso ni de una base real. |
-| Migraciones | No hay historial de migraciones aplicado ni se ejecutaron `db:generate`, `db:push` o `db:migrate`. Existe una migración SQL de desarrollo aislada del personal en `packages/db/src/staff/001-staff.sql`, no aplicada a una base real. |
-| Políticas comerciales | Catálogo, inventario, pedidos, compras, precios, clientes y ventas siguen pendientes de autorización; estas convenciones no fijan reglas de negocio. |
+| Migraciones | No hay historial de migraciones aplicado ni se ejecutaron `db:generate`, `db:push` o `db:migrate`. Existen migraciones SQL de desarrollo aisladas del personal en `packages/db/src/staff/001-staff.sql` y del catálogo en `packages/db/src/catalog/001-catalog.sql`, no aplicadas a una base real. |
+| Políticas comerciales | La persistencia del catálogo está implementada como desarrollo aislado (sin HTTP ni inventario). Inventario, pedidos, compras, precios, clientes y ventas siguen pendientes; estas convenciones no fijan reglas de negocio. |
 | Redondeo | **Pendiente.** `decimalStringToCentavos` no redondea: rechaza más de dos decimales. Las fórmulas y el redondeo de precios siguen abiertos ([Compras y precios](06-compras-precios.md)). |
 | Zona horaria | **Pendiente.** Se guardan instantes UTC y fechas de calendario sin zona; no hay regla confirmada sobre la zona horaria de negocio (vencimientos, cortes diarios ni reservas). |
 | Reglas de borrado | **Pendiente.** No hay política confirmada de borrado lógico, retención o histórico para datos comerciales. `ON DELETE RESTRICT` es solo el comportamiento del ejemplo aislado. |
@@ -126,6 +138,8 @@ Reglas técnicas acordadas en el ejemplo:
 | `apps/tests/unit/persistence-conventions.test.ts` | Identificadores, centavos, conversión decimal, epoch en milisegundos y fechas de calendario, con casos válidos e inválidos |
 | `apps/tests/integration/persistence-integrity.test.ts` | Claves foráneas explícitas, hijos huérfanos, `RESTRICT`, `unique`, `check`, reversión y confirmación de transacciones en SQLite `:memory:` |
 | `apps/tests/integration/staff-schema.test.ts` | Migración aislada del personal: preservación, paridad Drizzle/SQL, historial bootstrap inmutable con cuenta verificada, invitaciones de 24 horas, reactivación con invitación nueva aceptada tras la baja, roles y auditoría sin tokens en SQLite `:memory:` |
+| `apps/tests/integration/catalog-schema.test.ts` | Migración aislada del catálogo: preservación, paridad Drizzle/SQL, restricciones `check`, combinación única de variantes y claves foráneas `RESTRICT` en SQLite `:memory:` |
+| `apps/tests/integration/catalog-products.test.ts` | Dominio del catálogo sobre SQLite temporal: productos, variantes, presentaciones, precio y costo, proyecciones sin costo para ventas, validación Zod y duplicados |
 
 Se ejecutan con `bun run --cwd apps/tests test` (Vitest).
 

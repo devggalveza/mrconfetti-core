@@ -1,6 +1,6 @@
 # Plan por etapas
 
-**Etapa actual: preparación técnica.** El orden es una propuesta, no un cronograma aprobado. El siguiente paso es validar una compra real desde la recepción hasta la primera venta por unidad.
+**Etapa actual: preparación técnica con autorización comercial parcial.** El usuario autorizó el desarrollo comercial comenzando solo por catálogo e inventario (backend); los demás módulos comerciales, el despliegue y las migraciones de base real siguen sin autorizar. El orden es una propuesta, no un cronograma aprobado. El siguiente paso es validar una compra real desde la recepción hasta la primera venta por unidad.
 
 ## Decisiones confirmadas en las últimas rondas
 
