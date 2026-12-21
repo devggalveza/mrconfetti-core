@@ -9,7 +9,7 @@
 | Contratos API | `packages/api/src` | Esquemas Zod, contratos planos de sistema, privado, personal, catálogo, inventario y clientes, y documento OpenAPI compartido (`createOpenApiDocument`, `openApiDocument`). |
 | Servidor | `apps/server/src` | `app.ts` compone CORS, auth en `/api/auth/*`, módulos y raíz `/`; `index.ts` cablea entorno y Better Auth. `modules/system` expone `/health`, `/openapi.json` y `/docs`; `modules/private` expone `/private` con sesión; `modules/staff` expone la API interna; `modules/catalog` expone la API de catálogo, `modules/inventory` la de inventario y `modules/customers` la de clientes, todas con la guarda del personal. |
 | Pruebas | `apps/tests` | Vitest en `unit` (contratos) e `integration` (app HTTP); Playwright en `e2e`. |
-| Frontends | `apps/web`, `apps/manager` | Tienda en TanStack Start (`web`) y Manager en Next.js con shadcn/ui (`manager`). Sin lógica comercial nueva. |
+| Frontends | `apps/web`, `apps/manager` | Tienda en TanStack Start (`web`) y Manager en Next.js con shadcn/ui (`manager`), con pantallas de catálogo, inventario y clientes sobre las APIs existentes. |
 | Paquetes de soporte | `packages/auth`, `packages/db`, `packages/env` | Better Auth, Drizzle con SQLite y validación de entorno. |
 
 El stack y la evidencia de sus partes se consultan en [bts.jsonc](../../bts.jsonc); las versiones instaladas, en los manifiestos y `bun.lock`.
@@ -64,6 +64,32 @@ Rutas bajo `/api/customers` con sesión y guarda del personal; las respuestas y 
 | `POST /api/customers/{customerId}/addresses/{addressId}/archive` | Archivar dirección de entrega sin borrado físico | `customers:manage` |
 
 Los errores se mapean a 400 por entrada inválida, 404 por cliente o dirección inexistente y 409 por conflicto de escritura. Las operaciones sobre direcciones exigen que la dirección pertenezca al cliente indicado en la ruta y responden 404 sin distinguir una dirección ajena de una inexistente. Agregar o actualizar una dirección de un cliente archivado se rechaza con 409 y mensaje estático sin modificar datos; archivar una dirección de un cliente archivado sigue permitido como limpieza idempotente. La persistencia de desarrollo de clientes vive aislada en `packages/db/src/customers/` y no se aplica a una base real; no hay vínculo con cuentas de la tienda ni endpoints públicos.
+
+## Manager (front-end)
+
+`apps/manager/app/(manager)` es el shell autenticado del Manager; su navegación se deriva de las capacidades devueltas por `GET /api/staff/me`. Las pantallas son `/catalogo`, `/inventario` y `/clientes`, y consumen los contratos compartidos de `@mrconfetti-core/api` como dependencia workspace.
+
+Convenciones de las pantallas:
+
+- Todas las solicitudes usan `openTimedRequest` de `apps/manager/lib/server-api.ts`, con límite de 5 s y credenciales incluidas; las lecturas y mutaciones tienen clientes tipados por dominio sobre `@mrconfetti-core/api`.
+- Un 401 redirige a `/login`; un 403 se muestra como denegación; los fallos transitorios son reintentables.
+- Un resultado incierto (`unavailable`, timeout o cuerpo estancado) en un `POST` no idempotente se avisa como tal sin ofrecer un reintento seguro; los movimientos de stock envían una clave de idempotencia UUID por intención, conservada entre reintentos del mismo intento y regenerada tras éxito, conflicto de clave o edición.
+- Las recargas se ordenan por generación para que respuestas viejas no pisen la instantánea más reciente.
+- Las pruebas e2e usan los mocks de APIs en `apps/tests/e2e/helpers` (`catalog-mock.ts`, `inventory-mock.ts`, `customers-mock.ts`).
+
+### Huecos de la API detectados
+
+Pendientes de decisión; no son reglas de negocio ni autorizan cambios de contrato.
+
+- No existe edición de producto (sólo alta) ni edición o archivo de variantes y presentaciones después de crearlas; sólo hay alta y `PATCH` de precios.
+- El catálogo no expone paginación, búsqueda ni filtros.
+- No hay ruta de listado de inventario ni de historial de movimientos: las pantallas componen el listado de catálogo con una lectura de stock por presentación, por lo que dependen de `catalog:read`; el detalle resuelve los metadatos de la presentación desde catálogo y sólo muestra el identificador si no puede.
+- Los errores devuelven sólo `{ message }`, sin código legible por máquina ni detalle por campo; la copia específica de algunos conflictos se apoya en mensajes documentados del servidor.
+- Los `POST` de alta de catálogo, cliente y dirección no aceptan clave de idempotencia.
+- No existe desarchivo ni reactivación de clientes ni de direcciones.
+- El `PATCH` de cliente del backend no rechaza clientes archivados, aunque el Manager los mantenga de solo lectura.
+- El contrato de inventario conserva los tipos `reservation` y `reservation_release`, pero el Manager sólo ofrece recepción y ajuste porque las reservas pertenecen a pedidos, aún sin autorizar.
+- Los datos de departamento y municipio son texto libre y no hay vínculo entre cuentas de la tienda y clientes (decisiones pendientes).
 
 ## Decisiones de negocio pendientes
 
