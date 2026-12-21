@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { label: "Catálogo", href: "/catalogo", capability: "catalog:read" },
+  { label: "Inventario", href: "/inventario", capability: "stock:read" },
 ] as const;
 
 export function ManagerShell({ children }: { children: ReactNode }) {
