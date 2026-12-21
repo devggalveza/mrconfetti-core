@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
+import { CatalogDenied, CatalogFormAlert, CatalogRetry } from "@/components/catalog-states";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -12,11 +12,14 @@ import {
   listCustomers,
   type CustomerListResponse,
 } from "@/lib/customers-api";
+import { ListCustomersQuerySchema } from "@/lib/customers-contracts";
 import { API_BASE } from "@/lib/server-api";
 
 type ListState =
   | { phase: "loading" }
   | { phase: "denied" }
+  | { phase: "invalid" }
+  | { phase: "not-found" }
   | { phase: "error" }
   | { phase: "ready"; customers: CustomerListResponse };
 
@@ -47,6 +50,14 @@ export function CustomerList() {
       return;
     }
     startedRef.current = loadKey;
+    const parsedQuery = ListCustomersQuerySchema.safeParse({
+      query: request.query.length > 0 ? request.query : undefined,
+      includeArchived: request.includeArchived ? "true" : undefined,
+    });
+    if (!parsedQuery.success) {
+      setState({ phase: "invalid" });
+      return;
+    }
     if (!API_BASE) {
       setState({ phase: "error" });
       return;
@@ -55,8 +66,8 @@ export function CustomerList() {
     requestIdRef.current = requestId;
     setState({ phase: "loading" });
     void listCustomers(API_BASE, {
-      query: request.query,
-      includeArchived: request.includeArchived,
+      query: parsedQuery.data.query,
+      includeArchived: parsedQuery.data.includeArchived,
     }).then((result) => {
       if (requestIdRef.current !== requestId) {
         return;
@@ -71,6 +82,14 @@ export function CustomerList() {
       }
       if (result.failure.kind === "forbidden") {
         setState({ phase: "denied" });
+        return;
+      }
+      if (result.failure.kind === "invalid") {
+        setState({ phase: "invalid" });
+        return;
+      }
+      if (result.failure.kind === "not-found") {
+        setState({ phase: "not-found" });
         return;
       }
       setState({ phase: "error" });
@@ -177,6 +196,19 @@ export function CustomerList() {
 
       {state.phase === "denied" ? (
         <CatalogDenied message="No tenés permiso para consultar los clientes." />
+      ) : null}
+
+      {state.phase === "invalid" ? (
+        <CatalogFormAlert message="El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." />
+      ) : null}
+
+      {state.phase === "not-found" ? (
+        <p
+          role="status"
+          className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground"
+        >
+          No encontramos el listado de clientes.
+        </p>
       ) : null}
 
       {state.phase === "error" ? (

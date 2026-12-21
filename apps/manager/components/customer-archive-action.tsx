@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { archiveCustomer, customerConflictMessage } from "@/lib/customers-api";
 import { API_BASE } from "@/lib/server-api";
 
+const UNCERTAIN_ARCHIVE_MESSAGE =
+  "No pudimos confirmar si el cliente quedó archivado. Reintentá; la operación es segura de repetir.";
+
 export function CustomerArchiveAction({
   customerId,
   onArchived,
@@ -22,12 +25,14 @@ export function CustomerArchiveAction({
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uncertain, setUncertain] = useState(false);
 
   async function handleArchive() {
     if (submitting || disabled) {
       return;
     }
     if (!API_BASE) {
+      setUncertain(false);
       setError("No pudimos archivar el cliente. Intentá nuevamente.");
       return;
     }
@@ -36,6 +41,7 @@ export function CustomerArchiveAction({
     const result = await archiveCustomer(API_BASE, customerId);
     setSubmitting(false);
     if (result.ok) {
+      setUncertain(false);
       setConfirming(false);
       onArchived();
       return;
@@ -45,6 +51,7 @@ export function CustomerArchiveAction({
       return;
     }
     if (result.failure.kind === "forbidden") {
+      setUncertain(false);
       setError("No tenés permiso para archivar clientes.");
       return;
     }
@@ -53,14 +60,16 @@ export function CustomerArchiveAction({
       return;
     }
     if (result.failure.kind === "invalid") {
+      setUncertain(false);
       setError("Revisá los datos del cliente.");
       return;
     }
     if (result.failure.kind === "conflict") {
+      setUncertain(false);
       setError(customerConflictMessage(result.failure.message));
       return;
     }
-    setError("No pudimos archivar el cliente. Intentá nuevamente.");
+    setUncertain(true);
   }
 
   if (!confirming) {
@@ -73,6 +82,7 @@ export function CustomerArchiveAction({
           disabled={disabled}
           onClick={() => {
             setError(null);
+            setUncertain(false);
             setConfirming(true);
           }}
         >
@@ -85,7 +95,11 @@ export function CustomerArchiveAction({
   return (
     <div className="space-y-3 rounded-xl border px-4 py-3" role="group" aria-label="Archivar cliente">
       <p className="text-sm">¿Archivar este cliente?</p>
-      {error ? <CatalogFormAlert message={error} /> : null}
+      {uncertain ? (
+        <CatalogFormAlert message={UNCERTAIN_ARCHIVE_MESSAGE} />
+      ) : error ? (
+        <CatalogFormAlert message={error} />
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -96,7 +110,7 @@ export function CustomerArchiveAction({
             void handleArchive();
           }}
         >
-          {submitting ? "Archivando…" : "Confirmar archivo"}
+          {submitting ? "Archivando…" : uncertain ? "Reintentar" : "Confirmar archivo"}
         </Button>
         <Button
           type="button"
@@ -104,8 +118,13 @@ export function CustomerArchiveAction({
           className="min-h-10"
           disabled={submitting}
           onClick={() => {
+            const wasUncertain = uncertain;
             setConfirming(false);
             setError(null);
+            setUncertain(false);
+            if (wasUncertain) {
+              onArchived();
+            }
           }}
         >
           Cancelar

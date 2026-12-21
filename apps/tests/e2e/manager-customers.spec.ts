@@ -537,11 +537,14 @@ test("retries an ambiguous customer archive idempotently", async ({ page }) => {
   await page.getByRole("button", { name: "Archivar cliente" }).click();
   await page.getByRole("button", { name: "Confirmar archivo" }).click();
   await expect(
-    page.getByRole("alert").filter({ hasText: "No pudimos archivar el cliente. Intentá nuevamente." }),
+    page.getByRole("alert").filter({
+      hasText:
+        "No pudimos confirmar si el cliente quedó archivado. Reintentá; la operación es segura de repetir.",
+    }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Confirmar archivo" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Confirmar archivo" }).click();
+  await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(
     page.getByText("Este cliente está archivado y es de solo lectura."),
   ).toBeVisible();
@@ -742,10 +745,13 @@ test("archives an address with confirmation and retries idempotently", async ({ 
   await expect(card.getByText("¿Archivar esta dirección?")).toBeVisible();
   await card.getByRole("button", { name: "Confirmar archivo" }).click();
   await expect(
-    card.getByRole("alert").filter({ hasText: "No pudimos archivar la dirección. Intentá nuevamente." }),
+    card.getByRole("alert").filter({
+      hasText:
+        "No pudimos confirmar si la dirección quedó archivada. Reintentá; la operación es segura de repetir.",
+    }),
   ).toBeVisible();
 
-  await card.getByRole("button", { name: "Confirmar archivo" }).click();
+  await card.getByRole("button", { name: "Reintentar" }).click();
   const archivedCard = page.locator("li", { hasText: "5a avenida 10-20" });
   await expect(archivedCard.getByText("Dirección archivada")).toBeVisible();
   await expect(archivedCard.getByRole("button", { name: "Editar dirección" })).toHaveCount(0);
@@ -802,4 +808,72 @@ test("disables mutations while a post-update refresh fails and recovers from the
   await expect(updatedCard.getByRole("button", { name: "Editar dirección" })).toBeEnabled();
   await updatedCard.getByRole("button", { name: "Editar dirección" }).click();
   await expect(updatedCard.getByLabel("Dirección")).toHaveValue("5a avenida 10-25");
+});
+
+test("asks to correct an invalid customer search without offering a retry", async ({ page }) => {
+  const api = await openCustomersApi(page, {
+    profile: SALES,
+    failures: { listFailures: [null, 400, 404] },
+  });
+
+  await page.goto("/clientes");
+  await expect(page.getByRole("link", { name: "María López" })).toBeVisible();
+  const listRequests = async () =>
+    (await api.fetchLog()).filter(
+      (entry) => entry.method === "GET" && entry.url.includes("/api/customers"),
+    );
+  const invalidAlert = page
+    .getByRole("alert")
+    .filter({ hasText: "El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." });
+
+  await page.getByLabel("Buscar clientes").fill("x".repeat(101));
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(invalidAlert).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
+  expect(await listRequests()).toHaveLength(1);
+
+  await page.getByLabel("Buscar clientes").fill("Fiesta");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect.poll(async () => (await listRequests()).length).toBe(2);
+  await expect(invalidAlert).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
+
+  await page.getByLabel("Buscar clientes").fill("Cliente");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect.poll(async () => (await listRequests()).length).toBe(3);
+  await expect(page.getByText("No encontramos el listado de clientes.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
+});
+
+test("refreshes and locks controls when an ambiguous archive is cancelled", async ({ page }) => {
+  const refreshGate = deferred();
+  await openCustomersApi(page, {
+    profile: SALES,
+    failures: { archiveFailures: [{ status: 503, apply: true }] },
+    customerGetGates: [undefined, refreshGate.promise],
+  });
+
+  await page.goto("/clientes/customer-1");
+  await expect(page.getByRole("heading", { name: "María López" })).toBeVisible();
+  await page.getByRole("button", { name: "Archivar cliente" }).click();
+  await page.getByRole("button", { name: "Confirmar archivo" }).click();
+  await expect(
+    page.getByRole("alert").filter({
+      hasText:
+        "No pudimos confirmar si el cliente quedó archivado. Reintentá; la operación es segura de repetir.",
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByText("Actualizando el cliente…")).toBeVisible();
+  await expect(page.getByLabel("Nombre")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Archivar cliente" })).toBeDisabled();
+
+  refreshGate.resolve();
+  await expect(
+    page.getByText("Este cliente está archivado y es de solo lectura."),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Editar cliente" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar cliente" })).toHaveCount(0);
 });

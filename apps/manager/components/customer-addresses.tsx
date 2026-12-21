@@ -21,6 +21,9 @@ const INPUT_CLASS =
 
 const LABEL_CLASS = "text-sm font-medium";
 
+const UNCERTAIN_ADDRESS_ARCHIVE_MESSAGE =
+  "No pudimos confirmar si la dirección quedó archivada. Reintentá; la operación es segura de repetir.";
+
 type AddressValues = {
   addressLine: string;
   municipio: string;
@@ -262,6 +265,7 @@ function AddressCard({
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [archiveUncertain, setArchiveUncertain] = useState(false);
   const location = addressLocation(address);
   const active = address.archivedAt === null;
 
@@ -327,6 +331,7 @@ function AddressCard({
       return;
     }
     if (!API_BASE) {
+      setArchiveUncertain(false);
       setArchiveError("No pudimos archivar la dirección. Intentá nuevamente.");
       return;
     }
@@ -335,6 +340,7 @@ function AddressCard({
     const result = await archiveCustomerAddress(API_BASE, customerId, address.id);
     setArchiving(false);
     if (result.ok) {
+      setArchiveUncertain(false);
       setConfirmArchive(false);
       onChanged();
       return;
@@ -344,6 +350,7 @@ function AddressCard({
       return;
     }
     if (result.failure.kind === "forbidden") {
+      setArchiveUncertain(false);
       setArchiveError("No tenés permiso para modificar direcciones.");
       return;
     }
@@ -352,14 +359,16 @@ function AddressCard({
       return;
     }
     if (result.failure.kind === "invalid") {
+      setArchiveUncertain(false);
       setArchiveError("Revisá los datos de la dirección.");
       return;
     }
     if (result.failure.kind === "conflict") {
+      setArchiveUncertain(false);
       setArchiveError(customerConflictMessage(result.failure.message));
       return;
     }
-    setArchiveError("No pudimos archivar la dirección. Intentá nuevamente.");
+    setArchiveUncertain(true);
   }
 
   return (
@@ -397,6 +406,7 @@ function AddressCard({
               disabled={disabled}
               onClick={() => {
                 setArchiveError(null);
+                setArchiveUncertain(false);
                 setConfirmArchive(true);
               }}
             >
@@ -512,7 +522,11 @@ function AddressCard({
       {editable && active && confirmArchive ? (
         <div className="space-y-3 rounded-lg border px-3 py-3" role="group" aria-label="Archivar dirección">
           <p className="text-sm">¿Archivar esta dirección?</p>
-          {archiveError ? <CatalogFormAlert message={archiveError} /> : null}
+          {archiveUncertain ? (
+            <CatalogFormAlert message={UNCERTAIN_ADDRESS_ARCHIVE_MESSAGE} />
+          ) : archiveError ? (
+            <CatalogFormAlert message={archiveError} />
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -523,7 +537,7 @@ function AddressCard({
                 void handleArchive();
               }}
             >
-              {archiving ? "Archivando…" : "Confirmar archivo"}
+              {archiving ? "Archivando…" : archiveUncertain ? "Reintentar" : "Confirmar archivo"}
             </Button>
             <Button
               type="button"
@@ -531,8 +545,13 @@ function AddressCard({
               size="sm"
               disabled={archiving}
               onClick={() => {
+                const wasUncertain = archiveUncertain;
                 setConfirmArchive(false);
                 setArchiveError(null);
+                setArchiveUncertain(false);
+                if (wasUncertain) {
+                  onChanged();
+                }
               }}
             >
               Cancelar
