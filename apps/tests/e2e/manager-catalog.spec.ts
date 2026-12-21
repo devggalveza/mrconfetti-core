@@ -1,0 +1,232 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openCatalogApi, type MockProfile } from "./helpers/catalog-mock";
+
+const ADMIN: MockProfile = {
+  roles: ["administration"],
+  capabilities: [
+    "staff:manage",
+    "staff:invite",
+    "permissions:manage",
+    "prices:manage",
+    "costs:read",
+    "catalog:read",
+    "catalog:manage",
+    "stock:read",
+    "stock:manage",
+    "customers:manage",
+    "orders:manage",
+    "preparation:read",
+    "dispatch:read",
+  ],
+};
+
+const SALES: MockProfile = {
+  roles: ["sales"],
+  capabilities: ["catalog:read", "stock:read", "customers:manage", "orders:manage"],
+};
+
+const FULFILLMENT: MockProfile = {
+  roles: ["fulfillment"],
+  capabilities: ["preparation:read", "dispatch:read"],
+};
+
+async function patchBodies(page: Page): Promise<unknown[]> {
+  const log = await page.evaluate(() => window.__catalogFetchLog ?? []);
+  return log
+    .filter((entry) => entry.method === "PATCH" && entry.url.includes("/api/catalog/presentations/"))
+    .map((entry) => (entry.body ? JSON.parse(entry.body) : null));
+}
+
+test("shows catalog navigation only for capabilities and keeps profile and sign-out reachable", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN });
+
+  await page.goto("/");
+
+  const nav = page.getByRole("navigation");
+  await expect(nav.getByRole("link", { name: "Catálogo" })).toHaveAttribute("href", "/catalogo");
+  await expect(nav.getByRole("link", { name: "Inventario" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Clientes" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Mi perfil" })).toHaveAttribute("href", "/perfil");
+  await expect(page.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
+});
+
+test("hides catalog navigation for fulfillment and shows a clear denial on direct catalog access", async ({ page }) => {
+  await openCatalogApi(page, { profile: FULFILLMENT });
+
+  await page.goto("/");
+  const nav = page.getByRole("navigation");
+  await expect(page.getByRole("link", { name: "Mi perfil" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Catálogo" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Inventario" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Clientes" })).toHaveCount(0);
+
+  await page.goto("/catalogo");
+  await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "No tenés permiso para consultar el catálogo." })).toBeVisible();
+  await expect(page.getByText("Globo metálico")).toHaveCount(0);
+});
+
+test("lists products for sales without cost or manage actions", async ({ page }) => {
+  const api = await openCatalogApi(page, { profile: SALES });
+
+  await page.goto("/catalogo");
+
+  await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Nuevo producto" })).toHaveCount(0);
+  await expect(page.getByText(/Costo/i)).toHaveCount(0);
+  const log = await api.fetchLog();
+  expect(log).toContainEqual(
+    expect.objectContaining({
+      url: expect.stringContaining("/api/catalog/products"),
+      method: "GET",
+      credentials: "include",
+    }),
+  );
+});
+
+test("lists products for administration and shows the create action", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN });
+
+  await page.goto("/catalogo");
+
+  await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Nuevo producto" })).toHaveAttribute("href", "/catalogo/nuevo");
+  await expect(page.getByText(/Costo/i)).toHaveCount(0);
+});
+
+test("shows a retryable error on transient catalog list failure", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: SALES,
+    failures: { listFailures: [503] },
+  });
+
+  await page.goto("/catalogo");
+
+  await expect(page.getByRole("alert").filter({ hasText: "No pudimos cargar el catálogo. Intentá nuevamente." })).toBeVisible();
+  await expect(page.getByText("Todavía no hay productos en el catálogo.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+});
+
+test("creates a product and navigates to its detail", async ({ page }) => {
+  const api = await openCatalogApi(page, { profile: ADMIN });
+
+  await page.goto("/catalogo");
+  await page.getByRole("link", { name: "Nuevo producto" }).click();
+  await expect(page.getByRole("heading", { name: "Nuevo producto" })).toBeVisible();
+  await page.getByLabel("Nombre del producto").fill("Inflador");
+  await page.getByRole("button", { name: "Crear producto" }).click();
+
+  await expect(page).toHaveURL(/\/catalogo\/product-\d+$/);
+  await expect(page.getByRole("heading", { name: "Inflador" })).toBeVisible();
+  const log = await api.fetchLog();
+  const post = log.find((entry) => entry.method === "POST" && entry.url.endsWith("/api/catalog/products"));
+  expect(post?.credentials).toBe("include");
+  expect(post?.body).toBe(JSON.stringify({ name: "Inflador" }));
+});
+
+test("shows contract validation errors next to the product name field", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN, rejectProductName: "Rechazado" });
+
+  await page.goto("/catalogo/nuevo");
+  await page.getByRole("button", { name: "Crear producto" }).click();
+  await expect(page.getByText("Ingresá un nombre para el producto.")).toBeVisible();
+  await expect(page.getByLabel("Nombre del producto")).toHaveAttribute("aria-invalid", "true");
+
+  await page.getByLabel("Nombre del producto").fill("Rechazado");
+  await page.getByRole("button", { name: "Crear producto" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Revisá el nombre del producto." })).toBeVisible();
+  await expect(page).toHaveURL(/\/catalogo\/nuevo$/);
+});
+
+test("manages variants, presentations and prices with duplicate and validation feedback", async ({ page }) => {
+  const api = await openCatalogApi(page, { profile: ADMIN });
+
+  await page.goto("/catalogo/product-1");
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByText("Costo: Q 3.00")).toBeVisible();
+  await expect(page.getByText("Precio de venta: Q 5.00")).toBeVisible();
+
+  await page.getByLabel("Color").fill("Rojo");
+  await page.getByLabel("Talla").fill("#5");
+  await page.getByLabel("Diseño").fill("Liso");
+  await page.getByLabel("Material").fill("Látex");
+  await page.getByRole("button", { name: "Agregar variante" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Ya existe una variante con esa combinación para este producto." }),
+  ).toBeVisible();
+
+  await page.getByLabel("Color").fill("Azul");
+  await page.getByRole("button", { name: "Agregar variante" }).click();
+  await expect(page.getByText("Azul")).toBeVisible();
+
+  const variantSections = page.locator("article", { hasText: "Azul" });
+  await variantSections.getByLabel("Unidades por presentación").fill("0");
+  await variantSections.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(variantSections.getByText("Ingresá una cantidad de unidades mayor a 0.")).toBeVisible();
+
+  await variantSections.getByLabel("Tipo de presentación").selectOption("loose_units");
+  await variantSections.getByLabel("Unidades por presentación").fill("1");
+  await variantSections.getByRole("button", { name: "Agregar presentación" }).click();
+  const newPresentation = page.locator("li", { hasText: "Unidades sueltas" });
+  await expect(newPresentation).toBeVisible();
+  await newPresentation.getByRole("button", { name: "Editar precios" }).click();
+  await newPresentation.getByLabel("Precio de venta (Q)").fill("7.50");
+  await newPresentation.getByLabel("Costo (Q)").fill("4.25");
+  await newPresentation.getByRole("button", { name: "Guardar precios" }).click();
+  await expect(page.getByText("Precio de venta: Q 7.50")).toBeVisible();
+  await expect(page.getByText("Costo: Q 4.25")).toBeVisible();
+  expect(await patchBodies(page)).toContainEqual({
+    sellingPriceCentavos: 750,
+    costCentavos: 425,
+  });
+  expect(api.products[0]?.variants).toHaveLength(2);
+});
+
+test("views detail read-only for sales without sending or showing costs", async ({ page }) => {
+  await openCatalogApi(page, { profile: SALES });
+
+  await page.goto("/catalogo/product-1");
+
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByText("Precio de venta: Q 5.00")).toBeVisible();
+  await expect(page.getByText(/Costo/i)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agregar presentación" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
+});
+
+test("omits cost from price updates when the capability is not granted", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: {
+      roles: ["administration"],
+      capabilities: ["catalog:read", "catalog:manage"],
+    },
+  });
+
+  await page.goto("/catalogo/product-1");
+  await expect(page.getByText(/Costo/i)).toHaveCount(0);
+  await page.getByRole("button", { name: "Editar precios" }).click();
+  await expect(page.getByLabel("Costo (Q)")).toHaveCount(0);
+  await page.getByLabel("Precio de venta (Q)").fill("6.00");
+  await page.getByRole("button", { name: "Guardar precios" }).click();
+  await expect(page.getByText("Precio de venta: Q 6.00")).toBeVisible();
+  const bodies = await patchBodies(page);
+  expect(bodies).toContainEqual({ sellingPriceCentavos: 600 });
+  expect(JSON.stringify(bodies)).not.toContain("costCentavos");
+});
+
+test("shows a clear denial on catalog mutations forbidden by the API", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: { roles: ["sales"], capabilities: ["catalog:read", "catalog:manage"] },
+    failures: { createFailures: [403] },
+  });
+
+  await page.goto("/catalogo/nuevo");
+  await page.getByLabel("Nombre del producto").fill("Sin permiso");
+  await page.getByRole("button", { name: "Crear producto" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "No tenés permiso para crear productos." })).toBeVisible();
+  await expect(page).toHaveURL(/\/catalogo\/nuevo$/);
+});
