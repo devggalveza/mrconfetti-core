@@ -1,5 +1,28 @@
 import type { ResponseConfig } from "@asteasolutions/zod-to-openapi";
 
+import {
+  AddCatalogPresentationBodySchema,
+  AddCatalogVariantBodySchema,
+  addCatalogPresentationRoute,
+  addCatalogVariantRoute,
+  CatalogAdministrationPresentationSchema,
+  CatalogAdministrationProductSchema,
+  CatalogAdministrationVariantSchema,
+  CatalogErrorResponseSchema,
+  CatalogPresentationResponseSchema,
+  CatalogProductListResponseSchema,
+  CatalogProductResponseSchema,
+  CatalogSalesPresentationSchema,
+  CatalogSalesProductSchema,
+  CatalogSalesVariantSchema,
+  CatalogVariantResponseSchema,
+  CreateCatalogProductBodySchema,
+  createCatalogProductRoute,
+  getCatalogProductRoute,
+  listCatalogRoute,
+  UpdateCatalogPresentationPricesBodySchema,
+  updateCatalogPresentationPricesRoute,
+} from "./contracts/catalog";
 import { privateRoute, PrivateDataResponseSchema, UnauthorizedResponseSchema } from "./contracts/private";
 import {
   AcceptStaffInvitationBodySchema,
@@ -27,6 +50,21 @@ const componentSchemas = {
   AcceptStaffInvitationRequest: AcceptStaffInvitationBodySchema,
   AcceptStaffInvitationResponse: AcceptStaffInvitationResponseSchema,
   StaffErrorResponse: StaffErrorResponseSchema,
+  CatalogSalesPresentation: CatalogSalesPresentationSchema,
+  CatalogAdministrationPresentation: CatalogAdministrationPresentationSchema,
+  CatalogPresentationResponse: CatalogPresentationResponseSchema,
+  CatalogSalesVariant: CatalogSalesVariantSchema,
+  CatalogAdministrationVariant: CatalogAdministrationVariantSchema,
+  CatalogVariantResponse: CatalogVariantResponseSchema,
+  CatalogSalesProduct: CatalogSalesProductSchema,
+  CatalogAdministrationProduct: CatalogAdministrationProductSchema,
+  CatalogProductResponse: CatalogProductResponseSchema,
+  CatalogProductListResponse: CatalogProductListResponseSchema,
+  CatalogErrorResponse: CatalogErrorResponseSchema,
+  CreateCatalogProductRequest: CreateCatalogProductBodySchema,
+  AddCatalogVariantRequest: AddCatalogVariantBodySchema,
+  AddCatalogPresentationRequest: AddCatalogPresentationBodySchema,
+  UpdateCatalogPresentationPricesRequest: UpdateCatalogPresentationPricesBodySchema,
 };
 
 type ComponentSchemaName = keyof typeof componentSchemas;
@@ -124,13 +162,36 @@ type AcceptStaffInvitationOperation = {
   };
 };
 
-type StaffInvitationRequestBody = {
+type JsonRequestBody = {
   required: true;
   content: {
     "application/json": {
       schema: unknown;
     };
   };
+};
+
+type CatalogOperation = {
+  tags: string[];
+  security: Array<Record<string, string[]>>;
+  parameters?: Array<{
+    name: string;
+    in: "path";
+    required: true;
+    schema: { type: "string" };
+  }>;
+  requestBody?: OpenApiRequestBody;
+  responses: Record<string, OpenApiResponse>;
+};
+
+type CatalogRouteDefinition = {
+  tags: readonly string[];
+  security: ReadonlyArray<Record<string, readonly string[]>>;
+  request?: {
+    params?: unknown;
+    body?: JsonRequestBody;
+  };
+  responses: Record<number, ResponseConfig>;
 };
 
 function toSchemaReference(schema: unknown) {
@@ -228,7 +289,7 @@ function createDeactivateStaffMemberOperation(): DeactivateStaffMemberOperation 
   };
 }
 
-function toOpenApiRequestBody(body: StaffInvitationRequestBody): OpenApiRequestBody {
+function toOpenApiRequestBody(body: JsonRequestBody): OpenApiRequestBody {
   return {
     required: true,
     content: {
@@ -237,6 +298,36 @@ function toOpenApiRequestBody(body: StaffInvitationRequestBody): OpenApiRequestB
       },
     },
   };
+}
+
+function createCatalogOperation(
+  route: CatalogRouteDefinition,
+  parameters: readonly string[] = [],
+): CatalogOperation {
+  const responses = Object.fromEntries(
+    Object.entries(route.responses).map(([status, response]) => [
+      status,
+      toOpenApiResponse(response as ResponseConfig),
+    ]),
+  );
+  const operation: CatalogOperation = {
+    tags: [...route.tags],
+    security: cloneSecurity(route.security),
+    responses,
+  };
+  if (parameters.length > 0) {
+    operation.parameters = parameters.map((name) => ({
+      name,
+      in: "path",
+      required: true,
+      schema: { type: "string" },
+    }));
+  }
+  const body = route.request?.body;
+  if (body !== undefined) {
+    operation.requestBody = toOpenApiRequestBody(body);
+  }
+  return operation;
 }
 
 function createCreateStaffInvitationOperation(): CreateStaffInvitationOperation {
@@ -273,6 +364,72 @@ function createAcceptStaffInvitationOperation(): AcceptStaffInvitationOperation 
 }
 
 function createComponents() {
+  const catalogId = { type: "string" };
+  const catalogTimestamp = { type: "integer" };
+  const catalogNullableString = { type: ["string", "null"] };
+  const catalogNullableInteger = { type: ["integer", "null"] };
+  const catalogPackagingType = {
+    type: "string",
+    enum: ["closed_packaging", "loose_units"],
+  };
+  const salesPresentationProperties = {
+    id: catalogId,
+    variantId: catalogId,
+    packagingType: catalogPackagingType,
+    unitsPerPresentation: { type: "integer" },
+    soldOnlyComplete: { type: "boolean" },
+    sellingPriceCentavos: catalogNullableInteger,
+    createdAt: catalogTimestamp,
+    updatedAt: catalogTimestamp,
+  };
+  const salesPresentationRequired = [
+    "id",
+    "variantId",
+    "packagingType",
+    "unitsPerPresentation",
+    "soldOnlyComplete",
+    "sellingPriceCentavos",
+    "createdAt",
+    "updatedAt",
+  ];
+  const administrationPresentationProperties = {
+    ...salesPresentationProperties,
+    costCentavos: catalogNullableInteger,
+  };
+  const variantProperties = {
+    id: catalogId,
+    productId: catalogId,
+    size: catalogNullableString,
+    color: catalogNullableString,
+    design: catalogNullableString,
+    material: catalogNullableString,
+    createdAt: catalogTimestamp,
+    updatedAt: catalogTimestamp,
+  };
+  const variantRequired = [
+    "id",
+    "productId",
+    "size",
+    "color",
+    "design",
+    "material",
+    "createdAt",
+    "updatedAt",
+    "presentations",
+  ];
+  const productProperties = {
+    id: catalogId,
+    name: { type: "string" },
+    createdAt: catalogTimestamp,
+    updatedAt: catalogTimestamp,
+  };
+  const productRequired = ["id", "name", "createdAt", "updatedAt", "variants"];
+  const salesPresentationRef = { $ref: "#/components/schemas/CatalogSalesPresentation" };
+  const administrationPresentationRef = {
+    $ref: "#/components/schemas/CatalogAdministrationPresentation",
+  };
+  const salesVariantRef = { $ref: "#/components/schemas/CatalogSalesVariant" };
+  const administrationVariantRef = { $ref: "#/components/schemas/CatalogAdministrationVariant" };
   return {
     schemas: {
       HealthResponse: {
@@ -331,7 +488,9 @@ function createComponents() {
                 "prices:manage",
                 "costs:read",
                 "catalog:read",
+                "catalog:manage",
                 "stock:read",
+                "stock:manage",
                 "customers:manage",
                 "orders:manage",
                 "preparation:read",
@@ -405,6 +564,103 @@ function createComponents() {
           message: { type: "string" },
         },
       },
+      CatalogSalesPresentation: {
+        type: "object",
+        required: salesPresentationRequired,
+        properties: salesPresentationProperties,
+      },
+      CatalogAdministrationPresentation: {
+        type: "object",
+        required: [...salesPresentationRequired, "costCentavos"],
+        properties: administrationPresentationProperties,
+      },
+      CatalogPresentationResponse: {
+        anyOf: [administrationPresentationRef, salesPresentationRef],
+      },
+      CatalogSalesVariant: {
+        type: "object",
+        required: variantRequired,
+        properties: {
+          ...variantProperties,
+          presentations: { type: "array", items: salesPresentationRef },
+        },
+      },
+      CatalogAdministrationVariant: {
+        type: "object",
+        required: variantRequired,
+        properties: {
+          ...variantProperties,
+          presentations: { type: "array", items: administrationPresentationRef },
+        },
+      },
+      CatalogVariantResponse: {
+        anyOf: [administrationVariantRef, salesVariantRef],
+      },
+      CatalogSalesProduct: {
+        type: "object",
+        required: productRequired,
+        properties: {
+          ...productProperties,
+          variants: { type: "array", items: salesVariantRef },
+        },
+      },
+      CatalogAdministrationProduct: {
+        type: "object",
+        required: productRequired,
+        properties: {
+          ...productProperties,
+          variants: { type: "array", items: administrationVariantRef },
+        },
+      },
+      CatalogProductResponse: {
+        anyOf: [
+          { $ref: "#/components/schemas/CatalogAdministrationProduct" },
+          { $ref: "#/components/schemas/CatalogSalesProduct" },
+        ],
+      },
+      CatalogProductListResponse: {
+        type: "array",
+        items: { $ref: "#/components/schemas/CatalogProductResponse" },
+      },
+      CatalogErrorResponse: {
+        type: "object",
+        required: ["message"],
+        properties: {
+          message: { type: "string" },
+        },
+      },
+      CreateCatalogProductRequest: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string", minLength: 1 },
+        },
+      },
+      AddCatalogVariantRequest: {
+        type: "object",
+        properties: {
+          size: { type: "string", minLength: 1 },
+          color: { type: "string", minLength: 1 },
+          design: { type: "string", minLength: 1 },
+          material: { type: "string", minLength: 1 },
+        },
+      },
+      AddCatalogPresentationRequest: {
+        type: "object",
+        required: ["packagingType", "unitsPerPresentation", "soldOnlyComplete"],
+        properties: {
+          packagingType: catalogPackagingType,
+          unitsPerPresentation: { type: "integer", minimum: 1 },
+          soldOnlyComplete: { type: "boolean" },
+        },
+      },
+      UpdateCatalogPresentationPricesRequest: {
+        type: "object",
+        properties: {
+          sellingPriceCentavos: { type: "integer", minimum: 0 },
+          costCentavos: { type: "integer", minimum: 0 },
+        },
+      },
     },
     securitySchemes: {
       bearerAuth: {
@@ -447,6 +703,27 @@ export function createOpenApiDocument() {
       },
       [acceptStaffInvitationRoute.path]: {
         [acceptStaffInvitationRoute.method]: createAcceptStaffInvitationOperation(),
+      },
+      [listCatalogRoute.path]: {
+        [listCatalogRoute.method]: createCatalogOperation(listCatalogRoute),
+        [createCatalogProductRoute.method]: createCatalogOperation(createCatalogProductRoute),
+      },
+      [getCatalogProductRoute.path]: {
+        [getCatalogProductRoute.method]: createCatalogOperation(getCatalogProductRoute, ["productId"]),
+      },
+      [addCatalogVariantRoute.path]: {
+        [addCatalogVariantRoute.method]: createCatalogOperation(addCatalogVariantRoute, ["productId"]),
+      },
+      [addCatalogPresentationRoute.path]: {
+        [addCatalogPresentationRoute.method]: createCatalogOperation(addCatalogPresentationRoute, [
+          "variantId",
+        ]),
+      },
+      [updateCatalogPresentationPricesRoute.path]: {
+        [updateCatalogPresentationPricesRoute.method]: createCatalogOperation(
+          updateCatalogPresentationPricesRoute,
+          ["presentationId"],
+        ),
       },
     },
     components: createComponents(),
