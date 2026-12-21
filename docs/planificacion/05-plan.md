@@ -1,6 +1,6 @@
 # Plan por etapas
 
-**Etapa actual: preparación técnica con autorización comercial parcial.** El usuario autorizó el desarrollo comercial comenzando solo por catálogo e inventario (backend); los demás módulos comerciales, el despliegue y las migraciones de base real siguen sin autorizar. El orden es una propuesta, no un cronograma aprobado. El siguiente paso es validar una compra real desde la recepción hasta la primera venta por unidad.
+**Etapa actual: preparación técnica con autorización comercial parcial.** El usuario autorizó el desarrollo comercial para catálogo e inventario (backend) y clientes (backend); pedidos, cotizaciones, compras, precios, ventas, el despliegue y las migraciones de base real siguen sin autorizar. El orden es una propuesta, no un cronograma aprobado. El siguiente paso es validar una compra real desde la recepción hasta la primera venta por unidad.
 
 ## Decisiones confirmadas en las últimas rondas
 
@@ -35,7 +35,7 @@ Esta tabla conserva solo las decisiones abiertas.
 
 ## Reglas de desarrollo
 
-La preparación incluye el Manager, un proyecto de pruebas y el linter. Ver [Reglas de desarrollo](08-desarrollo.md) y [AGENTS.md](../../AGENTS.md). Los módulos comerciales se iniciarán después.
+La preparación incluye el Manager, un proyecto de pruebas y el linter. Ver [Reglas de desarrollo](08-desarrollo.md) y [AGENTS.md](../../AGENTS.md). Los módulos comerciales autorizados son catálogo, inventario y clientes (backend).
 
 ## Entregas propuestas después de validar las reglas
 
