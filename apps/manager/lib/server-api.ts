@@ -73,18 +73,37 @@ export const API_BASE = resolveApiBase();
 
 type TimedResponse = {
   status: number;
-  body: string;
+  text: () => Promise<string>;
+  close: () => void;
 };
 
-async function requestWithTimeout(url: string, init: RequestInit): Promise<TimedResponse> {
+async function openTimedRequest(url: string, init: RequestInit): Promise<TimedResponse> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const clear = () => {
+    clearTimeout(timer);
+  };
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
-    const body = await response.text();
-    return { status: response.status, body };
-  } finally {
-    clearTimeout(timer);
+    return {
+      status: response.status,
+      text: async () => {
+        try {
+          return await response.text();
+        } finally {
+          clear();
+        }
+      },
+      close: () => {
+        clear();
+        if (response.body) {
+          void response.body.cancel().catch(() => {});
+        }
+      },
+    };
+  } catch (error) {
+    clear();
+    throw error;
   }
 }
 
@@ -98,19 +117,21 @@ function parseJsonOrNull(body: string): unknown {
 
 export async function loadSessionState(base: string): Promise<SessionState> {
   try {
-    const response = await requestWithTimeout(`${base}/api/auth/get-session`, {
+    const response = await openTimedRequest(`${base}/api/auth/get-session`, {
       method: "GET",
       credentials: "include",
       cache: "no-store",
       redirect: "error",
     });
     if (response.status === 401) {
+      response.close();
       return { result: "needs-session", user: null };
     }
     if (response.status !== 200) {
+      response.close();
       return { result: "unavailable", user: null };
     }
-    const data: unknown = JSON.parse(response.body);
+    const data: unknown = JSON.parse(await response.text());
     if (data === null) {
       return { result: "needs-session", user: null };
     }
@@ -140,22 +161,25 @@ export async function loadSession(base: string): Promise<SessionResult> {
 
 export async function loadStaffProfile(base: string): Promise<StaffProfileResult> {
   try {
-    const response = await requestWithTimeout(`${base}/api/staff/me`, {
+    const response = await openTimedRequest(`${base}/api/staff/me`, {
       method: "GET",
       credentials: "include",
       cache: "no-store",
       redirect: "error",
     });
     if (response.status === 401) {
+      response.close();
       return { status: "needs-session" };
     }
     if (response.status === 403) {
+      response.close();
       return { status: "forbidden" };
     }
     if (response.status !== 200) {
+      response.close();
       return { status: "unavailable" };
     }
-    const data: unknown = JSON.parse(response.body);
+    const data: unknown = JSON.parse(await response.text());
     if (!isRecord(data) || typeof data.userId !== "string" || !Array.isArray(data.roles)) {
       return { status: "unavailable" };
     }
@@ -192,14 +216,16 @@ export async function checkStaffAccess(base: string): Promise<StaffAccessResult>
 
 export async function signOut(base: string): Promise<boolean> {
   try {
-    const response = await requestWithTimeout(`${base}/api/auth/sign-out`, {
+    const response = await openTimedRequest(`${base}/api/auth/sign-out`, {
       method: "POST",
       credentials: "include",
       redirect: "error",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
-    return response.status === 200 || response.status === 401;
+    const status = response.status;
+    response.close();
+    return status === 200 || status === 401;
   } catch {
     return false;
   }
@@ -211,7 +237,7 @@ export async function signInWithEmail(
   password: string,
 ): Promise<SignInOutcome> {
   try {
-    const response = await requestWithTimeout(`${base}/api/auth/sign-in/email`, {
+    const response = await openTimedRequest(`${base}/api/auth/sign-in/email`, {
       method: "POST",
       credentials: "include",
       redirect: "error",
@@ -219,7 +245,7 @@ export async function signInWithEmail(
       body: JSON.stringify({ email, password }),
     });
     if (response.status === 200) {
-      const payload: unknown = parseJsonOrNull(response.body);
+      const payload: unknown = parseJsonOrNull(await response.text());
       if (!isRecord(payload) || !isRecord(payload.user) || typeof payload.user.id !== "string") {
         return "unavailable";
       }
@@ -229,13 +255,15 @@ export async function signInWithEmail(
       const signedOut = await signOut(base);
       return signedOut ? "unverified" : "sign-out-failed";
     }
-    if (response.status === 403) {
+    const status = response.status;
+    response.close();
+    if (status === 403) {
       return "unverified";
     }
-    if (response.status === 400 || response.status === 401) {
+    if (status === 400 || status === 401) {
       return "invalid-credentials";
     }
-    if (response.status === 429) {
+    if (status === 429) {
       return "rate-limited";
     }
     return "unavailable";

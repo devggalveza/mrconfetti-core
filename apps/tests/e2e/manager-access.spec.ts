@@ -208,6 +208,35 @@ async function openMockApi(page: Page, options: MockApiOptions) {
   return { state, counts };
 }
 
+async function installStalledBody(page: Page, path: string, status: number) {
+  await page.addInitScript(
+    ({ path, status }) => {
+      const originalFetch = window.fetch.bind(window);
+      const stalledFetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+        if (url.endsWith(path) && method !== "OPTIONS") {
+          const encoder = new TextEncoder();
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode('{"userId":"user-1"'));
+              init?.signal?.addEventListener("abort", () => {
+                controller.error(new DOMException("Aborted", "AbortError"));
+              });
+            },
+          });
+          return Promise.resolve(
+            new Response(stream, { status, headers: { "content-type": "application/json" } }),
+          );
+        }
+        return originalFetch(input, init);
+      };
+      window.fetch = Object.assign(stalledFetch, { preconnect: window.fetch.preconnect });
+    },
+    { path, status },
+  );
+}
+
 async function fetchLog(page: Page) {
   return page.evaluate(() => window.__managerFetchLog ?? []);
 }
@@ -607,29 +636,7 @@ test("treats a timed-out staff profile request as a retryable failure", async ({
 
 test("treats a stalled staff profile response body as a retryable failure", async ({ page }) => {
   test.setTimeout(20_000);
-  await page.addInitScript(() => {
-    const originalFetch = window.fetch.bind(window);
-    const stalledFetch = (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-      if (url.endsWith("/api/staff/me") && method !== "OPTIONS") {
-        const encoder = new TextEncoder();
-        const stream = new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(encoder.encode('{"userId":"user-1"'));
-            init?.signal?.addEventListener("abort", () => {
-              controller.error(new DOMException("Aborted", "AbortError"));
-            });
-          },
-        });
-        return Promise.resolve(
-          new Response(stream, { status: 200, headers: { "content-type": "application/json" } }),
-        );
-      }
-      return originalFetch(input, init);
-    };
-    window.fetch = Object.assign(stalledFetch, { preconnect: window.fetch.preconnect });
-  });
+  await installStalledBody(page, "/api/staff/me", 200);
   await page.route(SESSION_PATH, async (route) => {
     if (route.request().method() === "OPTIONS") {
       await fulfillPreflight(route);
@@ -653,6 +660,72 @@ test("treats a stalled staff profile response body as a retryable failure", asyn
   await expect(page.getByRole("link", { name: "Mi perfil" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
 });
+
+test("treats a sign-out with a stalled response body as signed out", async ({ page }) => {
+  test.setTimeout(20_000);
+  await installStalledBody(page, "/api/auth/sign-out", 200);
+  await openMockApi(page, {
+    user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+    signedIn: true,
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
+  await page.getByRole("button", { name: "Cerrar sesión" }).click();
+
+  await expect(page).toHaveURL(/\/login$/, { timeout: 8_000 });
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
+});
+
+test("classifies a sign-in rejection with a stalled response body as invalid credentials", async ({ page }) => {
+  test.setTimeout(20_000);
+  await installStalledBody(page, "/api/auth/sign-in/email", 401);
+  await openMockApi(page, {
+    user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+  });
+
+  await page.goto("/login");
+  await page.getByLabel("Correo electrónico").fill("member@example.test");
+  await page.getByLabel("Contraseña").fill("wrong-password");
+  await page.getByRole("button", { name: "Iniciar sesión" }).click();
+
+  await expect(page.getByText("Correo o contraseña incorrectos.")).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByText("No pudimos conectar con el servicio. Intentá nuevamente.")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
+});
+
+for (const scenario of [
+  {
+    name: "an unauthenticated",
+    status: 401,
+    url: /\/login$/,
+    heading: "Iniciar sesión",
+  },
+  {
+    name: "a forbidden",
+    status: 403,
+    url: /\/sin-acceso$/,
+    heading: "Sin acceso",
+  },
+] as const) {
+  test(`uses ${scenario.name} staff profile status immediately with a stalled response body`, async ({ page }) => {
+    test.setTimeout(20_000);
+    await installStalledBody(page, "/api/staff/me", scenario.status);
+    await openMockApi(page, {
+      user: { id: "user-1", email: "member@example.test", emailVerified: true, name: "Persona" },
+      signedIn: true,
+    });
+
+    await page.goto("/");
+
+    await expect(page).toHaveURL(scenario.url, { timeout: 8_000 });
+    await expect(page.getByRole("heading", { name: scenario.heading })).toBeVisible();
+    await expect(page.getByText("No pudimos verificar tu acceso. Intentá nuevamente.")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toHaveCount(0);
+  });
+}
 
 for (const scenario of [
   { name: "a network failure", failure: "network" },
