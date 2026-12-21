@@ -1,12 +1,12 @@
 # Persistencia: modelo y convenciones
 
-**Estado: preparación técnica.** Ya están definidas y probadas las convenciones de valores y las reglas técnicas de integridad en SQLite. El acceso interno del personal y la persistencia del catálogo suman esquemas Drizzle y migraciones SQL de desarrollo aisladas en `packages/db/src/staff/` y `packages/db/src/catalog/`, sin historial de migraciones aplicado, ni base de datos real. Inventario, pedidos, compras, precios, clientes y ventas siguen sin tablas. Este documento describe lo implementado; no es una política de negocio.
+**Estado: preparación técnica.** Ya están definidas y probadas las convenciones de valores y las reglas técnicas de integridad en SQLite. El acceso interno del personal, el catálogo y el inventario suman esquemas Drizzle y migraciones SQL de desarrollo aisladas en `packages/db/src/staff/`, `packages/db/src/catalog/` y `packages/db/src/inventory/`, sin historial de migraciones aplicado, ni base de datos real. Pedidos, compras, precios, clientes y ventas siguen sin tablas. Este documento describe lo implementado; no es una política de negocio.
 
 ## Camino rápido
 
 1. Importá los esquemas de valores desde `@mrconfetti-core/db/conventions`.
 2. Usá `@mrconfetti-core/db` solo si el entorno está configurado; importarlo valida `DATABASE_URL` y el resto del entorno del servidor.
-3. Para los esquemas Drizzle existentes importá los archivos concretos (`@mrconfetti-core/db/schema/task`, `@mrconfetti-core/db/schema/auth`), el esquema aislado del personal desde `@mrconfetti-core/db/staff/schema` y el del catálogo desde `@mrconfetti-core/db/catalog/schema`.
+3. Para los esquemas Drizzle existentes importá los archivos concretos (`@mrconfetti-core/db/schema/task`, `@mrconfetti-core/db/schema/auth`), el esquema aislado del personal desde `@mrconfetti-core/db/staff/schema`, el del catálogo desde `@mrconfetti-core/db/catalog/schema` y el del inventario desde `@mrconfetti-core/db/inventory/schema`.
 4. Comprobá el comportamiento con las pruebas de `apps/tests` (ver [Pruebas que sostienen estas reglas](#pruebas-que-sostienen-estas-reglas)).
 
 ## Convenciones de valores (implementadas)
@@ -49,6 +49,8 @@ CalendarDateSchema.parse("2024-02-29");
 | `@mrconfetti-core/db/staff/schema` | `packages/db/src/staff/schema.ts` | Tablas Drizzle aisladas del personal que referencian `user` |
 | `@mrconfetti-core/db/catalog/schema` | `packages/db/src/catalog/schema.ts` | Tablas Drizzle aisladas del catálogo |
 | `@mrconfetti-core/db/catalog/catalog` | `packages/db/src/catalog/catalog.ts` | Funciones de dominio del catálogo con cliente libsql explícito |
+| `@mrconfetti-core/db/inventory/schema` | `packages/db/src/inventory/schema.ts` | Tablas Drizzle aisladas del inventario |
+| `@mrconfetti-core/db/inventory/inventory` | `packages/db/src/inventory/inventory.ts` | Funciones de dominio del inventario con cliente libsql explícito |
 
 El índice `packages/db/src/schema/index.ts` existe pero no es un subpath público: `@mrconfetti-core/db/schema` no resuelve. Importá los archivos concretos. Las pruebas de `apps/tests` importan el módulo de convenciones por ruta relativa (`../../../packages/db/src/conventions`) porque ese proyecto no depende de `@mrconfetti-core/db`.
 
@@ -70,6 +72,17 @@ Tablas: `staff_bootstrap_history` (registro único e inmutable del primer alta, 
 | `packages/db/src/catalog/catalog.ts` | Operaciones de dominio con validación Zod, transacciones explícitas, `PRAGMA foreign_keys` y códigos de error tipados. |
 
 Tablas: `catalog_product` (nombre descriptivo), `catalog_variant` (tamaño, color, diseño y material opcionales, con combinación única por producto) y `catalog_presentation` (empaque cerrado o unidades sueltas, unidades por presentación positivas y marca de venta solo completa). Las referencias usan `ON DELETE RESTRICT`. Guarda precio de venta y costo en centavos como datos, sin fórmulas, redondeo, promociones ni flete; las lecturas de venta excluyen el costo y las de administración lo incluyen. No implementa formato de código interno, kits, apertura de bolsas, ubicaciones, conteos ni reglas de borrado.
+
+## Esquema aislado del inventario (desarrollo)
+
+| Archivo | Rol |
+| --- | --- |
+| `packages/db/src/inventory/001-inventory.sql` | Migración SQL aditiva e idempotente para SQLite/libSQL de desarrollo; no es historial Drizzle ni se aplicó a una base real. |
+| `packages/db/src/inventory/002-movement-idempotency.sql` | Migración SQL aditiva e idempotente para la clave de idempotencia de movimientos; se aplica después de `001-inventory.sql`. |
+| `packages/db/src/inventory/schema.ts` | Esquema Drizzle tipado de las tablas del inventario. |
+| `packages/db/src/inventory/inventory.ts` | Operaciones de dominio con validación Zod, transacciones explícitas, `PRAGMA foreign_keys` y códigos de error tipados. |
+
+Tablas: `inventory_stock_movement` (libro de movimientos de solo agregado con recepción, ajuste direccional con motivo obligatorio, reserva y liberación de reserva; una sola bodega) y `inventory_movement_idempotency` (clave UUID única global asociada uno a uno con un movimiento). La clave se inserta en la misma transacción que el movimiento y la referencia usa `ON DELETE RESTRICT`; el libro no admite actualizaciones ni borrados desde el dominio. La validación de existencias impide reservar más que lo disponible, liberar más que lo reservado y ajustar por debajo de lo reservado. No implementa vencimiento de reservas, disparadores de la tienda en línea, apertura de bolsas, kits, ubicaciones ni conteos.
 
 ## Mapeo a SQLite (estado actual)
 
@@ -125,8 +138,8 @@ Reglas técnicas acordadas en el ejemplo:
 | Tema | Estado |
 | --- | --- |
 | Producción | El ejemplo aislado en `:memory:` no demuestra el comportamiento del cliente libsql/Turso ni de una base real. |
-| Migraciones | No hay historial de migraciones aplicado ni se ejecutaron `db:generate`, `db:push` o `db:migrate`. Existen migraciones SQL de desarrollo aisladas del personal en `packages/db/src/staff/001-staff.sql` y del catálogo en `packages/db/src/catalog/001-catalog.sql`, no aplicadas a una base real. |
-| Políticas comerciales | La persistencia del catálogo está implementada como desarrollo aislado (sin HTTP ni inventario). Inventario, pedidos, compras, precios, clientes y ventas siguen pendientes; estas convenciones no fijan reglas de negocio. |
+| Migraciones | No hay historial de migraciones aplicado ni se ejecutaron `db:generate`, `db:push` o `db:migrate`. Existen migraciones SQL de desarrollo aisladas del personal en `packages/db/src/staff/001-staff.sql`, del catálogo en `packages/db/src/catalog/001-catalog.sql` y del inventario en `packages/db/src/inventory/001-inventory.sql` y `packages/db/src/inventory/002-movement-idempotency.sql`, no aplicadas a una base real. |
+| Políticas comerciales | La persistencia de catálogo e inventario está implementada como desarrollo aislado; pedidos, compras, precios, clientes y ventas siguen pendientes; estas convenciones no fijan reglas de negocio. |
 | Redondeo | **Pendiente.** `decimalStringToCentavos` no redondea: rechaza más de dos decimales. Las fórmulas y el redondeo de precios siguen abiertos ([Compras y precios](06-compras-precios.md)). |
 | Zona horaria | **Pendiente.** Se guardan instantes UTC y fechas de calendario sin zona; no hay regla confirmada sobre la zona horaria de negocio (vencimientos, cortes diarios ni reservas). |
 | Reglas de borrado | **Pendiente.** No hay política confirmada de borrado lógico, retención o histórico para datos comerciales. `ON DELETE RESTRICT` es solo el comportamiento del ejemplo aislado. |
@@ -140,6 +153,8 @@ Reglas técnicas acordadas en el ejemplo:
 | `apps/tests/integration/staff-schema.test.ts` | Migración aislada del personal: preservación, paridad Drizzle/SQL, historial bootstrap inmutable con cuenta verificada, invitaciones de 24 horas, reactivación con invitación nueva aceptada tras la baja, roles y auditoría sin tokens en SQLite `:memory:` |
 | `apps/tests/integration/catalog-schema.test.ts` | Migración aislada del catálogo: preservación, paridad Drizzle/SQL, restricciones `check`, combinación única de variantes y claves foráneas `RESTRICT` en SQLite `:memory:` |
 | `apps/tests/integration/catalog-products.test.ts` | Dominio del catálogo sobre SQLite temporal: productos, variantes, presentaciones, precio y costo, proyecciones sin costo para ventas, validación Zod y duplicados |
+| `apps/tests/integration/inventory-schema.test.ts` | Migración aislada del inventario: preservación, paridad Drizzle/SQL, restricciones `check`, clave de idempotencia única y claves foráneas `RESTRICT` en SQLite `:memory:` |
+| `apps/tests/integration/inventory-movements.test.ts` | Dominio del inventario sobre SQLite temporal: libro de movimientos, existencias derivadas, invariantes, idempotencia por clave y reintentos concurrentes |
 
 Se ejecutan con `bun run --cwd apps/tests test` (Vitest).
 

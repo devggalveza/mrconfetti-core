@@ -48,6 +48,10 @@ const ERROR_RESPONSES: Record<InventoryErrorCode, MappedInventoryError> = {
     status: 409,
     message: "Release exceeds currently reserved stock",
   },
+  IDEMPOTENCY_KEY_CONFLICT: {
+    status: 409,
+    message: "Idempotency key already used with a different request",
+  },
   FOREIGN_KEYS_DISABLED: { status: 500, message: "Internal server error" },
   CONCURRENCY_CONFLICT: { status: 409, message: "Conflict" },
   PERSISTENCE_FAILED: { status: 500, message: "Internal server error" },
@@ -86,6 +90,11 @@ export function registerInventoryRoutes(
         return c.json({ message: mapped.message }, mapped.status);
       }
     },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+    },
   );
 
   app.openapi(
@@ -97,16 +106,23 @@ export function registerInventoryRoutes(
       }
       const { presentationId } = c.req.valid("param");
       const body = c.req.valid("json");
+      const headers = c.req.valid("header");
       try {
         const movement = await recordStockMovement({
           ...body,
           presentationId,
           actorId: userId,
+          idempotencyKey: headers["idempotency-key"],
         });
         return c.json(movement, 201);
       } catch (error) {
         const mapped = mapInventoryError(error);
         return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
       }
     },
   );
