@@ -1,5 +1,15 @@
 import { auth } from "@mrconfetti-core/auth";
 import { db } from "@mrconfetti-core/db";
+import {
+  addPresentation,
+  addVariant,
+  createProduct,
+  getProductForAdministration,
+  getProductForSales,
+  listCatalogForAdministration,
+  listCatalogForSales,
+  updatePresentationPrices,
+} from "@mrconfetti-core/db/catalog/catalog";
 import { acceptStaffInvitation, createStaffInvitation } from "@mrconfetti-core/db/staff/invitations";
 import { deactivateStaffMember } from "@mrconfetti-core/db/staff/lifecycle";
 import { env, parseManagerOrigin } from "@mrconfetti-core/env/server";
@@ -8,6 +18,7 @@ import { createApp } from "./app";
 import { createStaffLookup } from "./lib/staff-lookup";
 
 const staffClient = db.$client;
+const catalogClient = db.$client;
 
 const app = createApp({
   corsOrigin: env.CORS_ORIGIN,
@@ -20,6 +31,18 @@ const app = createApp({
   deactivateStaffMember: (input) => deactivateStaffMember(staffClient, input),
   createStaffInvitation: (input) => createStaffInvitation(staffClient, input),
   acceptStaffInvitation: (input) => acceptStaffInvitation(staffClient, input),
+  listCatalog: (projection) =>
+    projection === "administration"
+      ? listCatalogForAdministration(catalogClient)
+      : listCatalogForSales(catalogClient),
+  getProduct: (productId, projection) =>
+    projection === "administration"
+      ? getProductForAdministration(catalogClient, productId)
+      : getProductForSales(catalogClient, productId),
+  createProduct: (input) => createProduct(catalogClient, input),
+  addVariant: (input) => addVariant(catalogClient, input),
+  addPresentation: (input) => addPresentation(catalogClient, input),
+  updatePresentationPrices: (input) => updatePresentationPrices(catalogClient, input),
 });
 
 export default app;

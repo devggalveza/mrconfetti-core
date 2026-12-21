@@ -4,6 +4,15 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 
 import type { StaffLookup } from "./lib/staff-authorization";
+import {
+  registerCatalogRoutes,
+  type CatalogLister,
+  type CatalogPresentationCreator,
+  type CatalogPresentationPriceUpdater,
+  type CatalogProductCreator,
+  type CatalogProductReader,
+  type CatalogVariantCreator,
+} from "./modules/catalog";
 import { registerPrivateRoutes, type SessionLookup } from "./modules/private";
 import {
   registerStaffRoutes,
@@ -26,6 +35,12 @@ export type CreateAppDependencies = {
   deactivateStaffMember?: StaffDeactivation;
   createStaffInvitation?: StaffInvitationCreator;
   acceptStaffInvitation?: StaffInvitationAcceptor;
+  listCatalog?: CatalogLister;
+  getProduct?: CatalogProductReader;
+  createProduct?: CatalogProductCreator;
+  addVariant?: CatalogVariantCreator;
+  addPresentation?: CatalogPresentationCreator;
+  updatePresentationPrices?: CatalogPresentationPriceUpdater;
 };
 
 const denyAllStaffLookup: StaffLookup = async () => null;
@@ -40,6 +55,10 @@ const unavailableStaffInvitationCreation: StaffInvitationCreator = async () => {
 
 const unavailableStaffInvitationAcceptance: StaffInvitationAcceptor = async () => {
   throw new Error("Staff invitation acceptance is unavailable");
+};
+
+const unavailableCatalogOperation = async (): Promise<never> => {
+  throw new Error("Catalog is unavailable");
 };
 
 function normalizeOrigin(value: string, message: string): string {
@@ -71,6 +90,12 @@ export function createApp({
   deactivateStaffMember = unavailableStaffDeactivation,
   createStaffInvitation = unavailableStaffInvitationCreation,
   acceptStaffInvitation = unavailableStaffInvitationAcceptance,
+  listCatalog = unavailableCatalogOperation,
+  getProduct = unavailableCatalogOperation,
+  createProduct = unavailableCatalogOperation,
+  addVariant = unavailableCatalogOperation,
+  addPresentation = unavailableCatalogOperation,
+  updatePresentationPrices = unavailableCatalogOperation,
 }: CreateAppDependencies) {
   const resolvedCorsOrigin = normalizeOrigin(corsOrigin, "Invalid CORS origin");
   const resolvedManagerOrigin = normalizeOrigin(managerOrigin, "Invalid manager origin");
@@ -82,7 +107,7 @@ export function createApp({
     "/*",
     cors({
       origin: allowedOrigins,
-      allowMethods: ["GET", "POST", "OPTIONS"],
+      allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
       allowHeaders: ["Content-Type", "Authorization"],
       credentials: true,
     }),
@@ -100,6 +125,16 @@ export function createApp({
     createStaffInvitation,
     acceptStaffInvitation,
     managerOrigin: resolvedManagerOrigin,
+  });
+  registerCatalogRoutes(openApiApp, {
+    getSession: auth.getSession,
+    getStaffMembership,
+    listCatalog,
+    getProduct,
+    createProduct,
+    addVariant,
+    addPresentation,
+    updatePresentationPrices,
   });
   registerSystemDocumentation(openApiApp);
   app.route("/", openApiApp);

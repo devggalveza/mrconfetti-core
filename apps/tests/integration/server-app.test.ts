@@ -55,6 +55,11 @@ describe("default server application", () => {
       "/api/staff/members/{userId}/deactivate",
       "/api/staff/invitations",
       "/api/staff/invitations/accept",
+      "/api/catalog/products",
+      "/api/catalog/products/{productId}",
+      "/api/catalog/products/{productId}/variants",
+      "/api/catalog/variants/{variantId}/presentations",
+      "/api/catalog/presentations/{presentationId}/prices",
     ]);
     expect(document).toEqual(createOpenApiDocument());
     expect(document.paths[healthRoute.path][healthRoute.method].tags).toEqual(healthRoute.tags);
@@ -264,6 +269,11 @@ describe("createApp", () => {
       "/api/staff/members/{userId}/deactivate",
       "/api/staff/invitations",
       "/api/staff/invitations/accept",
+      "/api/catalog/products",
+      "/api/catalog/products/{productId}",
+      "/api/catalog/products/{productId}/variants",
+      "/api/catalog/variants/{variantId}/presentations",
+      "/api/catalog/presentations/{presentationId}/prices",
     ]);
 
     const cors = await app.request("/health", {
