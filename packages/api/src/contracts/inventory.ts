@@ -10,6 +10,7 @@ const InventoryQuantitySchema = z.number().int().min(1).max(Number.MAX_SAFE_INTE
 const InventoryNonNegativeIntegerSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const InventoryTimestampSchema = z.number().int().min(0);
 const InventoryReasonSchema = z.string().trim().min(1);
+const InventoryIdempotencyKeySchema = z.uuid();
 
 export const InventoryMovementKindSchema = z.enum([
   "receipt",
@@ -60,6 +61,10 @@ export type InventoryErrorResponse = z.infer<typeof InventoryErrorResponseSchema
 
 export const InventoryPresentationParamsSchema = z.object({
   presentationId: InventoryIdSchema,
+});
+
+export const InventoryIdempotencyHeadersSchema = z.object({
+  "idempotency-key": InventoryIdempotencyKeySchema,
 });
 
 const movementBase = {
@@ -136,6 +141,7 @@ export const recordInventoryMovementRoute = {
   security: [{ bearerAuth: [] }],
   request: {
     params: InventoryPresentationParamsSchema,
+    headers: InventoryIdempotencyHeadersSchema,
     body: {
       required: true,
       ...jsonContent(RecordInventoryMovementBodySchema),

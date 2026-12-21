@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { getTableConfig } from "../../../packages/db/node_modules/drizzle-orm/sqlite-core/index.js";
 import { catalogPresentation } from "../../../packages/db/src/catalog/schema";
-import { inventoryStockMovement } from "../../../packages/db/src/inventory/schema";
+import {
+  inventoryMovementIdempotency,
+  inventoryStockMovement,
+} from "../../../packages/db/src/inventory/schema";
 
 const CATALOG_SQL = readFileSync(
   new URL("../../../packages/db/src/catalog/001-catalog.sql", import.meta.url),
@@ -13,6 +16,10 @@ const CATALOG_SQL = readFileSync(
 );
 const INVENTORY_SQL = readFileSync(
   new URL("../../../packages/db/src/inventory/001-inventory.sql", import.meta.url),
+  "utf8",
+);
+const INVENTORY_IDEMPOTENCY_SQL = readFileSync(
+  new URL("../../../packages/db/src/inventory/002-movement-idempotency.sql", import.meta.url),
   "utf8",
 );
 const PRODUCT_ID = "11111111-1111-4111-8111-111111111111";
@@ -27,6 +34,7 @@ function createDatabase(): DatabaseSync {
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(CATALOG_SQL);
   db.exec(INVENTORY_SQL);
+  db.exec(INVENTORY_IDEMPOTENCY_SQL);
   return db;
 }
 
@@ -102,6 +110,7 @@ describe("inventory development schema migration", () => {
     const before = rows(db, "SELECT * FROM inventory_stock_movement ORDER BY id");
 
     db.exec(INVENTORY_SQL);
+    db.exec(INVENTORY_IDEMPOTENCY_SQL);
 
     expect(rows(db, "SELECT * FROM inventory_stock_movement ORDER BY id")).toEqual(before);
     expect(rows(db, "SELECT id FROM catalog_presentation").map((row) => String(row.id))).toEqual([
@@ -112,73 +121,85 @@ describe("inventory development schema migration", () => {
         db,
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'inventory_%' ORDER BY name",
       ).map((row) => String(row.name)),
-    ).toEqual(["inventory_stock_movement"]);
+    ).toEqual(["inventory_movement_idempotency", "inventory_stock_movement"]);
   });
 
-  it("keeps the Drizzle table aligned with SQL columns, primary keys, references and indexes", () => {
-    const definition = getTableConfig(inventoryStockMovement);
-    const columns = rows(db, `PRAGMA table_info(${definition.name})`);
+  it("keeps the Drizzle tables aligned with SQL columns, primary keys, references and indexes", () => {
+    for (const table of [inventoryStockMovement, inventoryMovementIdempotency]) {
+      const definition = getTableConfig(table);
+      const columns = rows(db, `PRAGMA table_info(${definition.name})`);
 
-    expect(
-      columns.map((row) => [
-        String(row.name),
-        String(row.type),
-        Number(row.notnull) === 1,
-        Number(row.pk) > 0,
-      ]),
-    ).toEqual(
-      definition.columns.map((column) => [
-        column.name,
-        column.dataType === "string" ? "TEXT" : "INTEGER",
-        column.notNull,
-        column.primary,
-      ]),
-    );
-    expect(
-      columns.filter((row) => Number(row.pk) > 0).map((row) => String(row.name)),
-    ).toEqual(definition.columns.filter((column) => column.primary).map((column) => column.name));
+      expect(
+        columns.map((row) => [
+          String(row.name),
+          String(row.type),
+          Number(row.notnull) === 1,
+          Number(row.pk) > 0,
+        ]),
+      ).toEqual(
+        definition.columns.map((column) => [
+          column.name,
+          column.dataType === "string" ? "TEXT" : "INTEGER",
+          column.notNull,
+          column.primary,
+        ]),
+      );
+      expect(
+        columns.filter((row) => Number(row.pk) > 0).map((row) => String(row.name)),
+      ).toEqual(definition.columns.filter((column) => column.primary).map((column) => column.name));
 
-    const actualForeignKeys = rows(db, `PRAGMA foreign_key_list(${definition.name})`)
-      .map((row) => [
-        String(row.from),
-        String(row.table),
-        String(row.to),
-        String(row.on_delete),
-        String(row.on_update),
-      ])
-      .sort();
-    const expectedForeignKeys = definition.foreignKeys
-      .map((foreignKey) => {
-        const reference = foreignKey.reference();
-        return [
-          reference.columns[0]?.name ?? "",
-          getTableConfig(reference.foreignTable).name,
-          reference.foreignColumns[0]?.name ?? "",
-          (foreignKey.onDelete ?? "no action").toUpperCase(),
-          (foreignKey.onUpdate ?? "no action").toUpperCase(),
-        ];
-      })
-      .sort();
-    expect(actualForeignKeys).toEqual(expectedForeignKeys);
-    expect(actualForeignKeys[0]?.[1]).toBe(getTableConfig(catalogPresentation).name);
+      const actualForeignKeys = rows(db, `PRAGMA foreign_key_list(${definition.name})`)
+        .map((row) => [
+          String(row.from),
+          String(row.table),
+          String(row.to),
+          String(row.on_delete),
+          String(row.on_update),
+        ])
+        .sort();
+      const expectedForeignKeys = definition.foreignKeys
+        .map((foreignKey) => {
+          const reference = foreignKey.reference();
+          return [
+            reference.columns[0]?.name ?? "",
+            getTableConfig(reference.foreignTable).name,
+            reference.foreignColumns[0]?.name ?? "",
+            (foreignKey.onDelete ?? "no action").toUpperCase(),
+            (foreignKey.onUpdate ?? "no action").toUpperCase(),
+          ];
+        })
+        .sort();
+      expect(actualForeignKeys).toEqual(expectedForeignKeys);
 
-    expect(
-      rows(db, `PRAGMA index_list(${definition.name})`)
-        .filter((row) => String(row.name).endsWith("_idx"))
-        .map((row) => [String(row.name), Number(row.unique) === 1])
-        .sort(),
-    ).toEqual(
-      definition.indexes.map((index) => [index.config.name, index.config.unique] as const).sort(),
-    );
-    for (const index of definition.indexes) {
-      const simpleColumns = index.config.columns.filter((column) => "name" in column);
-      if (simpleColumns.length === index.config.columns.length) {
-        expect(rows(db, `PRAGMA index_info(${index.config.name})`).map((row) => String(row.name))).toEqual(
-          simpleColumns.map((column) => column.name),
-        );
+      expect(
+        rows(db, `PRAGMA index_list(${definition.name})`)
+          .filter((row) => String(row.name).endsWith("_idx"))
+          .map((row) => [String(row.name), Number(row.unique) === 1])
+          .sort(),
+      ).toEqual(
+        definition.indexes.map((index) => [index.config.name, index.config.unique] as const).sort(),
+      );
+      for (const index of definition.indexes) {
+        const simpleColumns = index.config.columns.filter((column) => "name" in column);
+        if (simpleColumns.length === index.config.columns.length) {
+          expect(
+            rows(db, `PRAGMA index_info(${index.config.name})`).map((row) => String(row.name)),
+          ).toEqual(simpleColumns.map((column) => column.name));
+        }
       }
+      expect(definition.checks.length).toBeGreaterThan(0);
     }
-    expect(definition.checks.length).toBeGreaterThan(0);
+
+    expect(
+      rows(db, `PRAGMA foreign_key_list(${getTableConfig(inventoryStockMovement).name})`).map(
+        (row) => String(row.table),
+      ),
+    ).toEqual([getTableConfig(catalogPresentation).name]);
+    expect(
+      rows(db, `PRAGMA foreign_key_list(${getTableConfig(inventoryMovementIdempotency).name})`).map(
+        (row) => String(row.table),
+      ),
+    ).toEqual([getTableConfig(inventoryStockMovement).name]);
   });
 
   it("enforces movement checks and restrictive catalog references", () => {
@@ -226,5 +247,56 @@ describe("inventory development schema migration", () => {
     reject(db, "DELETE FROM catalog_presentation WHERE id = ?", PRESENTATION_ID);
     reject(db, "DELETE FROM catalog_variant WHERE id = ?", VARIANT_ID);
     reject(db, "DELETE FROM catalog_product WHERE id = ?", PRODUCT_ID);
+  });
+
+  it("enforces idempotency keys and restrictive movement references", () => {
+    insertPresentation(db);
+    insertMovement(db, { id: MOVEMENT_ID });
+    run(
+      db,
+      "INSERT INTO inventory_movement_idempotency (idempotency_key, movement_id) VALUES (?, ?)",
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      MOVEMENT_ID,
+    );
+
+    const otherMovementId = "55555555-5555-4555-8555-555555555555";
+    insertMovement(db, { id: otherMovementId, quantity: 2 });
+    reject(
+      db,
+      "INSERT INTO inventory_movement_idempotency (idempotency_key, movement_id) VALUES (?, ?)",
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      otherMovementId,
+    );
+    reject(
+      db,
+      "INSERT INTO inventory_movement_idempotency (idempotency_key, movement_id) VALUES (?, ?)",
+      "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      MOVEMENT_ID,
+    );
+    reject(
+      db,
+      "INSERT INTO inventory_movement_idempotency (idempotency_key, movement_id) VALUES (?, ?)",
+      "",
+      otherMovementId,
+    );
+    reject(
+      db,
+      "INSERT INTO inventory_movement_idempotency (idempotency_key, movement_id) VALUES (?, ?)",
+      "not-a-uuid",
+      otherMovementId,
+    );
+    reject(
+      db,
+      "INSERT INTO inventory_movement_idempotency (idempotency_key, movement_id) VALUES (?, ?)",
+      "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+      otherMovementId,
+    );
+    reject(
+      db,
+      "INSERT INTO inventory_movement_idempotency (idempotency_key, movement_id) VALUES (?, ?)",
+      "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "99999999-9999-4999-8999-999999999999",
+    );
+    reject(db, "DELETE FROM inventory_stock_movement WHERE id = ?", MOVEMENT_ID);
   });
 });

@@ -213,7 +213,7 @@ type JsonRequestBody = {
 
 type ContractParameter = {
   name: string;
-  in: "path" | "query";
+  in: "path" | "query" | "header";
   required: boolean;
   schema: Record<string, unknown>;
 };
@@ -238,6 +238,7 @@ type ContractRouteDefinition = {
   request?: {
     params?: unknown;
     query?: unknown;
+    headers?: unknown;
     body?: JsonRequestBody;
   };
   responses: Record<number, ResponseConfig>;
@@ -349,10 +350,16 @@ function toOpenApiRequestBody(body: JsonRequestBody): OpenApiRequestBody {
   };
 }
 
+type ContractHeaderParameter = {
+  name: string;
+  schema: Record<string, unknown>;
+};
+
 function createContractOperation(
   route: ContractRouteDefinition,
   parameters: readonly string[] = [],
   queryParameters: readonly QueryParameterDefinition[] = [],
+  headers: readonly ContractHeaderParameter[] = [],
 ): ContractOperation {
   const responses = Object.fromEntries(
     Object.entries(route.responses).map(([status, response]) => [
@@ -377,6 +384,12 @@ function createContractOperation(
       in: "query" as const,
       required: parameter.required ?? false,
       schema: parameter.schema,
+    })),
+    ...headers.map((header) => ({
+      name: header.name,
+      in: "header" as const,
+      required: true,
+      schema: header.schema,
     })),
   ];
   if (resolvedParameters.length > 0) {
@@ -1056,9 +1069,12 @@ export function createOpenApiDocument() {
         ]),
       },
       [recordInventoryMovementRoute.path]: {
-        [recordInventoryMovementRoute.method]: createContractOperation(recordInventoryMovementRoute, [
-          "presentationId",
-        ]),
+        [recordInventoryMovementRoute.method]: createContractOperation(
+          recordInventoryMovementRoute,
+          ["presentationId"],
+          [],
+          [{ name: "Idempotency-Key", schema: { type: "string", format: "uuid" } }],
+        ),
       },
       [listCustomersRoute.path]: {
         [listCustomersRoute.method]: createContractOperation(listCustomersRoute, [], [
