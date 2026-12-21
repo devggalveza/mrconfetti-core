@@ -57,6 +57,7 @@ const ERROR_RESPONSES: Record<CustomerErrorCode, MappedCustomerError> = {
   INVALID_INPUT: { status: 400, message: "Invalid request" },
   INVALID_DATABASE_PATH: { status: 500, message: "Internal server error" },
   CUSTOMER_NOT_FOUND: { status: 404, message: "Customer not found" },
+  CUSTOMER_ARCHIVED: { status: 409, message: "Customer is archived" },
   ADDRESS_NOT_FOUND: { status: 404, message: "Customer delivery address not found" },
   FOREIGN_KEYS_DISABLED: { status: 500, message: "Internal server error" },
   CONCURRENCY_CONFLICT: { status: 409, message: "Conflict" },

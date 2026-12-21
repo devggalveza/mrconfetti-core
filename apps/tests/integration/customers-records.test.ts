@@ -204,6 +204,54 @@ describe("customer persistence lifecycle", () => {
     await expect(getCustomer(database.client, other.id)).resolves.toEqual(otherBefore);
   });
 
+  it("rejects address additions and updates for an archived customer while allowing address archive cleanup", async () => {
+    const database = await openDatabase();
+    const customer = await seedCustomer(database.client, { now: 1_000 });
+    const home = await addCustomerAddress(database.client, {
+      customerId: customer.id,
+      addressLine: "5a avenida 10-20 zona 1",
+      now: 1_100,
+    });
+    const office = await addCustomerAddress(database.client, {
+      customerId: customer.id,
+      addressLine: "Calzada Roosevelt 12-34 zona 7",
+      now: 1_200,
+    });
+    await archiveCustomer(database.client, { customerId: customer.id, now: 1_300 });
+    const before = await getCustomer(database.client, customer.id);
+
+    await expectCode(
+      addCustomerAddress(database.client, {
+        customerId: customer.id,
+        addressLine: "Nueva dirección",
+        now: 1_400,
+      }),
+      "CUSTOMER_ARCHIVED",
+    );
+    await expectCode(
+      updateCustomerAddress(database.client, {
+        customerId: customer.id,
+        addressId: home.id,
+        addressLine: "Dirección cambiada",
+        now: 1_400,
+      }),
+      "CUSTOMER_ARCHIVED",
+    );
+    await expect(getCustomer(database.client, customer.id)).resolves.toEqual(before);
+
+    const archived = await archiveCustomerAddress(database.client, {
+      customerId: customer.id,
+      addressId: office.id,
+      now: 1_500,
+    });
+    expect(archived).toMatchObject({ archivedAt: 1_500, updatedAt: 1_500 });
+    const after = await getCustomer(database.client, customer.id);
+    expect(after?.addresses).toHaveLength(2);
+    expect(after?.addresses.find((address) => address.id === office.id)).toMatchObject({
+      archivedAt: 1_500,
+    });
+  });
+
   it("archives customers instead of deleting them and hides them from the default list", async () => {
     const database = await openDatabase();
     const first = await seedCustomer(database.client, { name: "Ana", now: 1_000 });

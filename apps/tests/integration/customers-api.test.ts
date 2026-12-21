@@ -398,6 +398,50 @@ describe("customers API lifecycle", () => {
     expect(await countAddresses(seeded.database)).toBe(1);
   });
 
+  it("returns 409 for address changes on an archived customer and allows address archive cleanup", async () => {
+    const seeded = await seedCustomer();
+    const app = createCustomersApp(seeded.database, {
+      session: sessionFor("administration-1"),
+      lookup: membershipFor(["administration"]),
+    });
+
+    const archivedCustomer = await app.request(archiveCustomerPath(seeded.customerId), {
+      method: "POST",
+    });
+    expect(archivedCustomer.status).toBe(200);
+    const before = await getCustomer(seeded.database.client, seeded.customerId);
+
+    const added = await app.request(addressesPath(seeded.customerId), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ addressLine: "Nueva dirección" }),
+    });
+    expect(added.status).toBe(409);
+    await expect(added.json()).resolves.toEqual({ message: "Customer is archived" });
+
+    const updated = await app.request(addressPath(seeded.customerId, seeded.addressId), {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ reference: "Referencia nueva" }),
+    });
+    expect(updated.status).toBe(409);
+    await expect(updated.json()).resolves.toEqual({ message: "Customer is archived" });
+
+    await expect(getCustomer(seeded.database.client, seeded.customerId)).resolves.toEqual(before);
+    expect(await countAddresses(seeded.database)).toBe(1);
+
+    const archivedAddress = await app.request(
+      archiveAddressPath(seeded.customerId, seeded.addressId),
+      { method: "POST" },
+    );
+    expect(archivedAddress.status).toBe(200);
+    await expect(archivedAddress.json()).resolves.toMatchObject({
+      id: seeded.addressId,
+      archivedAt: expect.any(Number),
+    });
+    expect(await countAddresses(seeded.database)).toBe(1);
+  });
+
   it("keeps omitted fields on partial customer updates", async () => {
     const seeded = await seedCustomer();
     const app = createCustomersApp(seeded.database, {

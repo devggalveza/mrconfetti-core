@@ -63,7 +63,7 @@ Rutas bajo `/api/customers` con sesión y guarda del personal; las respuestas y 
 | `PATCH /api/customers/{customerId}/addresses/{addressId}` | Actualizar parcialmente una dirección de entrega | `customers:manage` |
 | `POST /api/customers/{customerId}/addresses/{addressId}/archive` | Archivar dirección de entrega sin borrado físico | `customers:manage` |
 
-Los errores se mapean a 400 por entrada inválida, 404 por cliente o dirección inexistente y 409 por conflicto de escritura. Las operaciones sobre direcciones exigen que la dirección pertenezca al cliente indicado en la ruta y responden 404 sin distinguir una dirección ajena de una inexistente. La persistencia de desarrollo de clientes vive aislada en `packages/db/src/customers/` y no se aplica a una base real; no hay vínculo con cuentas de la tienda ni endpoints públicos.
+Los errores se mapean a 400 por entrada inválida, 404 por cliente o dirección inexistente y 409 por conflicto de escritura. Las operaciones sobre direcciones exigen que la dirección pertenezca al cliente indicado en la ruta y responden 404 sin distinguir una dirección ajena de una inexistente. Agregar o actualizar una dirección de un cliente archivado se rechaza con 409 y mensaje estático sin modificar datos; archivar una dirección de un cliente archivado sigue permitido como limpieza idempotente. La persistencia de desarrollo de clientes vive aislada en `packages/db/src/customers/` y no se aplica a una base real; no hay vínculo con cuentas de la tienda ni endpoints públicos.
 
 ## Decisiones de negocio pendientes
 
