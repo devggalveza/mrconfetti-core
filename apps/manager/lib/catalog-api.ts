@@ -8,6 +8,7 @@ import {
   CatalogProductResponseSchema,
   CatalogVariantResponseSchema,
   CreateCatalogProductBodySchema,
+  ListCatalogQuerySchema,
   UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
   UpdateCatalogProductBodySchema,
@@ -22,6 +23,7 @@ import {
   type CatalogSalesPresentation,
   type CatalogVariantResponse,
   type CreateCatalogProductBody,
+  type ListCatalogQuery,
   type UpdateCatalogPresentationBody,
   type UpdateCatalogPresentationPricesBody,
   type UpdateCatalogProductBody,
@@ -38,6 +40,7 @@ export {
   CatalogProductResponseSchema,
   CatalogVariantResponseSchema,
   CreateCatalogProductBodySchema,
+  ListCatalogQuerySchema,
   UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
   UpdateCatalogProductBodySchema,
@@ -54,6 +57,7 @@ export type {
   CatalogSalesPresentation,
   CatalogVariantResponse,
   CreateCatalogProductBody,
+  ListCatalogQuery,
   UpdateCatalogPresentationBody,
   UpdateCatalogPresentationPricesBody,
   UpdateCatalogProductBody,
@@ -77,6 +81,35 @@ type Parseable<T> = {
 };
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
+
+export const CATALOG_NEUTRAL_CONFLICT_MESSAGE =
+  "Otro cambio se guardó al mismo tiempo; intentá de nuevo.";
+
+export const CATALOG_DUPLICATE_VARIANT_MESSAGE =
+  "Catalog variant combination already exists for product";
+
+export const CATALOG_DUPLICATE_PRESENTATION_MESSAGE =
+  "Catalog presentation combination already exists for variant";
+
+export const CATALOG_PRESENTATION_STOCK_MOVEMENTS_MESSAGE =
+  "Catalog presentation with stock movements cannot change packaging or units";
+
+export function catalogArchivedConflictCopy(message: string | null): string | null {
+  if (message === "Catalog product is archived") {
+    return "El producto está archivado y no se puede modificar.";
+  }
+  if (message === "Catalog variant is archived") {
+    return "La variante está archivada y no se puede modificar.";
+  }
+  if (message === "Catalog presentation is archived") {
+    return "La presentación está archivada y no se puede modificar.";
+  }
+  return null;
+}
+
+export function catalogConflictCopy(message: string | null): string {
+  return catalogArchivedConflictCopy(message) ?? CATALOG_NEUTRAL_CONFLICT_MESSAGE;
+}
 
 function readErrorMessage(text: string): string | null {
   try {
@@ -146,8 +179,31 @@ async function catalogRequest<T>(
   }
 }
 
-export function listCatalogProducts(base: string) {
-  return catalogRequest<CatalogProductListResponse>(base, "/api/catalog/products", {
+export type CatalogListFilters = {
+  query?: string;
+  includeArchived?: boolean;
+  limit?: number;
+  after?: string;
+};
+
+export function listCatalogProducts(base: string, filters: CatalogListFilters = {}) {
+  const params = new URLSearchParams();
+  const query = filters.query?.trim();
+  if (query !== undefined && query.length > 0) {
+    params.set("query", query);
+  }
+  if (filters.includeArchived === true) {
+    params.set("includeArchived", "true");
+  }
+  if (filters.limit !== undefined) {
+    params.set("limit", String(filters.limit));
+  }
+  if (filters.after !== undefined && filters.after.length > 0) {
+    params.set("after", filters.after);
+  }
+  const search = params.toString();
+  const path = search.length > 0 ? `/api/catalog/products?${search}` : "/api/catalog/products";
+  return catalogRequest<CatalogProductListResponse>(base, path, {
     method: "GET",
     schema: CatalogProductListResponseSchema,
     expectedStatus: 200,
@@ -204,6 +260,54 @@ export function updateCatalogPresentation(
     base,
     `/api/catalog/presentations/${encodeURIComponent(presentationId)}`,
     { method: "PATCH", body, schema: CatalogPresentationResponseSchema, expectedStatus: 200 },
+  );
+}
+
+export function archiveCatalogProduct(base: string, productId: string) {
+  return catalogRequest<CatalogProductResponse>(
+    base,
+    `/api/catalog/products/${encodeURIComponent(productId)}/archive`,
+    { method: "POST", schema: CatalogProductResponseSchema, expectedStatus: 200 },
+  );
+}
+
+export function unarchiveCatalogProduct(base: string, productId: string) {
+  return catalogRequest<CatalogProductResponse>(
+    base,
+    `/api/catalog/products/${encodeURIComponent(productId)}/unarchive`,
+    { method: "POST", schema: CatalogProductResponseSchema, expectedStatus: 200 },
+  );
+}
+
+export function archiveCatalogVariant(base: string, variantId: string) {
+  return catalogRequest<CatalogVariantResponse>(
+    base,
+    `/api/catalog/variants/${encodeURIComponent(variantId)}/archive`,
+    { method: "POST", schema: CatalogVariantResponseSchema, expectedStatus: 200 },
+  );
+}
+
+export function unarchiveCatalogVariant(base: string, variantId: string) {
+  return catalogRequest<CatalogVariantResponse>(
+    base,
+    `/api/catalog/variants/${encodeURIComponent(variantId)}/unarchive`,
+    { method: "POST", schema: CatalogVariantResponseSchema, expectedStatus: 200 },
+  );
+}
+
+export function archiveCatalogPresentation(base: string, presentationId: string) {
+  return catalogRequest<CatalogPresentationResponse>(
+    base,
+    `/api/catalog/presentations/${encodeURIComponent(presentationId)}/archive`,
+    { method: "POST", schema: CatalogPresentationResponseSchema, expectedStatus: 200 },
+  );
+}
+
+export function unarchiveCatalogPresentation(base: string, presentationId: string) {
+  return catalogRequest<CatalogPresentationResponse>(
+    base,
+    `/api/catalog/presentations/${encodeURIComponent(presentationId)}/unarchive`,
+    { method: "POST", schema: CatalogPresentationResponseSchema, expectedStatus: 200 },
   );
 }
 

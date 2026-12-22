@@ -5,9 +5,15 @@ import { useState, type FormEvent } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import {
+  CATALOG_DUPLICATE_PRESENTATION_MESSAGE,
+  CATALOG_DUPLICATE_VARIANT_MESSAGE,
+  CATALOG_NEUTRAL_CONFLICT_MESSAGE,
+  CATALOG_PRESENTATION_STOCK_MOVEMENTS_MESSAGE,
   UpdateCatalogPresentationBodySchema,
   UpdateCatalogProductBodySchema,
   UpdateCatalogVariantBodySchema,
+  catalogArchivedConflictCopy,
+  catalogConflictCopy,
   updateCatalogPresentation,
   updateCatalogProduct,
   updateCatalogVariant,
@@ -23,18 +29,8 @@ const INPUT_CLASS =
 
 const LABEL_CLASS = "text-sm font-medium";
 
-const NEUTRAL_CONFLICT_MESSAGE = "Otro cambio se guardó al mismo tiempo; intentá de nuevo.";
-
-const PRESENTATION_STOCK_MOVEMENTS_MESSAGE =
-  "Catalog presentation with stock movements cannot change packaging or units";
-
 const PRESENTATION_STOCK_MOVEMENTS_COPY =
   "La presentación ya tiene movimientos de stock; para cambiar el empaque o las unidades creá una nueva presentación.";
-
-const DUPLICATE_VARIANT_MESSAGE = "Catalog variant combination already exists for product";
-
-const DUPLICATE_PRESENTATION_MESSAGE =
-  "Catalog presentation combination already exists for variant";
 
 type VariantValues = {
   size: string;
@@ -122,7 +118,7 @@ export function ProductNameForm({
       return;
     }
     if (result.failure.kind === "conflict") {
-      setErrors({ form: NEUTRAL_CONFLICT_MESSAGE });
+      setErrors({ form: catalogConflictCopy(result.failure.message) });
       return;
     }
     setErrors({ form: "No pudimos guardar el nombre del producto. Intentá nuevamente." });
@@ -264,10 +260,12 @@ export function VariantAttributesForm({
       return;
     }
     if (result.failure.kind === "conflict") {
+      const archivedCopy = catalogArchivedConflictCopy(result.failure.message);
       setFormError(
-        result.failure.message === DUPLICATE_VARIANT_MESSAGE
-          ? "Ya existe una variante con esa combinación para este producto."
-          : NEUTRAL_CONFLICT_MESSAGE,
+        archivedCopy ??
+          (result.failure.message === CATALOG_DUPLICATE_VARIANT_MESSAGE
+            ? "Ya existe una variante con esa combinación para este producto."
+            : CATALOG_NEUTRAL_CONFLICT_MESSAGE),
       );
       return;
     }
@@ -419,13 +417,15 @@ export function PresentationEditForm({
       return;
     }
     if (result.failure.kind === "conflict") {
+      const archivedCopy = catalogArchivedConflictCopy(result.failure.message);
       setErrors({
         form:
-          result.failure.message === PRESENTATION_STOCK_MOVEMENTS_MESSAGE
+          archivedCopy ??
+          (result.failure.message === CATALOG_PRESENTATION_STOCK_MOVEMENTS_MESSAGE
             ? PRESENTATION_STOCK_MOVEMENTS_COPY
-            : result.failure.message === DUPLICATE_PRESENTATION_MESSAGE
+            : result.failure.message === CATALOG_DUPLICATE_PRESENTATION_MESSAGE
               ? "Ya existe una presentación con esa combinación para esta variante."
-              : NEUTRAL_CONFLICT_MESSAGE,
+              : CATALOG_NEUTRAL_CONFLICT_MESSAGE),
       });
       return;
     }

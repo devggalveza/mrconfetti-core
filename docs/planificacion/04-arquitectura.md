@@ -28,12 +28,25 @@ Rutas bajo `/api/catalog` con sesión y guarda del personal; las respuestas y er
 
 | Ruta | Operación | Permiso |
 | --- | --- | --- |
-| `GET /api/catalog/products` | Listar catálogo | `catalog:read` |
+| `GET /api/catalog/products` | Listar catálogo con búsqueda y paginación opcionales | `catalog:read` |
 | `GET /api/catalog/products/{productId}` | Consultar producto | `catalog:read` |
 | `POST /api/catalog/products` | Crear producto | `catalog:manage` |
+| `PATCH /api/catalog/products/{productId}` | Actualizar nombre del producto | `catalog:manage` |
+| `POST /api/catalog/products/{productId}/archive` | Archivar producto | `catalog:manage` |
+| `POST /api/catalog/products/{productId}/unarchive` | Desarchivar producto | `catalog:manage` |
 | `POST /api/catalog/products/{productId}/variants` | Agregar variante | `catalog:manage` |
+| `PATCH /api/catalog/variants/{variantId}` | Actualizar atributos de la variante | `catalog:manage` |
+| `POST /api/catalog/variants/{variantId}/archive` | Archivar variante | `catalog:manage` |
+| `POST /api/catalog/variants/{variantId}/unarchive` | Desarchivar variante | `catalog:manage` |
 | `POST /api/catalog/variants/{variantId}/presentations` | Agregar presentación | `catalog:manage` |
+| `PATCH /api/catalog/presentations/{presentationId}` | Actualizar empaque, unidades por presentación y venta solo completa | `catalog:manage` |
+| `POST /api/catalog/presentations/{presentationId}/archive` | Archivar presentación | `catalog:manage` |
+| `POST /api/catalog/presentations/{presentationId}/unarchive` | Desarchivar presentación | `catalog:manage` |
 | `PATCH /api/catalog/presentations/{presentationId}/prices` | Actualizar precio de venta y costo | `catalog:manage` |
+
+`GET /api/catalog/products` acepta parámetros opcionales: `query` (búsqueda sin distinguir mayúsculas sobre el nombre del producto, máximo 100 caracteres, sin ignorar acentos), `includeArchived` (`true` o `false`, por defecto `false`), `limit` (1 a 100; ausente no acota) y `after` (identificador de producto anterior en el orden de creación e identificador; desconocido o inválido devuelve 400). Sin parámetros responde como antes: la lista completa sin paginar y sin registros archivados. Si la lectura no se estabiliza tras tres reintentos devuelve 409 «Conflict» en lugar de una página corta. Las rutas `PATCH` actualizan el nombre del producto, los atributos de la variante (`null` limpia un atributo) o el tipo de empaque, las unidades por presentación y la marca de venta solo completa; cambiar empaque o unidades de una presentación con movimientos de stock se rechaza con 409 («Catalog presentation with stock movements cannot change packaging or units»).
+
+`archivedAt` es la marca propia de cada registro (nullable); el archivo efectivo es la marca propia o la de cualquier ancestro. La lista por defecto oculta productos archivados y variantes o presentaciones efectivamente archivadas, mientras el detalle devuelve el árbol completo. Editar, cambiar precios o crear hijos bajo un registro archivado se rechaza con 409; los movimientos nuevos sobre presentaciones efectivamente archivadas se rechazan con 409 y las lecturas de stock siguen disponibles. Archivar registra la marca propia (es no-op si ya está puesta, incluso bajo un ancestro archivado) y desarchivar limpia solo la marca propia, sin borrar datos.
 
 Las lecturas devuelven la proyección de administración con costo cuando la persona tiene `costs:read` y la proyección de ventas sin el campo de costo en caso contrario. La persistencia de desarrollo del catálogo vive aislada en `packages/db/src/catalog/` y no se aplica a una base real.
 
@@ -75,14 +88,14 @@ Convenciones de las pantallas:
 - Un 401 redirige a `/login`; un 403 se muestra como denegación; los fallos transitorios son reintentables.
 - Un resultado incierto (`unavailable`, timeout o cuerpo estancado) en un `POST` no idempotente se avisa como tal sin ofrecer un reintento seguro; los movimientos de stock envían una clave de idempotencia UUID por intención, conservada entre reintentos del mismo intento y regenerada tras éxito, conflicto de clave o edición.
 - Las recargas se ordenan por generación para que respuestas viejas no pisen la instantánea más reciente.
+- En `/catalogo` se edita el nombre del producto, los atributos de la variante y el empaque, las unidades y la venta solo completa de la presentación; se archiva y desarchiva con confirmación; lo archivado es de solo lectura y las acciones de archivo de hijos se ocultan mientras un ancestro está archivado; el listado ofrece búsqueda, «Mostrar archivados» y «Cargar más». En `/inventario`, un movimiento rechazado por presentación archivada muestra su mensaje propio sin ofrecer reintento.
 - Las pruebas e2e usan los mocks de APIs en `apps/tests/e2e/helpers` (`catalog-mock.ts`, `inventory-mock.ts`, `customers-mock.ts`).
 
 ### Huecos de la API detectados
 
-Pendientes de decisión; no son reglas de negocio ni autorizan cambios de contrato.
+Pendientes de decisión; no son reglas de negocio ni autorizan cambios de contrato. Los huecos de edición, archivo y paginación de catálogo quedaron cerrados en las rutas descritas arriba.
 
-- No existe edición de producto (sólo alta) ni edición o archivo de variantes y presentaciones después de crearlas; sólo hay alta y `PATCH` de precios.
-- El catálogo no expone paginación, búsqueda ni filtros.
+- Cuando una búsqueda del catálogo omite `limit`, los identificadores coincidentes se vinculan completos en un `IN (?, ...)`; si supera el límite de variables de SQLite/libSQL, la consulta falla en lugar de devolver las coincidencias.
 - No hay ruta de listado de inventario ni de historial de movimientos: las pantallas componen el listado de catálogo con una lectura de stock por presentación, por lo que dependen de `catalog:read`; el detalle resuelve los metadatos de la presentación desde catálogo y sólo muestra el identificador si no puede.
 - Los errores devuelven sólo `{ message }`, sin código legible por máquina ni detalle por campo; la copia específica de algunos conflictos se apoya en mensajes documentados del servidor.
 - Los `POST` de alta de catálogo, cliente y dirección no aceptan clave de idempotencia.

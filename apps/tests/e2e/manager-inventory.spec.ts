@@ -43,12 +43,17 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const UNCERTAIN_MOVEMENT_MESSAGE =
   "No pudimos confirmar si se registró el movimiento. Reintentá; la misma clave evita duplicados.";
 
-function presentationProduct(presentationId: string, name: string) {
+function presentationProduct(
+  presentationId: string,
+  name: string,
+  archived: { product?: number; variant?: number; presentation?: number } = {},
+) {
   const productId = `product-${presentationId}`;
   const variantId = `variant-${presentationId}`;
   return {
     id: productId,
     name,
+    archivedAt: archived.product ?? null,
     createdAt: 1000,
     updatedAt: 1000,
     variants: [
@@ -59,6 +64,7 @@ function presentationProduct(presentationId: string, name: string) {
         color: null,
         design: null,
         material: null,
+        archivedAt: archived.variant ?? null,
         createdAt: 1100,
         updatedAt: 1100,
         presentations: [
@@ -70,6 +76,7 @@ function presentationProduct(presentationId: string, name: string) {
             soldOnlyComplete: false,
             sellingPriceCentavos: 100,
             costCentavos: 50,
+            archivedAt: archived.presentation ?? null,
             createdAt: 1200,
             updatedAt: 1200,
           },
@@ -872,4 +879,63 @@ test("inventory route shows no protected content while the guard is unresolved",
   await navigation;
   await expect(page.getByRole("heading", { name: "Inventario" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+});
+
+test("hides archived records from the inventory overview using the default listing", async ({ page }) => {
+  const api = await openInventoryApi(page, {
+    profile: SALES,
+    products: [
+      presentationProduct("presentation-1", "Globo metálico"),
+      presentationProduct("presentation-2", "Producto archivado", { product: 1500 }),
+      presentationProduct("presentation-3", "Variante archivada", { variant: 1500 }),
+      presentationProduct("presentation-4", "Presentación archivada", { presentation: 1500 }),
+    ],
+    stock: {
+      "presentation-1": { onHand: 8, reserved: 2 },
+      "presentation-2": { onHand: 1, reserved: 0 },
+      "presentation-3": { onHand: 1, reserved: 0 },
+      "presentation-4": { onHand: 1, reserved: 0 },
+    },
+  });
+
+  await page.goto("/inventario");
+
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto archivado" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Variante archivada" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Presentación archivada" })).toHaveCount(0);
+  const log = await api.fetchLog();
+  const catalogRequest = log.find(
+    (entry) => entry.method === "GET" && new URL(entry.url).pathname === "/api/catalog/products",
+  );
+  expect(catalogRequest).toBeDefined();
+  expect(new URL(catalogRequest?.url ?? "").searchParams.has("includeArchived")).toBe(false);
+  const stockRequests = log.filter(
+    (entry) => entry.method === "GET" && entry.url.includes("/stock"),
+  );
+  expect(stockRequests).toHaveLength(1);
+  expect(stockRequests[0]?.url).toContain("presentation-1");
+});
+
+test("shows archived movement conflict copy without offering a retry", async ({ page }) => {
+  const api = await openInventoryApi(page, {
+    profile: ADMIN,
+    products: [presentationProduct("presentation-1", "Globo metálico", { presentation: 1500 })],
+  });
+
+  await page.goto("/inventario/presentation-1");
+  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await page.getByLabel("Cantidad").fill("5");
+  await page.getByRole("button", { name: "Registrar movimiento" }).click();
+
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "La presentación está archivada y no admite movimientos de stock." }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Registrar movimiento" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reintentar movimiento" })).toHaveCount(0);
+  await expect(page.getByLabel("Cantidad")).toBeDisabled();
+  expect(api.movements).toHaveLength(0);
+  expect(await movementRequests(page)).toHaveLength(1);
 });

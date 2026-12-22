@@ -208,6 +208,21 @@ function projectProduct(product: MockProduct, includeCost: boolean) {
   };
 }
 
+function projectActiveProduct(product: MockProduct, includeCost: boolean) {
+  const projected = projectProduct(product, includeCost);
+  return {
+    ...projected,
+    variants: projected.variants
+      .filter((variant) => variant.archivedAt === null)
+      .map((variant) => ({
+        ...variant,
+        presentations: variant.presentations.filter(
+          (presentation) => presentation.archivedAt === null,
+        ),
+      })),
+  };
+}
+
 function nextFailure(sequence: MockInventoryFailure[] | undefined): MockInventoryFailure {
   if (!sequence || sequence.length === 0) {
     return null;
@@ -354,11 +369,16 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
   let movementSequence = 0;
 
   function findPresentation(presentationId: string): MockPresentation | null {
+    const record = findPresentationRecord(presentationId);
+    return record?.presentation ?? null;
+  }
+
+  function findPresentationRecord(presentationId: string) {
     for (const product of products) {
       for (const variant of product.variants) {
         for (const presentation of variant.presentations) {
           if (presentation.id === presentationId) {
-            return presentation;
+            return { product, variant, presentation };
           }
         }
       }
@@ -395,8 +415,16 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
       }
       return { ok: true, movement: existing.movement };
     }
-    if (findPresentation(presentationId) === null) {
+    const record = findPresentationRecord(presentationId);
+    if (record === null) {
       return { ok: false, status: 404, message: "Catalog presentation not found" };
+    }
+    if (
+      (record.presentation.archivedAt ?? null) !== null ||
+      (record.variant.archivedAt ?? null) !== null ||
+      (record.product.archivedAt ?? null) !== null
+    ) {
+      return { ok: false, status: 409, message: "Catalog presentation is archived" };
     }
     const state = stocks.get(presentationId) ?? { onHand: 0, reserved: 0 };
     const available = state.onHand - state.reserved;
@@ -564,7 +592,13 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
       if (gate) {
         await gate;
       }
-      await fulfillJson(route, 200, products.map((item) => projectProduct(item, includeCost)));
+      await fulfillJson(
+        route,
+        200,
+        products
+          .filter((item) => (item.archivedAt ?? null) === null)
+          .map((item) => projectActiveProduct(item, includeCost)),
+      );
       return;
     }
 

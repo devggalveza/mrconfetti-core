@@ -2,15 +2,20 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { CatalogArchiveAction } from "@/components/catalog-archive-action";
 import { PresentationEditForm, VariantAttributesForm } from "@/components/catalog-edit-forms";
 import { CatalogFormAlert, CatalogUncertainResult } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import {
   AddCatalogPresentationBodySchema,
   AddCatalogVariantBodySchema,
+  CATALOG_DUPLICATE_PRESENTATION_MESSAGE,
+  CATALOG_DUPLICATE_VARIANT_MESSAGE,
+  CATALOG_NEUTRAL_CONFLICT_MESSAGE,
   UpdateCatalogPresentationPricesBodySchema,
   addCatalogPresentation,
   addCatalogVariant,
+  catalogArchivedConflictCopy,
   centavosToInputValue,
   formatQuetzales,
   parseQuetzalesInput,
@@ -85,7 +90,13 @@ export function AddCatalogVariantForm({
       return;
     }
     if (result.failure.kind === "conflict") {
-      setError("Ya existe una variante con esa combinación para este producto.");
+      const archivedCopy = catalogArchivedConflictCopy(result.failure.message);
+      setError(
+        archivedCopy ??
+          (result.failure.message === CATALOG_DUPLICATE_VARIANT_MESSAGE
+            ? "Ya existe una variante con esa combinación para este producto."
+            : CATALOG_NEUTRAL_CONFLICT_MESSAGE),
+      );
       return;
     }
     if (result.failure.kind === "invalid") {
@@ -240,7 +251,13 @@ function AddCatalogPresentationForm({
       return;
     }
     if (result.failure.kind === "conflict") {
-      setError("Ya existe una presentación con esa combinación para esta variante.");
+      const archivedCopy = catalogArchivedConflictCopy(result.failure.message);
+      setError(
+        archivedCopy ??
+          (result.failure.message === CATALOG_DUPLICATE_PRESENTATION_MESSAGE
+            ? "Ya existe una presentación con esa combinación para esta variante."
+            : CATALOG_NEUTRAL_CONFLICT_MESSAGE),
+      );
       return;
     }
     if (result.failure.kind === "invalid") {
@@ -415,7 +432,7 @@ function PresentationPriceEditor({
       return;
     }
     if (result.failure.kind === "conflict") {
-      setErrors({ form: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." });
+      setErrors({ form: catalogArchivedConflictCopy(result.failure.message) ?? CATALOG_NEUTRAL_CONFLICT_MESSAGE });
       return;
     }
     if (result.failure.kind === "unauthenticated") {
@@ -510,6 +527,7 @@ function PresentationPriceEditor({
 
 export function CatalogVariantCard({
   variant,
+  productArchived,
   canManage,
   canReadCosts,
   disabled,
@@ -517,6 +535,7 @@ export function CatalogVariantCard({
   onNotFound,
 }: {
   variant: CatalogVariantResponse;
+  productArchived: boolean;
   canManage: boolean;
   canReadCosts: boolean;
   disabled: boolean;
@@ -529,13 +548,33 @@ export function CatalogVariantCard({
     variant.design ? `Diseño: ${variant.design}` : null,
     variant.material ? `Material: ${variant.material}` : null,
   ].filter((item): item is string => item !== null);
+  const variantArchived = productArchived || variant.archivedAt !== null;
 
   return (
     <article className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground">
-      <h2 id={`variant-${variant.id}-title`} className="font-semibold">
-        {attributes.length > 0 ? attributes.join(" · ") : "Variante sin atributos"}
-      </h2>
-      {canManage ? (
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 id={`variant-${variant.id}-title`} className="font-semibold">
+            {attributes.length > 0 ? attributes.join(" · ") : "Variante sin atributos"}
+          </h2>
+          {variantArchived ? (
+            <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+              Variante archivada
+            </span>
+          ) : null}
+        </div>
+        {canManage && !productArchived ? (
+          <CatalogArchiveAction
+            target="variant"
+            id={variant.id}
+            archived={variant.archivedAt !== null}
+            disabled={disabled}
+            onChanged={onChanged}
+            onNotFound={onNotFound}
+          />
+        ) : null}
+      </div>
+      {canManage && !variantArchived ? (
         <VariantAttributesForm
           variant={variant}
           disabled={disabled}
@@ -555,11 +594,31 @@ export function CatalogVariantCard({
                 ? "Empaque cerrado"
                 : "Unidades sueltas";
             const cost = presentationCost(presentation, canReadCosts);
+            const presentationArchived = variantArchived || presentation.archivedAt !== null;
             return (
               <li key={presentation.id} className="rounded-lg border bg-background px-3 py-3 text-sm">
-                <p className="font-medium">
-                  {packagingLabel} · {presentation.unitsPerPresentation} unidades
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-medium">
+                      {packagingLabel} · {presentation.unitsPerPresentation} unidades
+                    </p>
+                    {presentationArchived ? (
+                      <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+                        Presentación archivada
+                      </span>
+                    ) : null}
+                  </div>
+                  {canManage && !variantArchived ? (
+                    <CatalogArchiveAction
+                      target="presentation"
+                      id={presentation.id}
+                      archived={presentation.archivedAt !== null}
+                      disabled={disabled}
+                      onChanged={onChanged}
+                      onNotFound={onNotFound}
+                    />
+                  ) : null}
+                </div>
                 <p className="mt-1 text-muted-foreground">
                   Se vende completo: {presentation.soldOnlyComplete ? "Sí" : "No"}
                 </p>
@@ -573,7 +632,7 @@ export function CatalogVariantCard({
                     {cost === null ? "Sin costo" : `Costo: ${formatQuetzales(cost)}`}
                   </p>
                 ) : null}
-                {canManage ? (
+                {canManage && !presentationArchived ? (
                   <PresentationEditForm
                     presentation={presentation}
                     disabled={disabled}
@@ -581,7 +640,7 @@ export function CatalogVariantCard({
                     onNotFound={onNotFound}
                   />
                 ) : null}
-                {canManage ? (
+                {canManage && !presentationArchived ? (
                   <PresentationPriceEditor
                     presentation={presentation}
                     canReadCosts={canReadCosts}
@@ -594,7 +653,7 @@ export function CatalogVariantCard({
           })}
         </ul>
       )}
-      {canManage ? (
+      {canManage && !variantArchived ? (
         <AddCatalogPresentationForm variantId={variant.id} onChanged={onChanged} />
       ) : null}
     </article>

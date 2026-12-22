@@ -66,6 +66,7 @@ export function InventoryMovementForm({
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [uncertain, setUncertain] = useState(false);
+  const [archivedConflict, setArchivedConflict] = useState(false);
   const [stockCheck, setStockCheck] = useState<StockCheckState>("idle");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -75,7 +76,7 @@ export function InventoryMovementForm({
   const attemptGenerationRef = useRef(0);
   const inFlightRef = useRef(false);
 
-  const fieldsLocked = submitting || uncertain;
+  const fieldsLocked = submitting || uncertain || archivedConflict;
 
   function currentKey(): string {
     if (keyRef.current === null) {
@@ -115,6 +116,7 @@ export function InventoryMovementForm({
       keyRef.current = null;
       pendingRef.current = null;
       setUncertain(false);
+      setArchivedConflict(false);
       setStockCheck("idle");
       setConfirmDiscard(false);
       setSuccess(true);
@@ -148,6 +150,13 @@ export function InventoryMovementForm({
     if (result.failure.kind === "conflict") {
       pendingRef.current = null;
       setUncertain(false);
+      if (result.failure.message === "Catalog presentation is archived") {
+        setArchivedConflict(true);
+        setErrors({
+          form: "La presentación está archivada y no admite movimientos de stock.",
+        });
+        return;
+      }
       if (result.failure.message === "Idempotency key already used with a different request") {
         keyRef.current = null;
       }
@@ -406,17 +415,19 @@ export function InventoryMovementForm({
           )}
         </div>
       ) : null}
-      <Button
-        type="submit"
-        className="min-h-10"
-        disabled={submitting || stockCheck === "checking"}
-      >
-        {submitting
-          ? "Registrando…"
-          : uncertain
-            ? "Reintentar movimiento"
-            : "Registrar movimiento"}
-      </Button>
+      {archivedConflict ? null : (
+        <Button
+          type="submit"
+          className="min-h-10"
+          disabled={submitting || stockCheck === "checking"}
+        >
+          {submitting
+            ? "Registrando…"
+            : uncertain
+              ? "Reintentar movimiento"
+              : "Registrar movimiento"}
+        </Button>
+      )}
     </form>
   );
 }
