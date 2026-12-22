@@ -185,21 +185,32 @@ function observeCatalogReads(client: CatalogClient) {
   return { observed, counters };
 }
 
-function delayReadTransactionExecute(client: CatalogClient, delayMs: number) {
-  return new Proxy(client, {
+function holdReadSnapshot(client: CatalogClient) {
+  let releaseSnapshot = (): void => {};
+  let markSnapshotCaptured = (): void => {};
+  const snapshotCaptured = new Promise<void>((resolve) => {
+    markSnapshotCaptured = resolve;
+  });
+  const releaseGate = new Promise<void>((resolve) => {
+    releaseSnapshot = resolve;
+  });
+  const held = new Proxy(client, {
     get(target, property) {
       if (property === "transaction") {
         return async (mode?: "read" | "write" | "deferred") => {
           const transaction = await target.transaction(mode);
           if (mode !== "read") return transaction;
+          let captured = false;
           return new Proxy(transaction, {
             get(transactionTarget, transactionProperty) {
               if (transactionProperty === "execute") {
                 return async (...args: Parameters<typeof transactionTarget.execute>) => {
                   const result = await transactionTarget.execute(...args);
-                  await new Promise<void>((resolve) => {
-                    setTimeout(resolve, delayMs);
-                  });
+                  if (!captured) {
+                    captured = true;
+                    markSnapshotCaptured();
+                    await releaseGate;
+                  }
                   return result;
                 };
               }
@@ -209,30 +220,57 @@ function delayReadTransactionExecute(client: CatalogClient, delayMs: number) {
           });
         };
       }
+      if (property === "batch") {
+        return async (
+          statements: Array<{ sql: string; args?: Array<string | number> }>,
+          mode?: "read" | "write" | "deferred",
+        ) => {
+          const resultSets = await target.batch(statements, mode);
+          if (mode === "read") {
+            markSnapshotCaptured();
+            await releaseGate;
+          }
+          return resultSets;
+        };
+      }
       const value = Reflect.get(target, property, target);
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
+  return {
+    client: held,
+    snapshotCaptured,
+    release: () => {
+      releaseSnapshot();
+    },
+  };
 }
 
-function delayWriteTransactionFirstExecute(client: CatalogClient, delayMs: number) {
-  return new Proxy(client, {
+function holdWriteTransaction(client: CatalogClient) {
+  let releaseWrite = (): void => {};
+  let markWriteHeld = (): void => {};
+  const writeHeld = new Promise<void>((resolve) => {
+    markWriteHeld = resolve;
+  });
+  const releaseGate = new Promise<void>((resolve) => {
+    releaseWrite = resolve;
+  });
+  const held = new Proxy(client, {
     get(target, property) {
       if (property === "transaction") {
         return async (mode?: "read" | "write" | "deferred") => {
           const transaction = await target.transaction(mode);
           if (mode !== "write") return transaction;
-          let delayed = false;
+          let heldOnce = false;
           return new Proxy(transaction, {
             get(transactionTarget, transactionProperty) {
               if (transactionProperty === "execute") {
                 return async (...args: Parameters<typeof transactionTarget.execute>) => {
                   const result = await transactionTarget.execute(...args);
-                  if (!delayed) {
-                    delayed = true;
-                    await new Promise<void>((resolve) => {
-                      setTimeout(resolve, delayMs);
-                    });
+                  if (!heldOnce) {
+                    heldOnce = true;
+                    markWriteHeld();
+                    await releaseGate;
                   }
                   return result;
                 };
@@ -247,6 +285,86 @@ function delayWriteTransactionFirstExecute(client: CatalogClient, delayMs: numbe
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
+  return {
+    client: held,
+    writeHeld,
+    release: () => {
+      releaseWrite();
+    },
+  };
+}
+
+function injectMissingListingCandidate(client: CatalogClient) {
+  return new Proxy(client, {
+    get(target, property) {
+      if (property === "execute") {
+        return async (...args: Parameters<typeof target.execute>) => {
+          const result = await target.execute(...args);
+          const first: unknown = args[0];
+          const statement =
+            typeof first === "string"
+              ? first
+              : typeof first === "object" &&
+                  first !== null &&
+                  "sql" in first &&
+                  typeof first.sql === "string"
+                ? first.sql
+                : undefined;
+          if (statement?.startsWith("SELECT id, name FROM catalog_product")) {
+            return {
+              ...result,
+              rows: [{ id: MISSING_ID, name: "MUÑECO FANTASMA" }, ...result.rows],
+            };
+          }
+          return result;
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+function observeCatalogStatementRows(client: CatalogClient) {
+  const batches: Array<{ statements: string[]; rowCounts: number[] }> = [];
+  const observed = new Proxy(client, {
+    get(target, property) {
+      if (property === "batch") {
+        return async (
+          statements: Array<{ sql: string; args?: Array<string | number> }>,
+          mode?: "read" | "write" | "deferred",
+        ) => {
+          const resultSets = await target.batch(statements, mode);
+          if (mode === "read") {
+            batches.push({
+              statements: statements.map((statement) => statement.sql),
+              rowCounts: resultSets.map((resultSet) => resultSet.rows.length),
+            });
+          }
+          return resultSets;
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const rowCount = (marker: string) =>
+    batches.reduce(
+      (total, batch) =>
+        total +
+        batch.statements.reduce(
+          (sum, sql, index) =>
+            sql.includes(marker) ? sum + (batch.rowCounts[index] ?? 0) : sum,
+          0,
+        ),
+      0,
+    );
+  return {
+    client: observed,
+    productRows: () => rowCount("id, name, archived_at, created_at, updated_at FROM catalog_product"),
+    variantRows: () => rowCount("FROM catalog_variant"),
+    presentationRows: () => rowCount("FROM catalog_presentation AS p"),
+  };
 }
 
 describe("catalog listing parameters", () => {
@@ -608,71 +726,119 @@ describe("catalog listing parameters", () => {
     expect(counters.directReads).toBe(0);
   });
 
-  it("keeps a concurrent catalog archive succeeding while a listing snapshot is delayed", async () => {
+  it("bounds product, variant and presentation rows to the returned page", async () => {
+    const database = await openDatabase();
+    const first = await seedProduct(database, "MUÑECO ROJO", 1_000);
+    const second = await seedProduct(database, "MUÑECO AZUL", 2_000);
+    const third = await seedProduct(database, "MUÑECO VERDE", 3_000);
+
+    const page = observeCatalogStatementRows(database.client);
+    const listed = await listCatalogForAdministration(page.client, { limit: 1 });
+    expect(listed).toEqual([administrationProduct(first)]);
+    expect(page.productRows()).toBe(1);
+    expect(page.variantRows()).toBe(1);
+    expect(page.presentationRows()).toBe(1);
+
+    const queryPage = observeCatalogStatementRows(database.client);
+    const matched = await listCatalogForAdministration(queryPage.client, {
+      query: "muñeco",
+      limit: 1,
+    });
+    expect(matched).toEqual([administrationProduct(first)]);
+    expect(queryPage.productRows()).toBe(1);
+    expect(queryPage.variantRows()).toBe(1);
+    expect(queryPage.presentationRows()).toBe(1);
+    expect(second.product.id).not.toBe(first.product.id);
+    expect(third.product.id).not.toBe(first.product.id);
+  });
+
+  it("returns a retryable conflict instead of an underfilled page when revalidation is exhausted", async () => {
+    const database = await openDatabase();
+    await seedProduct(database, "MUÑECO REAL", 1_000);
+    const before = await listCatalogForAdministration(database.client);
+    const client = injectMissingListingCandidate(database.client);
+    const app = createCatalogApp(database, {
+      client,
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+
+    const response = await app.request(
+      `${LIST_PATH}?query=${encodeURIComponent("muñeco")}&limit=1`,
+    );
+
+    expect(response.status).toBe(409);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    await expect(response.json()).resolves.toEqual({ message: "Conflict" });
+    await expect(listCatalogForAdministration(database.client)).resolves.toEqual(before);
+  });
+
+  it("overlaps a catalog archive with a listing snapshot while both succeed", async () => {
     const database = await openDatabase();
     const seed = await seedProduct(database, "Globo tamaño #5", 1_000);
-    const client = delayReadTransactionExecute(database.client, 10);
+    const held = holdReadSnapshot(database.client);
 
-    const results = await Promise.allSettled([
-      listCatalogForAdministration(client),
-      archiveProduct(client, { productId: seed.product.id, now: 2_000 }),
-    ]);
+    const listingPromise = listCatalogForAdministration(held.client);
+    await held.snapshotCaptured;
+    const archived = await archiveProduct(held.client, {
+      productId: seed.product.id,
+      now: 2_000,
+    }).finally(() => {
+      held.release();
+    });
+    const listed = await listingPromise;
 
-    expect(results[0]?.status).toBe("fulfilled");
-    expect(results[1]?.status).toBe("fulfilled");
-    const listed = results[0]?.status === "fulfilled" ? results[0].value : [];
-    const archived = results[1]?.status === "fulfilled" ? results[1].value : null;
-    expect(listed).toEqual([administrationProduct(seed)]);
     expect(archived).toEqual({
       ...seed.product,
       archivedAt: 2_000,
       updatedAt: 2_000,
     });
+    expect(listed).toEqual([administrationProduct(seed)]);
     await expect(listCatalogForAdministration(database.client)).resolves.toEqual([]);
   });
 
   it("keeps a listing succeeding while a catalog archive is in progress", async () => {
     const database = await openDatabase();
     const seed = await seedProduct(database, "Globo tamaño #5", 1_000);
-    const client = delayWriteTransactionFirstExecute(database.client, 10);
+    const held = holdWriteTransaction(database.client);
 
-    const archivePromise = archiveProduct(client, { productId: seed.product.id, now: 2_000 });
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 1);
+    const archivePromise = archiveProduct(held.client, {
+      productId: seed.product.id,
+      now: 2_000,
     });
-    const listingPromise = listCatalogForAdministration(client);
-    const [archived, listed] = await Promise.all([archivePromise, listingPromise]);
+    await held.writeHeld;
+    const listed = await listCatalogForAdministration(held.client).finally(() => {
+      held.release();
+    });
+    const archived = await archivePromise;
 
+    expect(listed).toEqual([administrationProduct(seed)]);
     expect(archived).toEqual({
       ...seed.product,
       archivedAt: 2_000,
       updatedAt: 2_000,
     });
-    expect(listed).toEqual([administrationProduct(seed)]);
   });
 
-  it("keeps a concurrent inventory movement succeeding while a listing snapshot is delayed", async () => {
+  it("overlaps an inventory movement with a listing snapshot while both succeed", async () => {
     const database = await openDatabase();
     const seed = await seedProduct(database, "Globo tamaño #5", 1_000);
-    const client = delayReadTransactionExecute(database.client, 10);
+    const held = holdReadSnapshot(database.client);
     const idempotencyKey = randomUUID();
 
-    const results = await Promise.allSettled([
-      listCatalogForAdministration(client),
-      recordStockMovement(client, {
-        presentationId: seed.presentation.id,
-        kind: "receipt",
-        quantity: 5,
-        idempotencyKey,
-        now: 2_000,
-      }),
-    ]);
+    const listingPromise = listCatalogForAdministration(held.client);
+    await held.snapshotCaptured;
+    const movement = await recordStockMovement(held.client, {
+      presentationId: seed.presentation.id,
+      kind: "receipt",
+      quantity: 5,
+      idempotencyKey,
+      now: 2_000,
+    }).finally(() => {
+      held.release();
+    });
+    const listed = await listingPromise;
 
-    expect(results[0]?.status).toBe("fulfilled");
-    expect(results[1]?.status).toBe("fulfilled");
-    const listed = results[0]?.status === "fulfilled" ? results[0].value : [];
-    const movement = results[1]?.status === "fulfilled" ? results[1].value : null;
-    expect(listed).toEqual([administrationProduct(seed)]);
     expect(movement).toEqual({
       id: expect.any(String),
       presentationId: seed.presentation.id,
@@ -683,6 +849,7 @@ describe("catalog listing parameters", () => {
       actorId: null,
       createdAt: 2_000,
     });
+    expect(listed).toEqual([administrationProduct(seed)]);
     await expect(getPresentationStock(database.client, seed.presentation.id)).resolves.toEqual({
       presentationId: seed.presentation.id,
       onHand: 5,
@@ -694,27 +861,27 @@ describe("catalog listing parameters", () => {
   it("keeps a listing succeeding while an inventory movement is in progress", async () => {
     const database = await openDatabase();
     const seed = await seedProduct(database, "Globo tamaño #5", 1_000);
-    const client = delayWriteTransactionFirstExecute(database.client, 10);
+    const held = holdWriteTransaction(database.client);
 
-    const movementPromise = recordStockMovement(client, {
+    const movementPromise = recordStockMovement(held.client, {
       presentationId: seed.presentation.id,
       kind: "receipt",
       quantity: 5,
       idempotencyKey: randomUUID(),
       now: 2_000,
     });
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 1);
+    await held.writeHeld;
+    const listed = await listCatalogForAdministration(held.client).finally(() => {
+      held.release();
     });
-    const listingPromise = listCatalogForAdministration(client);
-    const [movement, listed] = await Promise.all([movementPromise, listingPromise]);
+    const movement = await movementPromise;
 
+    expect(listed).toEqual([administrationProduct(seed)]);
     expect(movement).toMatchObject({
       presentationId: seed.presentation.id,
       kind: "receipt",
       quantity: 5,
       createdAt: 2_000,
     });
-    expect(listed).toEqual([administrationProduct(seed)]);
   });
 });

@@ -365,6 +365,43 @@ const loadCatalogDetail = async <P extends CatalogProjection>(
   }
 };
 
+const readListingPage = async <P extends CatalogProjection>(
+  client: CatalogClient,
+  projection: P,
+  includeArchived: boolean,
+  whereClause: string,
+  args: Array<string | number>,
+  limit: number | undefined,
+): Promise<ProductFor<P>[]> => {
+  const limitClause = limit !== undefined ? " LIMIT ?" : "";
+  const statementArgs = limit !== undefined ? [...args, limit] : args;
+  const pageSql = `SELECT id FROM catalog_product${whereClause} ORDER BY created_at, id${limitClause}`;
+  const productSql = `SELECT ${PRODUCT_COLUMNS} FROM catalog_product${whereClause} ORDER BY created_at, id${limitClause}`;
+  const variantSql = includeArchived
+    ? `SELECT ${VARIANT_COLUMNS} FROM catalog_variant WHERE product_id IN (${pageSql}) ORDER BY created_at, id`
+    : `SELECT v.id, v.product_id, v.size, v.color, v.design, v.material, v.archived_at, v.created_at, v.updated_at FROM catalog_variant AS v JOIN (${pageSql}) AS page ON page.id = v.product_id WHERE v.archived_at IS NULL ORDER BY v.created_at, v.id`;
+  const presentationColumns = projection === "administration"
+    ? ADMINISTRATION_PRESENTATION_COLUMNS
+    : SALES_PRESENTATION_COLUMNS;
+  const presentationSql = includeArchived
+    ? `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id WHERE v.product_id IN (${pageSql}) ORDER BY p.created_at, p.id`
+    : `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id JOIN (${pageSql}) AS page ON page.id = v.product_id WHERE p.archived_at IS NULL AND v.archived_at IS NULL ORDER BY p.created_at, p.id`;
+  const resultSets = await client.batch(
+    [
+      { sql: productSql, args: statementArgs },
+      { sql: variantSql, args: statementArgs },
+      { sql: presentationSql, args: statementArgs },
+    ],
+    "read",
+  );
+  return assembleCatalog(
+    resultSets[0]?.rows ?? [],
+    resultSets[1]?.rows ?? [],
+    resultSets[2]?.rows ?? [],
+    projection,
+  );
+};
+
 const loadCatalogListing = async <P extends CatalogProjection>(
   client: CatalogClient,
   projection: P,
@@ -395,42 +432,46 @@ const loadCatalogListing = async <P extends CatalogProjection>(
       productArgs.push(anchor.createdAt, anchor.createdAt, anchor.id);
     }
     const whereClause = productWhere.length > 0 ? ` WHERE ${productWhere.join(" AND ")}` : "";
-    const variantSql = includeArchived
-      ? `SELECT ${VARIANT_COLUMNS} FROM catalog_variant ORDER BY created_at, id`
-      : `SELECT v.id, v.product_id, v.size, v.color, v.design, v.material, v.archived_at, v.created_at, v.updated_at FROM catalog_variant AS v JOIN catalog_product AS product ON product.id = v.product_id WHERE v.archived_at IS NULL AND product.archived_at IS NULL ORDER BY v.created_at, v.id`;
-    const presentationColumns = projection === "administration"
-      ? ADMINISTRATION_PRESENTATION_COLUMNS
-      : SALES_PRESENTATION_COLUMNS;
-    const presentationSql = includeArchived
-      ? `SELECT ${presentationColumns} FROM catalog_presentation AS p ORDER BY p.created_at, p.id`
-      : `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id JOIN catalog_product AS product ON product.id = v.product_id WHERE p.archived_at IS NULL AND v.archived_at IS NULL AND product.archived_at IS NULL ORDER BY p.created_at, p.id`;
-    const resultSets = await client.batch(
-      [
-        {
-          sql: `SELECT ${PRODUCT_COLUMNS} FROM catalog_product${whereClause} ORDER BY created_at, id`,
-          args: productArgs,
-        },
-        { sql: variantSql, args: [] },
-        { sql: presentationSql, args: [] },
-      ],
-      "read",
-    );
-    const productRows = resultSets[0]?.rows ?? [];
-    const variantRows = resultSets[1]?.rows ?? [];
-    const presentationRows = resultSets[2]?.rows ?? [];
     const foldedQuery = query?.toLowerCase();
-    const filteredProducts = foldedQuery === undefined
-      ? productRows
-      : productRows.filter((row) => String(row.name).toLowerCase().includes(foldedQuery));
-    const limitedProducts = limit === undefined
-      ? filteredProducts
-      : filteredProducts.slice(0, limit);
-    return assembleCatalog(
-      limitedProducts,
-      variantRows,
-      presentationRows,
-      projection,
-    );
+    if (foldedQuery === undefined) {
+      return readListingPage(
+        client,
+        projection,
+        includeArchived,
+        whereClause,
+        productArgs,
+        limit,
+      );
+    }
+    const archivePrefix = includeArchived ? "" : "archived_at IS NULL AND ";
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const candidates = await client.execute({
+        sql: `SELECT id, name FROM catalog_product${whereClause} ORDER BY created_at, id`,
+        args: productArgs,
+      });
+      const matchingIds = candidates.rows
+        .filter((row) => String(row.name).toLowerCase().includes(foldedQuery))
+        .map((row) => String(row.id));
+      const pageIds = limit === undefined ? matchingIds : matchingIds.slice(0, limit);
+      if (pageIds.length === 0) return assembleCatalog([], [], [], projection);
+      const placeholders = pageIds.map(() => "?").join(", ");
+      const pageWhereClause = ` WHERE ${archivePrefix}id IN (${placeholders})`;
+      const page = await readListingPage(
+        client,
+        projection,
+        includeArchived,
+        pageWhereClause,
+        pageIds,
+        undefined,
+      );
+      const stable =
+        page.length === pageIds.length &&
+        page.every((product) => product.name.toLowerCase().includes(foldedQuery));
+      if (stable) return page;
+      if (attempt < 2) continue;
+      throw new CatalogError("CONCURRENCY_CONFLICT");
+    }
+    return [];
   } catch (error) {
     throw mapError(error);
   }
