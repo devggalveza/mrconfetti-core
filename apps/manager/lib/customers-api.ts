@@ -186,6 +186,14 @@ export function archiveCustomer(base: string, customerId: string) {
   );
 }
 
+export function unarchiveCustomer(base: string, customerId: string) {
+  return customerRequest<CustomerDetailResponse>(
+    base,
+    `/api/customers/${encodeURIComponent(customerId)}/unarchive`,
+    { method: "POST", schema: CustomerDetailResponseSchema, expectedStatus: 200 },
+  );
+}
+
 export function addCustomerAddress(base: string, customerId: string, body: AddCustomerAddressBody) {
   return customerRequest<CustomerAddressResponse>(
     base,
@@ -211,6 +219,18 @@ export function archiveCustomerAddress(base: string, customerId: string, address
   return customerRequest<CustomerAddressResponse>(
     base,
     `/api/customers/${encodeURIComponent(customerId)}/addresses/${encodeURIComponent(addressId)}/archive`,
+    { method: "POST", schema: CustomerAddressResponseSchema, expectedStatus: 200 },
+  );
+}
+
+export function unarchiveCustomerAddress(
+  base: string,
+  customerId: string,
+  addressId: string,
+) {
+  return customerRequest<CustomerAddressResponse>(
+    base,
+    `/api/customers/${encodeURIComponent(customerId)}/addresses/${encodeURIComponent(addressId)}/unarchive`,
     { method: "POST", schema: CustomerAddressResponseSchema, expectedStatus: 200 },
   );
 }

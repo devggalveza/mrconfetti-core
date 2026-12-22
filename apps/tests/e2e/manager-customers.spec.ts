@@ -283,7 +283,8 @@ test("shows customer detail with editable data and archived addresses read-only"
   const archivedCard = page.locator("li", { hasText: "Zona 2, casa 4" });
   await expect(archivedCard.getByText("Dirección archivada")).toBeVisible();
   await expect(archivedCard.getByRole("button", { name: "Editar dirección" })).toHaveCount(0);
-  await expect(archivedCard.getByRole("button", { name: "Archivar dirección" })).toHaveCount(0);
+  await expect(archivedCard.getByRole("button", { name: "Archivar dirección", exact: true })).toHaveCount(0);
+  await expect(archivedCard.getByRole("button", { name: "Desarchivar dirección" })).toBeVisible();
   await expect(page.getByRole("form", { name: "Agregar dirección de entrega" })).toBeVisible();
   await expect(page).toHaveURL(/\/clientes\/customer-1$/);
   expect(page.url()).not.toContain("5555");
@@ -508,7 +509,7 @@ test("archives a customer with confirmation and lists it only with includeArchiv
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Editar cliente" })).toHaveCount(0);
   await expect(page.getByRole("form", { name: "Agregar dirección de entrega" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Archivar cliente" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar cliente", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar dirección" })).toHaveCount(0);
   const archives = await requestsTo(page, "POST", "/api/customers/customer-1/archive");
   expect(archives).toHaveLength(1);
@@ -552,7 +553,7 @@ test("retries an ambiguous customer archive idempotently", async ({ page }) => {
   expect(archives).toHaveLength(2);
 });
 
-test("shows an archived customer detail read-only", async ({ page }) => {
+test("shows an archived customer detail read-only except unarchive", async ({ page }) => {
   await openCustomersApi(page, { profile: SALES });
 
   await page.goto("/clientes/customer-3");
@@ -565,9 +566,141 @@ test("shows an archived customer detail read-only", async ({ page }) => {
   await expect(page.getByText("Diagonal 6, zona 10")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Editar cliente" })).toHaveCount(0);
   await expect(page.getByRole("form", { name: "Agregar dirección de entrega" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Archivar cliente" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar cliente", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar dirección" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Archivar dirección" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar dirección", exact: true })).toHaveCount(0);
+  const archivedCard = page.locator("li", { hasText: "Diagonal 6, zona 10" });
+  await expect(archivedCard.getByText("Dirección archivada")).toBeVisible();
+  await expect(archivedCard.getByRole("button", { name: "Desarchivar dirección" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Desarchivar cliente" })).toBeVisible();
+});
+
+test("unarchives an archived customer with confirmation and retries idempotently", async ({ page }) => {
+  await openCustomersApi(page, {
+    profile: SALES,
+    failures: { unarchiveFailures: [{ status: 503, apply: true }] },
+  });
+
+  await page.goto("/clientes/customer-3");
+  await expect(page.getByRole("heading", { name: "Cliente archivado" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Desarchivar cliente" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Desarchivar cliente" }).click();
+  await expect(page.getByText("¿Desarchivar este cliente?")).toBeVisible();
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByRole("button", { name: "Desarchivar cliente" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Desarchivar cliente" }).click();
+  await page.getByRole("button", { name: "Confirmar desarchivo" }).click();
+  await expect(
+    page.getByRole("alert").filter({
+      hasText:
+        "No pudimos confirmar si el cliente quedó desarchivado. Reintentá; la operación es segura de repetir.",
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.getByRole("heading", { name: "Editar cliente" })).toBeVisible();
+  await expect(page.getByText("Este cliente está archivado y es de solo lectura.")).toHaveCount(0);
+  const archivedCard = page.locator("li", { hasText: "Diagonal 6, zona 10" });
+  await expect(archivedCard.getByText("Dirección archivada")).toBeVisible();
+  await expect(archivedCard.getByRole("button", { name: "Desarchivar dirección" })).toBeVisible();
+  const unarchives = await requestsTo(page, "POST", "/api/customers/customer-3/unarchive");
+  expect(unarchives).toHaveLength(2);
+  expect(unarchives[0]?.credentials).toBe("include");
+});
+
+test("unarchives an address with confirmation and retries idempotently", async ({ page }) => {
+  await openCustomersApi(page, {
+    profile: SALES,
+    failures: { addressUnarchiveFailures: [{ status: 503, apply: true }] },
+  });
+
+  await page.goto("/clientes/customer-1");
+  const card = page.locator("li", { hasText: "Zona 2, casa 4" });
+  await expect(card.getByText("Dirección archivada")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Desarchivar dirección" })).toBeVisible();
+
+  await card.getByRole("button", { name: "Desarchivar dirección" }).click();
+  await expect(card.getByText("¿Desarchivar esta dirección?")).toBeVisible();
+  await card.getByRole("button", { name: "Cancelar" }).click();
+  await expect(card.getByRole("button", { name: "Desarchivar dirección" })).toBeVisible();
+
+  await card.getByRole("button", { name: "Desarchivar dirección" }).click();
+  await card.getByRole("button", { name: "Confirmar desarchivo" }).click();
+  await expect(
+    card.getByRole("alert").filter({
+      hasText:
+        "No pudimos confirmar si la dirección quedó desarchivada. Reintentá; la operación es segura de repetir.",
+    }),
+  ).toBeVisible();
+
+  await card.getByRole("button", { name: "Reintentar" }).click();
+  const activeCard = page.locator("li", { hasText: "Zona 2, casa 4" });
+  await expect(activeCard.getByText("Dirección archivada")).toHaveCount(0);
+  await expect(activeCard.getByRole("button", { name: "Editar dirección" })).toBeVisible();
+  await expect(activeCard.getByRole("button", { name: "Archivar dirección" })).toBeVisible();
+  const unarchives = await requestsTo(
+    page,
+    "POST",
+    "/api/customers/customer-1/addresses/address-2/unarchive",
+  );
+  expect(unarchives).toHaveLength(2);
+  expect(unarchives[0]?.credentials).toBe("include");
+});
+
+test("maps unarchive denials, missing records, session expiry and archived-conflict copy", async ({ page }) => {
+  await openCustomersApi(page, {
+    profile: SALES,
+    failures: { unarchiveFailures: [403, 404] },
+  });
+
+  await page.goto("/clientes/customer-3");
+  await page.getByRole("button", { name: "Desarchivar cliente" }).click();
+  await page.getByRole("button", { name: "Confirmar desarchivo" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "No tenés permiso para desarchivar clientes." }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Confirmar desarchivo" }).click();
+  await expect(page.getByText("No encontramos el cliente solicitado.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Cliente archivado" })).toHaveCount(0);
+
+  await page.unrouteAll();
+  await openCustomersApi(page, {
+    profile: SALES,
+    failures: {
+      addressUnarchiveFailures: [
+        { status: 409, message: "Customer is archived" },
+        { status: 409, message: "Conflict" },
+      ],
+    },
+  });
+  await page.goto("/clientes/customer-1");
+  const card = page.locator("li", { hasText: "Zona 2, casa 4" });
+  await card.getByRole("button", { name: "Desarchivar dirección" }).click();
+  await card.getByRole("button", { name: "Confirmar desarchivo" }).click();
+  await expect(
+    card.getByRole("alert").filter({ hasText: "El cliente está archivado y no admite cambios." }),
+  ).toBeVisible();
+  await expect(card.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
+
+  await card.getByRole("button", { name: "Confirmar desarchivo" }).click();
+  await expect(
+    card
+      .getByRole("alert")
+      .filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
+  ).toBeVisible();
+  await expect(card.getByText("El cliente está archivado y no admite cambios.")).toHaveCount(0);
+
+  await page.unrouteAll();
+  await openCustomersApi(page, { profile: SALES, failures: { unarchiveFailures: [401] } });
+  await page.goto("/clientes/customer-3");
+  await page.getByRole("button", { name: "Desarchivar cliente" }).click();
+  await page.getByRole("button", { name: "Confirmar desarchivo" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
 });
 
 test("adds addresses with contract validation and optional null fields", async ({ page }) => {
@@ -755,7 +888,7 @@ test("archives an address with confirmation and retries idempotently", async ({ 
   const archivedCard = page.locator("li", { hasText: "5a avenida 10-20" });
   await expect(archivedCard.getByText("Dirección archivada")).toBeVisible();
   await expect(archivedCard.getByRole("button", { name: "Editar dirección" })).toHaveCount(0);
-  await expect(archivedCard.getByRole("button", { name: "Archivar dirección" })).toHaveCount(0);
+  await expect(archivedCard.getByRole("button", { name: "Archivar dirección", exact: true })).toHaveCount(0);
   const archives = await requestsTo(
     page,
     "POST",
@@ -875,5 +1008,5 @@ test("refreshes and locks controls when an ambiguous archive is cancelled", asyn
     page.getByText("Este cliente está archivado y es de solo lectura."),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Editar cliente" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Archivar cliente" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar cliente", exact: true })).toHaveCount(0);
 });

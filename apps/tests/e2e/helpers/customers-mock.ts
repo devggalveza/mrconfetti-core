@@ -45,9 +45,11 @@ export type MockCustomerOptions = {
     createFailures?: MockCustomerFailure[];
     updateFailures?: MockCustomerFailure[];
     archiveFailures?: MockCustomerFailure[];
+    unarchiveFailures?: MockCustomerFailure[];
     addressCreateFailures?: MockCustomerFailure[];
     addressUpdateFailures?: MockCustomerFailure[];
     addressArchiveFailures?: MockCustomerFailure[];
+    addressUnarchiveFailures?: MockCustomerFailure[];
   };
   rejectCustomerName?: string;
   rejectAddressLine?: string;
@@ -151,9 +153,9 @@ export function createSeedAddresses(): MockCustomerAddress[] {
       municipio: "Guatemala",
       departamento: "Guatemala",
       reference: null,
-      archivedAt: null,
+      archivedAt: 1600,
       createdAt: 1360,
-      updatedAt: 1360,
+      updatedAt: 1600,
     },
   ];
 }
@@ -490,9 +492,11 @@ export async function openCustomersApi(page: Page, options: MockCustomerOptions)
     createFailures: [...(options.failures?.createFailures ?? [])],
     updateFailures: [...(options.failures?.updateFailures ?? [])],
     archiveFailures: [...(options.failures?.archiveFailures ?? [])],
+    unarchiveFailures: [...(options.failures?.unarchiveFailures ?? [])],
     addressCreateFailures: [...(options.failures?.addressCreateFailures ?? [])],
     addressUpdateFailures: [...(options.failures?.addressUpdateFailures ?? [])],
     addressArchiveFailures: [...(options.failures?.addressArchiveFailures ?? [])],
+    addressUnarchiveFailures: [...(options.failures?.addressUnarchiveFailures ?? [])],
   };
   const profile = {
     userId: options.profile.userId ?? "user-1",
@@ -691,6 +695,32 @@ export async function openCustomersApi(page: Page, options: MockCustomerOptions)
       return;
     }
 
+    const unarchiveCustomerMatch = /^\/api\/customers\/([^/]+)\/unarchive$/.exec(path);
+    if (unarchiveCustomerMatch && method === "POST") {
+      const customerId = decodeURIComponent(unarchiveCustomerMatch[1] ?? "");
+      const customer = findCustomer(customerId);
+      if (!customer) {
+        await fulfillJson(route, 404, { message: "Customer not found" });
+        return;
+      }
+      const failure = nextFailure(failures.unarchiveFailures);
+      if (failure !== null && !appliesOnFailure(failure)) {
+        await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+        return;
+      }
+      if (customer.archivedAt !== null) {
+        const updatedAt = Math.max(2500, customer.updatedAt + 1);
+        customer.archivedAt = null;
+        customer.updatedAt = updatedAt;
+      }
+      if (failure !== null) {
+        await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+        return;
+      }
+      await fulfillJson(route, 200, customerDetail(customer));
+      return;
+    }
+
     const addAddressMatch = /^\/api\/customers\/([^/]+)\/addresses$/.exec(path);
     if (addAddressMatch && method === "POST") {
       const customerId = decodeURIComponent(addAddressMatch[1] ?? "");
@@ -744,6 +774,44 @@ export async function openCustomersApi(page: Page, options: MockCustomerOptions)
       if (address.archivedAt === null) {
         const updatedAt = Math.max(3500, address.updatedAt + 1);
         address.archivedAt = updatedAt;
+        address.updatedAt = updatedAt;
+      }
+      if (failure !== null) {
+        await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+        return;
+      }
+      await fulfillJson(route, 200, projectAddress(address));
+      return;
+    }
+
+    const unarchiveAddressMatch = /^\/api\/customers\/([^/]+)\/addresses\/([^/]+)\/unarchive$/.exec(
+      path,
+    );
+    if (unarchiveAddressMatch && method === "POST") {
+      const customerId = decodeURIComponent(unarchiveAddressMatch[1] ?? "");
+      const addressId = decodeURIComponent(unarchiveAddressMatch[2] ?? "");
+      const address = findAddress(customerId, addressId);
+      if (!address) {
+        await fulfillJson(route, 404, { message: "Customer delivery address not found" });
+        return;
+      }
+      const customer = findCustomer(customerId);
+      if (!customer) {
+        await fulfillJson(route, 404, { message: "Customer not found" });
+        return;
+      }
+      if (customer.archivedAt !== null) {
+        await fulfillJson(route, 409, { message: "Customer is archived" });
+        return;
+      }
+      const failure = nextFailure(failures.addressUnarchiveFailures);
+      if (failure !== null && !appliesOnFailure(failure)) {
+        await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+        return;
+      }
+      if (address.archivedAt !== null) {
+        const updatedAt = Math.max(3500, address.updatedAt + 1);
+        address.archivedAt = null;
         address.updatedAt = updatedAt;
       }
       if (failure !== null) {
@@ -817,6 +885,10 @@ export async function openCustomersApi(page: Page, options: MockCustomerOptions)
       const customer = findCustomer(customerId);
       if (!customer) {
         await fulfillJson(route, 404, { message: "Customer not found" });
+        return;
+      }
+      if (customer.archivedAt !== null) {
+        await fulfillJson(route, 409, { message: "Customer is archived" });
         return;
       }
       const failure = nextFailure(failures.updateFailures);

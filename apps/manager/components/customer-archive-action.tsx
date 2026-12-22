@@ -4,46 +4,76 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
-import { archiveCustomer, customerConflictMessage } from "@/lib/customers-api";
+import {
+  archiveCustomer,
+  customerConflictMessage,
+  unarchiveCustomer,
+} from "@/lib/customers-api";
 import { API_BASE } from "@/lib/server-api";
 
-const UNCERTAIN_ARCHIVE_MESSAGE =
-  "No pudimos confirmar si el cliente quedó archivado. Reintentá; la operación es segura de repetir.";
+const ACTION_COPY = {
+  archive: {
+    trigger: "Archivar cliente",
+    question: "¿Archivar este cliente?",
+    confirm: "Confirmar archivo",
+    pending: "Archivando…",
+    forbidden: "No tenés permiso para archivar clientes.",
+    unavailable: "No pudimos archivar el cliente. Intentá nuevamente.",
+    uncertain:
+      "No pudimos confirmar si el cliente quedó archivado. Reintentá; la operación es segura de repetir.",
+  },
+  unarchive: {
+    trigger: "Desarchivar cliente",
+    question: "¿Desarchivar este cliente?",
+    confirm: "Confirmar desarchivo",
+    pending: "Desarchivando…",
+    forbidden: "No tenés permiso para desarchivar clientes.",
+    unavailable: "No pudimos desarchivar el cliente. Intentá nuevamente.",
+    uncertain:
+      "No pudimos confirmar si el cliente quedó desarchivado. Reintentá; la operación es segura de repetir.",
+  },
+};
 
 export function CustomerArchiveAction({
   customerId,
-  onArchived,
+  archived,
+  onChanged,
   onNotFound,
   disabled,
 }: {
   customerId: string;
-  onArchived: () => void;
+  archived: boolean;
+  onChanged: () => void;
   onNotFound: () => void;
   disabled: boolean;
 }) {
   const router = useRouter();
+  const copy = archived ? ACTION_COPY.unarchive : ACTION_COPY.archive;
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
+  const locked = submitting || disabled;
 
-  async function handleArchive() {
+  async function handleConfirm() {
     if (submitting || disabled) {
       return;
     }
     if (!API_BASE) {
       setUncertain(false);
-      setError("No pudimos archivar el cliente. Intentá nuevamente.");
+      setError(copy.unavailable);
       return;
     }
     setError(null);
+    setUncertain(false);
     setSubmitting(true);
-    const result = await archiveCustomer(API_BASE, customerId);
+    const result = archived
+      ? await unarchiveCustomer(API_BASE, customerId)
+      : await archiveCustomer(API_BASE, customerId);
     setSubmitting(false);
     if (result.ok) {
-      setUncertain(false);
       setConfirming(false);
-      onArchived();
+      onChanged();
       return;
     }
     if (result.failure.kind === "unauthenticated") {
@@ -51,8 +81,7 @@ export function CustomerArchiveAction({
       return;
     }
     if (result.failure.kind === "forbidden") {
-      setUncertain(false);
-      setError("No tenés permiso para archivar clientes.");
+      setError(copy.forbidden);
       return;
     }
     if (result.failure.kind === "not-found") {
@@ -60,12 +89,10 @@ export function CustomerArchiveAction({
       return;
     }
     if (result.failure.kind === "invalid") {
-      setUncertain(false);
       setError("Revisá los datos del cliente.");
       return;
     }
     if (result.failure.kind === "conflict") {
-      setUncertain(false);
       setError(customerConflictMessage(result.failure.message));
       return;
     }
@@ -86,31 +113,31 @@ export function CustomerArchiveAction({
             setConfirming(true);
           }}
         >
-          Archivar cliente
+          {copy.trigger}
         </Button>
       </div>
     );
   }
 
   return (
-    <div className="space-y-3 rounded-xl border px-4 py-3" role="group" aria-label="Archivar cliente">
-      <p className="text-sm">¿Archivar este cliente?</p>
+    <div className="space-y-3 rounded-xl border px-4 py-3" role="group" aria-label={copy.trigger}>
+      <p className="text-sm">{copy.question}</p>
       {uncertain ? (
-        <CatalogFormAlert message={UNCERTAIN_ARCHIVE_MESSAGE} />
+        <CatalogFormAlert message={copy.uncertain} />
       ) : error ? (
         <CatalogFormAlert message={error} />
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
-          variant="destructive"
+          variant={archived ? "default" : "destructive"}
           className="min-h-10"
-          disabled={submitting || disabled}
+          disabled={locked}
           onClick={() => {
-            void handleArchive();
+            void handleConfirm();
           }}
         >
-          {submitting ? "Archivando…" : uncertain ? "Reintentar" : "Confirmar archivo"}
+          {submitting ? copy.pending : uncertain ? "Reintentar" : copy.confirm}
         </Button>
         <Button
           type="button"
@@ -123,7 +150,7 @@ export function CustomerArchiveAction({
             setError(null);
             setUncertain(false);
             if (wasUncertain) {
-              onArchived();
+              onChanged();
             }
           }}
         >

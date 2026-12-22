@@ -211,18 +211,21 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
             </div>
           </dl>
 
-          {state.customer.archivedAt === null && canManage ? (
+          {canManage ? (
             <>
-              <CustomerEditForm
-                key={state.customer.id}
-                customer={state.customer}
-                onSaved={handleChanged}
-                onNotFound={handleNotFound}
-                disabled={refreshState !== "idle"}
-              />
+              {state.customer.archivedAt === null ? (
+                <CustomerEditForm
+                  key={state.customer.id}
+                  customer={state.customer}
+                  onSaved={handleChanged}
+                  onNotFound={handleNotFound}
+                  disabled={refreshState !== "idle"}
+                />
+              ) : null}
               <CustomerArchiveAction
                 customerId={state.customer.id}
-                onArchived={handleChanged}
+                archived={state.customer.archivedAt !== null}
+                onChanged={handleChanged}
                 onNotFound={handleNotFound}
                 disabled={refreshState !== "idle"}
               />
