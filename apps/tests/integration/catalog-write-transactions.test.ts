@@ -61,14 +61,14 @@ describe("catalog write transaction contract", () => {
     const blocked = await openDatabase();
     const product = await createProduct(blocked.db, { name: "Globo", now: 1_000 });
     const blocker = blocked.open(1);
-    await blocker.execute("BEGIN IMMEDIATE");
+    const blockerTransaction = await blocker.transaction();
     try {
       await expectCode(
         updateProduct(blocked.db, { productId: product.id, name: "Otro", now: 2_000 }),
         "CONCURRENCY_CONFLICT",
       );
     } finally {
-      await blocker.execute("ROLLBACK");
+      await blockerTransaction.rollback();
       blocker.close();
     }
     await expect(getProductForAdministration(blocked.db, product.id)).resolves.toMatchObject({

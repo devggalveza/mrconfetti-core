@@ -323,12 +323,12 @@ describe("staff write transaction contract", () => {
     const database = await openDatabase();
     await seedUser(database.client, "admin-1", "admin1@example.test", true);
     const blocker = database.open(1);
-    await blocker.execute("BEGIN IMMEDIATE");
+    const blockerTransaction = await blocker.transaction();
     const contender = database.openDb(1);
     try {
       await expectCode(bootstrapFirstAdministrator(contender, { userId: "admin-1" }), "CONCURRENCY_CONFLICT");
     } finally {
-      await blocker.execute("ROLLBACK");
+      await blockerTransaction.rollback();
       blocker.close();
     }
     await expectCount(database.client, "staff_membership", 0);

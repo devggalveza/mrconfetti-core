@@ -91,14 +91,14 @@ describe("inventory write transaction contract", () => {
     const blocked = await openDatabase();
     const blockedPresentationId = await seedPresentation(blocked);
     const blocker = blocked.open(1);
-    await blocker.execute("BEGIN IMMEDIATE");
+    const blockerTransaction = await blocker.transaction();
     try {
       await expectCode(
         recordStockMovement(blocked.db, movement(blockedPresentationId)),
         "CONCURRENCY_CONFLICT",
       );
     } finally {
-      await blocker.execute("ROLLBACK");
+      await blockerTransaction.rollback();
       blocker.close();
     }
     await expect(getPresentationStock(blocked.db, blockedPresentationId)).resolves.toEqual({
