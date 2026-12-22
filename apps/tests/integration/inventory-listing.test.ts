@@ -74,11 +74,11 @@ async function seedPresentation(
   input: SeedInput,
 ): Promise<Seed> {
   const now = input.now ?? 1_000;
-  const product = await createProduct(database.client, {
+  const product = await createProduct(database.db, {
     name: input.productName,
     now,
   });
-  const variant = await addVariant(database.client, {
+  const variant = await addVariant(database.db, {
     productId: product.id,
     size: input.size,
     color: input.color,
@@ -86,7 +86,7 @@ async function seedPresentation(
     material: input.material,
     now: now + 10,
   });
-  const presentation = await addPresentation(database.client, {
+  const presentation = await addPresentation(database.db, {
     variantId: variant.id,
     packagingType: input.packagingType ?? "closed_packaging",
     unitsPerPresentation: input.unitsPerPresentation ?? 100,
@@ -234,7 +234,7 @@ describe("inventory stock listing API", () => {
       unitsPerPresentation: 1,
       soldOnlyComplete: true,
     });
-    await updatePresentationPrices(database.client, {
+    await updatePresentationPrices(database.db, {
       presentationId: first.presentation.id,
       sellingPriceCentavos: 500,
       costCentavos: 300,
@@ -388,15 +388,15 @@ describe("inventory stock listing API", () => {
       now: 4_000,
       presentationNow: 4_020,
     });
-    await archivePresentation(database.client, {
+    await archivePresentation(database.db, {
       presentationId: ownArchived.presentation.id,
       now: 5_000,
     });
-    await archiveVariant(database.client, {
+    await archiveVariant(database.db, {
       variantId: variantArchived.variant.id,
       now: 6_000,
     });
-    await archiveProduct(database.client, {
+    await archiveProduct(database.db, {
       productId: productArchived.product.id,
       now: 7_000,
     });
@@ -491,7 +491,7 @@ describe("inventory stock listing API", () => {
       presentationNow: 1_200,
       color: "plateado",
     });
-    await updatePresentationPrices(database.client, {
+    await updatePresentationPrices(database.db, {
       presentationId: seed.presentation.id,
       sellingPriceCentavos: 500,
       costCentavos: 300,

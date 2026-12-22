@@ -1,4 +1,5 @@
 import type { CatalogTestDatabase } from "./catalog";
+import type { Database } from "../../../../packages/db/src/database";
 import type { StaffLookup, StaffRole } from "../../../server/src/lib/staff-authorization";
 import type { SessionLookup } from "../../../server/src/modules/private";
 import { createApp } from "../../../server/src/app";
@@ -20,7 +21,6 @@ import {
   updatePresentationPrices,
   updateProduct,
   updateVariant,
-  type CatalogClient,
 } from "../../../../packages/db/src/catalog/catalog";
 
 export const sessionFor = (userId: string | null): SessionLookup => async () =>
@@ -34,9 +34,9 @@ export const membershipFor = (roles: readonly StaffRole[]): StaffLookup => async
 
 export function createCatalogApp(
   database: CatalogTestDatabase,
-  options: { client?: CatalogClient; session?: SessionLookup; lookup?: StaffLookup } = {},
+  options: { db?: Database; session?: SessionLookup; lookup?: StaffLookup } = {},
 ) {
-  const client = options.client ?? database.client;
+  const db = options.db ?? database.db;
   return createApp({
     corsOrigin: "http://localhost:3001",
     auth: {
@@ -46,24 +46,24 @@ export function createCatalogApp(
     getStaffMembership: options.lookup ?? membershipFor([]),
     listCatalog: (projection, input) =>
       projection === "administration"
-        ? listCatalogForAdministration(client, input)
-        : listCatalogForSales(client, input),
+        ? listCatalogForAdministration(db, input)
+        : listCatalogForSales(db, input),
     getProduct: (productId, projection) =>
       projection === "administration"
-        ? getProductForAdministration(client, productId)
-        : getProductForSales(client, productId),
-    createProduct: (input) => createProduct(client, input),
-    addVariant: (input) => addVariant(client, input),
-    addPresentation: (input) => addPresentation(client, input),
-    updatePresentationPrices: (input) => updatePresentationPrices(client, input),
-    updateProduct: (input) => updateProduct(client, input),
-    updateVariant: (input) => updateVariant(client, input),
-    updatePresentation: (input) => updatePresentation(client, input),
-    archiveProduct: (input) => archiveProduct(client, input),
-    unarchiveProduct: (input) => unarchiveProduct(client, input),
-    archiveVariant: (input) => archiveVariant(client, input),
-    unarchiveVariant: (input) => unarchiveVariant(client, input),
-    archivePresentation: (input) => archivePresentation(client, input),
-    unarchivePresentation: (input) => unarchivePresentation(client, input),
+        ? getProductForAdministration(db, productId)
+        : getProductForSales(db, productId),
+    createProduct: (input) => createProduct(db, input),
+    addVariant: (input) => addVariant(db, input),
+    addPresentation: (input) => addPresentation(db, input),
+    updatePresentationPrices: (input) => updatePresentationPrices(db, input),
+    updateProduct: (input) => updateProduct(db, input),
+    updateVariant: (input) => updateVariant(db, input),
+    updatePresentation: (input) => updatePresentation(db, input),
+    archiveProduct: (input) => archiveProduct(db, input),
+    unarchiveProduct: (input) => unarchiveProduct(db, input),
+    archiveVariant: (input) => archiveVariant(db, input),
+    unarchiveVariant: (input) => unarchiveVariant(db, input),
+    archivePresentation: (input) => archivePresentation(db, input),
+    unarchivePresentation: (input) => unarchivePresentation(db, input),
   });
 }

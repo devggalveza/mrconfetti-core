@@ -25,11 +25,11 @@ export interface SeededInventory {
 
 export async function createSeededInventory(): Promise<SeededInventory> {
   const database = await createInventoryTestDatabase();
-  const product = await createProduct(database.client, {
+  const product = await createProduct(database.db, {
     name: "Globo plateado tamaño #5",
     now: 1_000,
   });
-  const variant = await addVariant(database.client, {
+  const variant = await addVariant(database.db, {
     productId: product.id,
     size: "#5",
     color: "plateado",
@@ -37,7 +37,7 @@ export async function createSeededInventory(): Promise<SeededInventory> {
     material: "látex",
     now: 1_100,
   });
-  const presentation = await addPresentation(database.client, {
+  const presentation = await addPresentation(database.db, {
     variantId: variant.id,
     packagingType: "closed_packaging",
     unitsPerPresentation: 100,

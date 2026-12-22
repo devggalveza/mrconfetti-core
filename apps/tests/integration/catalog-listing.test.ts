@@ -11,7 +11,6 @@ import {
   createProduct,
   listCatalogForAdministration,
   updatePresentationPrices,
-  type CatalogClient,
   type AdministrationPresentationView,
   type ProductView,
   type VariantView,
@@ -21,6 +20,7 @@ import {
   recordStockMovement,
 } from "../../../packages/db/src/inventory/inventory";
 import {
+  catalogDatabaseForClient,
   createCatalogTestDatabase,
   disposeCatalogDatabases,
   type CatalogTestDatabase,
@@ -57,8 +57,8 @@ async function seedProduct(
   name: string,
   now: number,
 ): Promise<Seed> {
-  const product = await createProduct(database.client, { name, now });
-  const variant = await addVariant(database.client, {
+  const product = await createProduct(database.db, { name, now });
+  const variant = await addVariant(database.db, {
     productId: product.id,
     size: "#5",
     color: "plateado",
@@ -66,14 +66,14 @@ async function seedProduct(
     material: "látex",
     now: now + 10,
   });
-  const created = await addPresentation(database.client, {
+  const created = await addPresentation(database.db, {
     variantId: variant.id,
     packagingType: "closed_packaging",
     unitsPerPresentation: 100,
     soldOnlyComplete: false,
     now: now + 20,
   });
-  const presentation = await updatePresentationPrices(database.client, {
+  const presentation = await updatePresentationPrices(database.db, {
     presentationId: created.id,
     sellingPriceCentavos: 500,
     costCentavos: 300,
@@ -150,7 +150,7 @@ function salesApp(database: CatalogTestDatabase) {
   });
 }
 
-function observeCatalogReads(client: CatalogClient) {
+function observeCatalogReads(client: CatalogTestDatabase["client"]) {
   const counters = {
     readTransactions: 0,
     transactionReads: 0,
@@ -189,7 +189,7 @@ function observeCatalogReads(client: CatalogClient) {
           statements: Array<{ sql: string; args?: Array<string | number> }>,
           mode?: "read" | "write" | "deferred",
         ) => {
-          if (mode === "read") {
+          if (mode !== "write") {
             counters.batchReads += 1;
             counters.batchStatements += statements.length;
           }
@@ -200,10 +200,10 @@ function observeCatalogReads(client: CatalogClient) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  return { observed, counters };
+  return { client: observed, db: catalogDatabaseForClient(observed), counters };
 }
 
-function holdReadSnapshot(client: CatalogClient) {
+function holdReadSnapshot(client: CatalogTestDatabase["client"]) {
   let releaseSnapshot = (): void => {};
   let markSnapshotCaptured = (): void => {};
   const snapshotCaptured = new Promise<void>((resolve) => {
@@ -244,7 +244,7 @@ function holdReadSnapshot(client: CatalogClient) {
           mode?: "read" | "write" | "deferred",
         ) => {
           const resultSets = await target.batch(statements, mode);
-          if (mode === "read") {
+          if (mode !== "write") {
             markSnapshotCaptured();
             await releaseGate;
           }
@@ -257,6 +257,7 @@ function holdReadSnapshot(client: CatalogClient) {
   });
   return {
     client: held,
+    db: catalogDatabaseForClient(held),
     snapshotCaptured,
     release: () => {
       releaseSnapshot();
@@ -264,7 +265,7 @@ function holdReadSnapshot(client: CatalogClient) {
   };
 }
 
-function holdWriteTransaction(client: CatalogClient) {
+function holdWriteTransaction(client: CatalogTestDatabase["client"]) {
   let releaseWrite = (): void => {};
   let markWriteHeld = (): void => {};
   const writeHeld = new Promise<void>((resolve) => {
@@ -278,7 +279,7 @@ function holdWriteTransaction(client: CatalogClient) {
       if (property === "transaction") {
         return async (mode?: "read" | "write" | "deferred") => {
           const transaction = await target.transaction(mode);
-          if (mode !== "write") return transaction;
+          if (mode !== "write" && mode !== undefined) return transaction;
           let heldOnce = false;
           return new Proxy(transaction, {
             get(transactionTarget, transactionProperty) {
@@ -305,6 +306,7 @@ function holdWriteTransaction(client: CatalogClient) {
   });
   return {
     client: held,
+    db: catalogDatabaseForClient(held),
     writeHeld,
     release: () => {
       releaseWrite();
@@ -312,8 +314,9 @@ function holdWriteTransaction(client: CatalogClient) {
   };
 }
 
-function injectMissingListingCandidate(client: CatalogClient) {
-  return new Proxy(client, {
+function injectMissingListingCandidate(client: CatalogTestDatabase["client"]) {
+  let injections = 0;
+  const observed = new Proxy(client, {
     get(target, property) {
       if (property === "execute") {
         return async (...args: Parameters<typeof target.execute>) => {
@@ -328,10 +331,18 @@ function injectMissingListingCandidate(client: CatalogClient) {
                   typeof first.sql === "string"
                 ? first.sql
                 : undefined;
-          if (statement?.startsWith("SELECT id, name FROM catalog_product")) {
+          if (statement !== undefined && /^select "id", "name" from "catalog_product\b/i.test(statement)) {
+            injections += 1;
+            const injectedRow = {
+              0: MISSING_ID,
+              1: "MUÑECO FANTASMA",
+              id: MISSING_ID,
+              name: "MUÑECO FANTASMA",
+            };
+            Object.defineProperty(injectedRow, "length", { value: 2 });
             return {
               ...result,
-              rows: [{ id: MISSING_ID, name: "MUÑECO FANTASMA" }, ...result.rows],
+              rows: [injectedRow, ...result.rows],
             };
           }
           return result;
@@ -341,9 +352,14 @@ function injectMissingListingCandidate(client: CatalogClient) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
+  return {
+    client: observed,
+    db: catalogDatabaseForClient(observed),
+    injections: () => injections,
+  };
 }
 
-function observeCatalogStatementRows(client: CatalogClient) {
+function observeCatalogStatementRows(client: CatalogTestDatabase["client"]) {
   const batches: Array<{ statements: string[]; rowCounts: number[] }> = [];
   const observed = new Proxy(client, {
     get(target, property) {
@@ -353,7 +369,7 @@ function observeCatalogStatementRows(client: CatalogClient) {
           mode?: "read" | "write" | "deferred",
         ) => {
           const resultSets = await target.batch(statements, mode);
-          if (mode === "read") {
+          if (mode !== "write") {
             batches.push({
               statements: statements.map((statement) => statement.sql),
               rowCounts: resultSets.map((resultSet) => resultSet.rows.length),
@@ -366,22 +382,25 @@ function observeCatalogStatementRows(client: CatalogClient) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const rowCount = (marker: string) =>
+  const tableOf = (statement: string): string | undefined =>
+    /^select\b.*?\bfrom\s+"?(catalog_product|catalog_variant|catalog_presentation)"?/i.exec(statement)?.[1];
+  const rowCount = (table: string) =>
     batches.reduce(
       (total, batch) =>
         total +
         batch.statements.reduce(
           (sum, sql, index) =>
-            sql.includes(marker) ? sum + (batch.rowCounts[index] ?? 0) : sum,
+            tableOf(sql) === table ? sum + (batch.rowCounts[index] ?? 0) : sum,
           0,
         ),
       0,
     );
   return {
     client: observed,
-    productRows: () => rowCount("id, name, archived_at, created_at, updated_at FROM catalog_product"),
-    variantRows: () => rowCount("FROM catalog_variant"),
-    presentationRows: () => rowCount("FROM catalog_presentation AS p"),
+    db: catalogDatabaseForClient(observed),
+    productRows: () => rowCount("catalog_product"),
+    variantRows: () => rowCount("catalog_variant"),
+    presentationRows: () => rowCount("catalog_presentation"),
   };
 }
 
@@ -489,15 +508,15 @@ describe("catalog listing parameters", () => {
     const database = await openDatabase();
     const first = await seedProduct(database, "Globo activo", 1_000);
     const second = await seedProduct(database, "Globo archivado", 2_000);
-    const archivedVariant = await archiveVariant(database.client, {
+    const archivedVariant = await archiveVariant(database.db, {
       variantId: first.variant.id,
       now: 3_000,
     });
-    const archivedPresentation = await archivePresentation(database.client, {
+    const archivedPresentation = await archivePresentation(database.db, {
       presentationId: first.presentation.id,
       now: 3_100,
     });
-    const archivedProduct = await archiveProduct(database.client, {
+    const archivedProduct = await archiveProduct(database.db, {
       productId: second.product.id,
       now: 3_200,
     });
@@ -659,7 +678,7 @@ describe("catalog listing parameters", () => {
     const first = await seedProduct(database, "Muñeco masivo inicial", 1);
     await seedBulkProducts(database, BULK_MATCHING_PRODUCTS - 1);
 
-    const listed = await listCatalogForAdministration(database.client, {
+    const listed = await listCatalogForAdministration(database.db, {
       query: BULK_SEARCH_QUERY,
     });
 
@@ -752,10 +771,10 @@ describe("catalog listing parameters", () => {
   it("reads the listing in one read batch without detaching a transaction connection", async () => {
     const database = await openDatabase();
     await seedProduct(database, "Globo tamaño #5", 1_000);
-    const { observed, counters } = observeCatalogReads(database.client);
+    const { db: observedDb, counters } = observeCatalogReads(database.client);
 
-    const first = await listCatalogForAdministration(observed);
-    const second = await listCatalogForAdministration(observed);
+    const first = await listCatalogForAdministration(observedDb);
+    const second = await listCatalogForAdministration(observedDb);
 
     expect(first).toHaveLength(1);
     expect(second).toEqual(first);
@@ -773,14 +792,14 @@ describe("catalog listing parameters", () => {
     const third = await seedProduct(database, "MUÑECO VERDE", 3_000);
 
     const page = observeCatalogStatementRows(database.client);
-    const listed = await listCatalogForAdministration(page.client, { limit: 1 });
+    const listed = await listCatalogForAdministration(page.db, { limit: 1 });
     expect(listed).toEqual([administrationProduct(first)]);
     expect(page.productRows()).toBe(1);
     expect(page.variantRows()).toBe(1);
     expect(page.presentationRows()).toBe(1);
 
     const queryPage = observeCatalogStatementRows(database.client);
-    const matched = await listCatalogForAdministration(queryPage.client, {
+    const matched = await listCatalogForAdministration(queryPage.db, {
       query: "muñeco",
       limit: 1,
     });
@@ -795,10 +814,10 @@ describe("catalog listing parameters", () => {
   it("returns a retryable conflict instead of an underfilled page when revalidation is exhausted", async () => {
     const database = await openDatabase();
     await seedProduct(database, "MUÑECO REAL", 1_000);
-    const before = await listCatalogForAdministration(database.client);
-    const client = injectMissingListingCandidate(database.client);
+    const before = await listCatalogForAdministration(database.db);
+    const injected = injectMissingListingCandidate(database.client);
     const app = createCatalogApp(database, {
-      client,
+      db: injected.db,
       session: sessionFor("admin-1"),
       lookup: membershipFor(["administration"]),
     });
@@ -807,10 +826,11 @@ describe("catalog listing parameters", () => {
       `${LIST_PATH}?query=${encodeURIComponent("muñeco")}&limit=1`,
     );
 
+    expect(injected.injections()).toBe(3);
     expect(response.status).toBe(409);
     expect(response.headers.get("content-type")).toContain("application/json");
     await expect(response.json()).resolves.toEqual({ message: "Conflict" });
-    await expect(listCatalogForAdministration(database.client)).resolves.toEqual(before);
+    await expect(listCatalogForAdministration(database.db)).resolves.toEqual(before);
   });
 
   it("overlaps a catalog archive with a listing snapshot while both succeed", async () => {
@@ -818,9 +838,9 @@ describe("catalog listing parameters", () => {
     const seed = await seedProduct(database, "Globo tamaño #5", 1_000);
     const held = holdReadSnapshot(database.client);
 
-    const listingPromise = listCatalogForAdministration(held.client);
+    const listingPromise = listCatalogForAdministration(held.db);
     await held.snapshotCaptured;
-    const archived = await archiveProduct(held.client, {
+    const archived = await archiveProduct(held.db, {
       productId: seed.product.id,
       now: 2_000,
     }).finally(() => {
@@ -834,7 +854,7 @@ describe("catalog listing parameters", () => {
       updatedAt: 2_000,
     });
     expect(listed).toEqual([administrationProduct(seed)]);
-    await expect(listCatalogForAdministration(database.client)).resolves.toEqual([]);
+    await expect(listCatalogForAdministration(database.db)).resolves.toEqual([]);
   });
 
   it("keeps a listing succeeding while a catalog archive is in progress", async () => {
@@ -842,12 +862,12 @@ describe("catalog listing parameters", () => {
     const seed = await seedProduct(database, "Globo tamaño #5", 1_000);
     const held = holdWriteTransaction(database.client);
 
-    const archivePromise = archiveProduct(held.client, {
+    const archivePromise = archiveProduct(held.db, {
       productId: seed.product.id,
       now: 2_000,
     });
     await held.writeHeld;
-    const listed = await listCatalogForAdministration(held.client).finally(() => {
+    const listed = await listCatalogForAdministration(held.db).finally(() => {
       held.release();
     });
     const archived = await archivePromise;
@@ -866,7 +886,7 @@ describe("catalog listing parameters", () => {
     const held = holdReadSnapshot(database.client);
     const idempotencyKey = randomUUID();
 
-    const listingPromise = listCatalogForAdministration(held.client);
+    const listingPromise = listCatalogForAdministration(held.db);
     await held.snapshotCaptured;
     const movement = await recordStockMovement(held.client, {
       presentationId: seed.presentation.id,
@@ -911,7 +931,7 @@ describe("catalog listing parameters", () => {
       now: 2_000,
     });
     await held.writeHeld;
-    const listed = await listCatalogForAdministration(held.client).finally(() => {
+    const listed = await listCatalogForAdministration(held.db).finally(() => {
       held.release();
     });
     const movement = await movementPromise;

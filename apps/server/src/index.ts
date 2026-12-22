@@ -45,7 +45,6 @@ import { createApp } from "./app";
 import { createStaffLookup } from "./lib/staff-lookup";
 
 const staffClient = db.$client;
-const catalogClient = db.$client;
 const inventoryClient = db.$client;
 
 const app = createApp({
@@ -61,25 +60,25 @@ const app = createApp({
   acceptStaffInvitation: (input) => acceptStaffInvitation(staffClient, input),
   listCatalog: (projection, input) =>
     projection === "administration"
-      ? listCatalogForAdministration(catalogClient, input)
-      : listCatalogForSales(catalogClient, input),
+      ? listCatalogForAdministration(db, input)
+      : listCatalogForSales(db, input),
   getProduct: (productId, projection) =>
     projection === "administration"
-      ? getProductForAdministration(catalogClient, productId)
-      : getProductForSales(catalogClient, productId),
-  createProduct: (input) => createProduct(catalogClient, input),
-  addVariant: (input) => addVariant(catalogClient, input),
-  addPresentation: (input) => addPresentation(catalogClient, input),
-  updatePresentationPrices: (input) => updatePresentationPrices(catalogClient, input),
-  updateProduct: (input) => updateProduct(catalogClient, input),
-  updateVariant: (input) => updateVariant(catalogClient, input),
-  updatePresentation: (input) => updatePresentation(catalogClient, input),
-  archiveProduct: (input) => archiveProduct(catalogClient, input),
-  unarchiveProduct: (input) => unarchiveProduct(catalogClient, input),
-  archiveVariant: (input) => archiveVariant(catalogClient, input),
-  unarchiveVariant: (input) => unarchiveVariant(catalogClient, input),
-  archivePresentation: (input) => archivePresentation(catalogClient, input),
-  unarchivePresentation: (input) => unarchivePresentation(catalogClient, input),
+      ? getProductForAdministration(db, productId)
+      : getProductForSales(db, productId),
+  createProduct: (input) => createProduct(db, input),
+  addVariant: (input) => addVariant(db, input),
+  addPresentation: (input) => addPresentation(db, input),
+  updatePresentationPrices: (input) => updatePresentationPrices(db, input),
+  updateProduct: (input) => updateProduct(db, input),
+  updateVariant: (input) => updateVariant(db, input),
+  updatePresentation: (input) => updatePresentation(db, input),
+  archiveProduct: (input) => archiveProduct(db, input),
+  unarchiveProduct: (input) => unarchiveProduct(db, input),
+  archiveVariant: (input) => archiveVariant(db, input),
+  unarchiveVariant: (input) => unarchiveVariant(db, input),
+  archivePresentation: (input) => archivePresentation(db, input),
+  unarchivePresentation: (input) => unarchivePresentation(db, input),
   getPresentationStock: (presentationId) => readInventoryStock(inventoryClient, presentationId),
   listInventoryStock: (input) => listInventoryStockRows(inventoryClient, input),
   listInventoryMovements: (presentationId, input) =>

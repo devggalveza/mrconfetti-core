@@ -46,15 +46,15 @@ const expectCode = async (action: Promise<unknown>, code: InventoryErrorCode): P
   expect((caught as InventoryError).code).toBe(code);
 };
 
-const seedPresentation = async (client: InventoryClient): Promise<string> => {
-  const product = await createProduct(client, { name: "Globo plateado tamaño #5", now: 1_000 });
-  const variant = await addVariant(client, {
+const seedPresentation = async (database: InventoryTestDatabase): Promise<string> => {
+  const product = await createProduct(database.db, { name: "Globo plateado tamaño #5", now: 1_000 });
+  const variant = await addVariant(database.db, {
     productId: product.id,
     size: "#5",
     color: "plateado",
     now: 1_100,
   });
-  const presentation = await addPresentation(client, {
+  const presentation = await addPresentation(database.db, {
     variantId: variant.id,
     packagingType: "closed_packaging",
     unitsPerPresentation: 100,
@@ -86,7 +86,7 @@ afterEach(async () => {
 describe("inventory stock movement ledger", () => {
   it("records receipt, reservation and release and derives on-hand, reserved and available", async () => {
     const database = await openDatabase();
-    const presentationId = await seedPresentation(database.client);
+    const presentationId = await seedPresentation(database);
 
     await expect(getPresentationStock(database.client, presentationId)).resolves.toEqual({
       presentationId,
@@ -149,7 +149,7 @@ describe("inventory stock movement ledger", () => {
 
   it("shares stock across channels so any reservation reduces availability for everyone", async () => {
     const database = await openDatabase();
-    const presentationId = await seedPresentation(database.client);
+    const presentationId = await seedPresentation(database);
     await recordStockMovement(database.client, {
       presentationId,
       idempotencyKey: movementKey(),
@@ -219,7 +219,7 @@ describe("inventory stock movement ledger", () => {
 
   it("applies signed adjustments with a required reason and blocks going below reserved", async () => {
     const database = await openDatabase();
-    const presentationId = await seedPresentation(database.client);
+    const presentationId = await seedPresentation(database);
     await recordStockMovement(database.client, {
       presentationId,
       idempotencyKey: movementKey(),
@@ -302,7 +302,7 @@ describe("inventory stock movement ledger", () => {
 
   it("rejects invalid input and unknown presentations without changing the ledger or derived stock", async () => {
     const database = await openDatabase();
-    const presentationId = await seedPresentation(database.client);
+    const presentationId = await seedPresentation(database);
     await recordStockMovement(database.client, {
       presentationId,
       idempotencyKey: movementKey(),
@@ -466,7 +466,7 @@ describe("inventory stock movement ledger", () => {
 
   it("replays the same idempotency key and payload without recording or changing stock", async () => {
     const database = await openDatabase();
-    const presentationId = await seedPresentation(database.client);
+    const presentationId = await seedPresentation(database);
     const idempotencyKey = movementKey();
     const input = {
       presentationId,
@@ -493,7 +493,7 @@ describe("inventory stock movement ledger", () => {
 
   it("rejects reusing an idempotency key with a different payload without changing the ledger", async () => {
     const database = await openDatabase();
-    const presentationId = await seedPresentation(database.client);
+    const presentationId = await seedPresentation(database);
     const idempotencyKey = movementKey();
     await recordStockMovement(database.client, {
       presentationId,
@@ -533,7 +533,7 @@ describe("inventory stock movement ledger", () => {
 
   it("records separate movements for distinct keys with the same payload", async () => {
     const database = await openDatabase();
-    const presentationId = await seedPresentation(database.client);
+    const presentationId = await seedPresentation(database);
 
     const first = await recordStockMovement(database.client, {
       presentationId,
@@ -562,7 +562,7 @@ describe("inventory stock movement ledger", () => {
 
   it("creates one movement when duplicate submissions with the same key run concurrently", async () => {
     const database = await openDatabase();
-    const presentationId = await seedPresentation(database.client);
+    const presentationId = await seedPresentation(database);
     const input = {
       presentationId,
       idempotencyKey: movementKey(),
@@ -589,7 +589,7 @@ describe("inventory stock movement ledger", () => {
 
   it("rejects movements on an archived presentation without changing the ledger or stock reads", async () => {
     const database = await openDatabase();
-    const presentationId = await seedPresentation(database.client);
+    const presentationId = await seedPresentation(database);
     await recordStockMovement(database.client, {
       presentationId,
       idempotencyKey: movementKey(),
@@ -597,7 +597,7 @@ describe("inventory stock movement ledger", () => {
       quantity: 5,
       now: 2_000,
     });
-    await archivePresentation(database.client, { presentationId, now: 5_000 });
+    await archivePresentation(database.db, { presentationId, now: 5_000 });
 
     await expectCode(
       recordStockMovement(database.client, {

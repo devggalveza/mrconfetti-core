@@ -57,8 +57,8 @@ async function seedPresentation(
   name = "Globo plateado tamaño #5",
   now = 1_000,
 ): Promise<Seed> {
-  const product = await createProduct(database.client, { name, now });
-  const variant = await addVariant(database.client, {
+  const product = await createProduct(database.db, { name, now });
+  const variant = await addVariant(database.db, {
     productId: product.id,
     size: "#5",
     color: "plateado",
@@ -66,7 +66,7 @@ async function seedPresentation(
     material: "látex",
     now: now + 10,
   });
-  const presentation = await addPresentation(database.client, {
+  const presentation = await addPresentation(database.db, {
     variantId: variant.id,
     packagingType: "closed_packaging",
     unitsPerPresentation: 100,
@@ -374,7 +374,7 @@ describe("inventory movement history API", () => {
       reason: "compra",
       now: 2_000,
     });
-    await archivePresentation(database.client, { presentationId, now: 5_000 });
+    await archivePresentation(database.db, { presentationId, now: 5_000 });
     const archivedHistory = await app.request(historyPath(presentationId));
     expect(archivedHistory.status).toBe(200);
     await expect(archivedHistory.json()).resolves.toEqual([
@@ -389,8 +389,8 @@ describe("inventory movement history API", () => {
       },
     ]);
 
-    await archiveVariant(database.client, { variantId: seed.variantId, now: 6_000 });
-    await archiveProduct(database.client, { productId: seed.productId, now: 7_000 });
+    await archiveVariant(database.db, { variantId: seed.variantId, now: 6_000 });
+    await archiveProduct(database.db, { productId: seed.productId, now: 7_000 });
     const ancestorArchived = await app.request(historyPath(presentationId));
     expect(ancestorArchived.status).toBe(200);
     const ancestorBody = (await ancestorArchived.json()) as unknown[];
