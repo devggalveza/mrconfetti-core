@@ -6,7 +6,14 @@ dotenv.config({
 });
 
 export default defineConfig({
-  schema: "./src/schema",
+  schema: [
+    "./src/schema/auth.ts",
+    "./src/schema/task.ts",
+    "./src/catalog/schema.ts",
+    "./src/inventory/schema.ts",
+    "./src/customers/schema.ts",
+    "./src/staff/schema.ts",
+  ],
   out: "./src/migrations",
   dialect: "turso",
   dbCredentials: {

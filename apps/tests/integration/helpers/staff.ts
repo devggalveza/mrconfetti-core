@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -9,14 +8,11 @@ import { runInNewContext } from "node:vm";
 import { setFlagsFromString } from "node:v8";
 
 import type { StaffClient } from "../../../../packages/db/src/staff/lifecycle";
+import { migrateDatabase } from "./migrations";
 
 type LibsqlModule = { createClient(config: { url: string; timeout?: number }): StaffClient };
 const requireFromDb = createRequire(new URL("../../../../packages/db/package.json", import.meta.url));
 const { createClient } = requireFromDb("@libsql/client") as LibsqlModule;
-const MIGRATION_SQL = readFileSync(
-  new URL("../../../../packages/db/src/staff/001-staff.sql", import.meta.url),
-  "utf8",
-);
 const DAY_MS = 86_400_000;
 
 export interface TestDatabase {
@@ -43,10 +39,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     return client;
   };
   const client = open();
-  await client.executeMultiple(
-    "CREATE TABLE user (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, email_verified INTEGER NOT NULL DEFAULT 0, image TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
-  );
-  await client.executeMultiple(MIGRATION_SQL);
+  await migrateDatabase(client);
   return {
     root,
     dbPath,

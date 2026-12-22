@@ -1,6 +1,6 @@
 # Invitaciones del personal (S2, S5, S6, S7)
 
-**Estado: base técnica local con rutas HTTP y página conectada, sin datos reales.** El servicio de invitaciones vive en `packages/db/src/staff/invitations.ts` sobre el esquema existente (`packages/db/src/staff/001-staff.sql` y `schema.ts`) y reutiliza la transacción de escritura y la guarda de archivo local de `lifecycle.ts`. Las rutas `POST /api/staff/invitations` y `POST /api/staff/invitations/accept` viven en `apps/server/src/modules/staff/index.ts` y la página mínima del Manager consume la aceptación real. No hay envío de correo real ni cambios de esquema o del contrato de ciclo de vida.
+**Estado: base técnica local con rutas HTTP y página conectada, sin datos reales.** El servicio de invitaciones vive en `packages/db/src/staff/invitations.ts` sobre el esquema existente (`packages/db/src/staff/schema.ts` y el historial de migraciones en `packages/db/src/migrations/`) y reutiliza la transacción de escritura y la guarda de archivo local de `lifecycle.ts`. Las rutas `POST /api/staff/invitations` y `POST /api/staff/invitations/accept` viven en `apps/server/src/modules/staff/index.ts` y la página mínima del Manager consume la aceptación real. No hay envío de correo real ni cambios de esquema o del contrato de ciclo de vida. Ninguna migración se aplicó a una base real; una base local creada antes sin este historial debe recrearse.
 
 ## Camino rápido
 
@@ -27,7 +27,7 @@
 | Errores HTTP | 400 para entradas inválidas antes de tocar la base; 401 sin sesión; 403 para permisos, correo distinto o cuenta no verificada; 409 para conflictos de estado; 410 compartido para token desconocido, vencido o ya usado; 500 genérico sin detalles internos. |
 | Origen del Manager | `MANAGER_ORIGIN` es obligatoria al iniciar el servidor y se valida como origen `http` o `https` exacto, sin credenciales, ruta distinta de `/`, consulta ni fragmento; si falta o es inválida el inicio falla. Define el origen usado en el enlace de aceptación, se suma a `CORS_ORIGIN` como conjunto exacto permitido en CORS con credenciales y se agrega a `trustedOrigins` de Better Auth. `createApp` mantiene `managerOrigin` inyectable para pruebas y lo valida con la misma regla; si se omite en una aplicación inyectada usa `corsOrigin`. |
 | Página del Manager | La página de aceptación usa la API real con credenciales; mapea 401 al estado de inicio de sesión, 429 y 5xx a servicio no disponible, y otros rechazos a invitación no aceptada, sin mostrar detalles privados. |
-| Límites | Sin envío de correo real, revocación, reenvío, operación sobre datos reales ni cambios de esquema o del contrato de `lifecycle.ts`. |
+| Límites | Sin envío de correo real, revocación, reenvío, operación sobre datos reales, migraciones aplicadas a una base real ni cambios de esquema o del contrato de `lifecycle.ts`. |
 
 ## Verificación local
 

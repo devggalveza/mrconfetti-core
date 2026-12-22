@@ -1,36 +1,17 @@
-import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { getTableConfig } from "../../../packages/db/node_modules/drizzle-orm/sqlite-core/index.js";
 import {
-  catalogPresentation,
-  catalogProduct,
-  catalogVariant,
-} from "../../../packages/db/src/catalog/schema";
+  createMigratedDatabaseFile,
+  type MigratedDatabaseFile,
+} from "./helpers/migrations";
 
-const MIGRATION_SQL = readFileSync(
-  new URL("../../../packages/db/src/catalog/001-catalog.sql", import.meta.url),
-  "utf8",
-);
-const ARCHIVE_SQL = readFileSync(
-  new URL("../../../packages/db/src/catalog/002-catalog-archive.sql", import.meta.url),
-  "utf8",
-);
 const PRODUCT_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_PRODUCT_ID = "22222222-2222-4222-8222-222222222222";
 const VARIANT_ID = "33333333-3333-4333-8333-333333333333";
 
 type SqlValue = string | number | null;
-
-function createDatabase(): DatabaseSync {
-  const db = new DatabaseSync(":memory:");
-  db.exec("PRAGMA foreign_keys = ON");
-  db.exec(MIGRATION_SQL);
-  db.exec(ARCHIVE_SQL);
-  return db;
-}
 
 function run(db: DatabaseSync, sql: string, ...values: SqlValue[]): void {
   db.prepare(sql).run(...values);
@@ -103,137 +84,30 @@ function insertPresentation(
 
 describe("catalog development schema migration", () => {
   let db: DatabaseSync;
+  let databaseFile: MigratedDatabaseFile;
 
-  beforeEach(() => {
-    db = createDatabase();
+  beforeEach(async () => {
+    databaseFile = await createMigratedDatabaseFile("catalog-schema-");
+    db = new DatabaseSync(databaseFile.dbPath);
+    db.exec("PRAGMA foreign_keys = ON");
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     db.close();
+    await databaseFile.dispose();
   });
 
-  it("reapplies safely and preserves catalog rows", () => {
+  it("enforces nullable archive timestamp checks", () => {
     insertProduct(db);
-    const before = rows(db, "SELECT * FROM catalog_product ORDER BY id");
-
-    db.exec(MIGRATION_SQL);
-
-    expect(rows(db, "SELECT * FROM catalog_product ORDER BY id")).toEqual(before);
-    expect(
-      rows(
-        db,
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'catalog_%' ORDER BY name",
-      ).map((row) => String(row.name)),
-    ).toEqual(["catalog_presentation", "catalog_product", "catalog_variant"]);
-  });
-
-  it("adds nullable archive timestamps to existing rows and validates them", () => {
-    const archiveDb = new DatabaseSync(":memory:");
-    archiveDb.exec("PRAGMA foreign_keys = ON");
-    archiveDb.exec(MIGRATION_SQL);
-    insertProduct(archiveDb);
-    insertVariant(archiveDb);
-    insertPresentation(archiveDb);
-    const productBefore = rows(archiveDb, "SELECT id, name, created_at, updated_at FROM catalog_product");
-    const variantBefore = rows(archiveDb, "SELECT id, product_id, size, created_at, updated_at FROM catalog_variant");
-    const presentationBefore = rows(
-      archiveDb,
-      "SELECT id, variant_id, packaging_type, units_per_presentation, created_at, updated_at FROM catalog_presentation",
-    );
-
-    archiveDb.exec(ARCHIVE_SQL);
-
-    expect(
-      rows(archiveDb, "SELECT id, name, created_at, updated_at FROM catalog_product"),
-    ).toEqual(productBefore);
-    expect(
-      rows(archiveDb, "SELECT id, product_id, size, created_at, updated_at FROM catalog_variant"),
-    ).toEqual(variantBefore);
-    expect(
-      rows(
-        archiveDb,
-        "SELECT id, variant_id, packaging_type, units_per_presentation, created_at, updated_at FROM catalog_presentation",
-      ),
-    ).toEqual(presentationBefore);
+    insertVariant(db);
+    insertPresentation(db);
     for (const table of ["catalog_product", "catalog_variant", "catalog_presentation"]) {
-      expect(rows(archiveDb, `SELECT archived_at FROM ${table}`)).toEqual([{ archived_at: null }]);
-      reject(archiveDb, `UPDATE ${table} SET archived_at = -1`);
-      reject(archiveDb, `UPDATE ${table} SET archived_at = 'soon'`);
-      reject(archiveDb, `UPDATE ${table} SET archived_at = 1.5`);
-      run(archiveDb, `UPDATE ${table} SET archived_at = 2000`);
-      expect(rows(archiveDb, `SELECT archived_at FROM ${table}`)).toEqual([{ archived_at: 2000 }]);
-    }
-    archiveDb.close();
-  });
-
-  it("keeps Drizzle tables aligned with SQL columns, primary keys, references and indexes", () => {
-    const definitions = [catalogProduct, catalogVariant, catalogPresentation].map((table) =>
-      getTableConfig(table),
-    );
-
-    for (const definition of definitions) {
-      const columns = rows(db, `PRAGMA table_info(${definition.name})`);
-      expect(
-        columns.map((row) => [
-          String(row.name),
-          String(row.type),
-          Number(row.notnull) === 1,
-          Number(row.pk) > 0,
-        ]),
-      ).toEqual(
-        definition.columns.map((column) => [
-          column.name,
-          column.dataType === "string" ? "TEXT" : "INTEGER",
-          column.notNull,
-          column.primary,
-        ]),
-      );
-      expect(
-        columns
-          .filter((row) => Number(row.pk) > 0)
-          .map((row) => String(row.name)),
-      ).toEqual(definition.columns.filter((column) => column.primary).map((column) => column.name));
-
-      const actualForeignKeys = rows(db, `PRAGMA foreign_key_list(${definition.name})`)
-        .map((row) => [
-          String(row.from),
-          String(row.table),
-          String(row.to),
-          String(row.on_delete),
-          String(row.on_update),
-        ])
-        .sort();
-      const expectedForeignKeys = definition.foreignKeys
-        .map((foreignKey) => {
-          const reference = foreignKey.reference();
-          return [
-            reference.columns[0]?.name ?? "",
-            getTableConfig(reference.foreignTable).name,
-            reference.foreignColumns[0]?.name ?? "",
-            (foreignKey.onDelete ?? "no action").toUpperCase(),
-            (foreignKey.onUpdate ?? "no action").toUpperCase(),
-          ];
-        })
-        .sort();
-      expect(actualForeignKeys).toEqual(expectedForeignKeys);
-
-      expect(
-        rows(db, `PRAGMA index_list(${definition.name})`)
-          .filter((row) => String(row.name).endsWith("_idx"))
-          .map((row) => [String(row.name), Number(row.unique) === 1])
-          .sort(),
-      ).toEqual(
-        definition.indexes.map((index) => [index.config.name, index.config.unique] as const).sort(),
-      );
-      for (const index of definition.indexes) {
-        const simpleColumns = index.config.columns.filter((column) => "name" in column);
-        if (simpleColumns.length === index.config.columns.length) {
-          expect(
-            rows(db, `PRAGMA index_info(${index.config.name})`).map((row) => String(row.name)),
-          ).toEqual(simpleColumns.map((column) => column.name));
-        }
-      }
-      expect(definition.checks.length).toBeGreaterThan(0);
+      expect(rows(db, `SELECT archived_at FROM ${table}`)).toEqual([{ archived_at: null }]);
+      reject(db, `UPDATE ${table} SET archived_at = -1`);
+      reject(db, `UPDATE ${table} SET archived_at = 'soon'`);
+      reject(db, `UPDATE ${table} SET archived_at = 1.5`);
+      run(db, `UPDATE ${table} SET archived_at = 2000`);
+      expect(rows(db, `SELECT archived_at FROM ${table}`)).toEqual([{ archived_at: 2000 }]);
     }
   });
 

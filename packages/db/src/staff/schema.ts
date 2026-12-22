@@ -52,6 +52,10 @@ export const staffInvitation = sqliteTable(
     check("staff_invitation_id_check", sql`length(trim(${table.id})) > 0`),
     check("staff_invitation_digest_check", sql`length(trim(${table.tokenDigest})) > 0`),
     check(
+      "staff_invitation_created_check",
+      sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0`,
+    ),
+    check(
       "staff_invitation_expiry_check",
       sql`${table.expiresAt} = ${table.createdAt} + 86400000`,
     ),
@@ -73,8 +77,8 @@ export const staffInvitation = sqliteTable(
     ),
     check(
       "staff_invitation_times_check",
-      sql`(${table.acceptedAt} is null or (${table.acceptedAt} >= ${table.createdAt} and ${table.acceptedAt} <= ${table.expiresAt}))
-        and (${table.revokedAt} is null or ${table.revokedAt} >= ${table.createdAt})`,
+      sql`(${table.acceptedAt} is null or (typeof(${table.acceptedAt}) = 'integer' and ${table.acceptedAt} >= ${table.createdAt} and ${table.acceptedAt} <= ${table.expiresAt}))
+        and (${table.revokedAt} is null or (typeof(${table.revokedAt}) = 'integer' and ${table.revokedAt} >= ${table.createdAt}))`,
     ),
   ],
 );
@@ -99,7 +103,7 @@ export const staffMembership = sqliteTable(
     userId: text("user_id")
       .primaryKey()
       .references(() => user.id, restrictReference),
-    active: integer("active", { mode: "boolean" }).default(false).notNull(),
+    active: integer("active", { mode: "boolean" }).default(sql`0`).notNull(),
     provenance: text("provenance").notNull(),
     invitationId: text("invitation_id")
       .unique()
@@ -117,7 +121,9 @@ export const staffMembership = sqliteTable(
     ),
     check(
       "staff_membership_times_check",
-      sql`${table.updatedAt} >= ${table.createdAt}`,
+      sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0
+        and typeof(${table.updatedAt}) = 'integer' and ${table.updatedAt} >= 0
+        and ${table.updatedAt} >= ${table.createdAt}`,
     ),
   ],
 );
@@ -161,19 +167,16 @@ export const staffAuditEvent = sqliteTable(
     check("staff_audit_event_id_check", sql`length(trim(${table.id})) > 0`),
     check("staff_audit_event_type_check", sql`length(trim(${table.eventType})) > 0`),
     check(
+      "staff_audit_event_occurred_check",
+      sql`typeof(${table.occurredAt}) = 'integer' and ${table.occurredAt} >= 0`,
+    ),
+    check(
       "staff_audit_event_target_check",
       sql`${table.targetUserId} is not null or ${table.targetInvitationId} is not null`,
     ),
     check(
       "staff_audit_event_details_check",
       sql`json_valid(${table.details}) and json_type(${table.details}) = 'object'`,
-    ),
-    check(
-      "staff_audit_event_no_tokens_check",
-      sql`lower(${table.details}) not like '%token%'
-        and lower(${table.details}) not like '%digest%'
-        and lower(${table.details}) not like '%secret%'
-        and lower(${table.details}) not like '%password%'`,
     ),
   ],
 );

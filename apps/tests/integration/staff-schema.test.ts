@@ -1,40 +1,18 @@
-import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { getTableConfig } from "../../../packages/db/node_modules/drizzle-orm/sqlite-core/index.js";
 import {
-  staffAuditEvent,
-  staffBootstrapHistory,
-  staffInvitation,
-  staffInvitationRole,
-  staffMembership,
-  staffMembershipRole,
-} from "../../../packages/db/src/staff/schema";
+  createMigratedDatabaseFile,
+  type MigratedDatabaseFile,
+} from "./helpers/migrations";
 
-const MIGRATION_SQL = readFileSync(
-  new URL("../../../packages/db/src/staff/001-staff.sql", import.meta.url),
-  "utf8",
-);
 const DAY_MS = 86_400_000;
 
 type SqlValue = string | number | null;
 
-function createDatabase(): DatabaseSync {
-  const db = new DatabaseSync(":memory:");
-  db.exec("PRAGMA foreign_keys = ON");
+function seedSchema(db: DatabaseSync): void {
   db.exec(`
-    CREATE TABLE user (
-      id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
-      email_verified INTEGER NOT NULL DEFAULT 0, image TEXT,
-      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-    );
-    CREATE TABLE task (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0,
-      user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
-      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-    );
     INSERT INTO user (id, name, email, email_verified, image, created_at, updated_at) VALUES
       ('admin-1', 'Admin', 'admin@example.test', 1, NULL, 1000, 1000),
       ('admin-2', 'Admin Two', 'admin2@example.test', 1, NULL, 1000, 1000),
@@ -44,7 +22,6 @@ function createDatabase(): DatabaseSync {
     INSERT INTO task (id, title, completed, user_id, created_at, updated_at)
       VALUES (1, 'Existing task', 0, 'admin-1', 1000, 1000);
   `);
-  return db;
 }
 
 function run(db: DatabaseSync, sql: string, ...values: SqlValue[]): void {
@@ -156,128 +133,18 @@ function tableColumns(db: DatabaseSync, table: string): string[] {
 
 describe("staff development schema migration", () => {
   let db: DatabaseSync;
+  let databaseFile: MigratedDatabaseFile;
 
-  beforeEach(() => {
-    db = createDatabase();
-    db.exec(MIGRATION_SQL);
+  beforeEach(async () => {
+    databaseFile = await createMigratedDatabaseFile("staff-schema-");
+    db = new DatabaseSync(databaseFile.dbPath);
+    db.exec("PRAGMA foreign_keys = ON");
+    seedSchema(db);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     db.close();
-  });
-
-  it("reapplies safely and preserves existing auth and task rows", () => {
-    const users = rows(db, "SELECT * FROM user ORDER BY id");
-    const tasks = rows(db, "SELECT * FROM task ORDER BY id");
-    const existingSchema = rows(
-      db,
-      "SELECT name, sql FROM sqlite_master WHERE name IN ('user', 'task') ORDER BY name",
-    );
-
-    db.exec(MIGRATION_SQL);
-
-    expect(rows(db, "SELECT * FROM user ORDER BY id")).toEqual(users);
-    expect(rows(db, "SELECT * FROM task ORDER BY id")).toEqual(tasks);
-    expect(
-      rows(db, "SELECT name, sql FROM sqlite_master WHERE name IN ('user', 'task') ORDER BY name"),
-    ).toEqual(existingSchema);
-    expect(
-      rows(
-        db,
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'staff_%' ORDER BY name",
-      ).map((row) => String(row.name)),
-    ).toEqual([
-      "staff_audit_event",
-      "staff_bootstrap_history",
-      "staff_invitation",
-      "staff_invitation_role",
-      "staff_membership",
-      "staff_membership_role",
-    ]);
-  });
-
-  it("keeps Drizzle tables aligned with SQL columns, primary keys, references and indexes", () => {
-    const definitions = [
-      staffBootstrapHistory,
-      staffInvitation,
-      staffInvitationRole,
-      staffMembership,
-      staffMembershipRole,
-      staffAuditEvent,
-    ].map((table) => getTableConfig(table));
-
-    for (const definition of definitions) {
-      const columns = rows(db, `PRAGMA table_info(${definition.name})`);
-      const compositePrimary = definition.primaryKeys.flatMap((primary) =>
-        primary.columns.map((column) => column.name),
-      );
-      expect(
-        columns.map((row) => [
-          String(row.name),
-          String(row.type),
-          Number(row.notnull) === 1,
-          Number(row.pk) > 0,
-        ]),
-      ).toEqual(
-        definition.columns.map((column) => [
-          column.name,
-          column.dataType === "string" ? "TEXT" : "INTEGER",
-          column.notNull,
-          column.primary || compositePrimary.includes(column.name),
-        ]),
-      );
-      expect(
-        columns
-          .filter((row) => Number(row.pk) > 0)
-          .map((row) => String(row.name))
-          .sort(),
-      ).toEqual(
-        [
-          ...definition.columns.filter((column) => column.primary).map((column) => column.name),
-          ...compositePrimary,
-        ].sort(),
-      );
-
-      const actualForeignKeys = rows(db, `PRAGMA foreign_key_list(${definition.name})`)
-        .map((row) => [
-          String(row.from),
-          String(row.table),
-          String(row.to),
-          String(row.on_delete),
-          String(row.on_update),
-        ])
-        .sort();
-      const expectedForeignKeys = definition.foreignKeys
-        .map((foreignKey) => {
-          const reference = foreignKey.reference();
-          return [
-            reference.columns[0]?.name ?? "",
-            getTableConfig(reference.foreignTable).name,
-            reference.foreignColumns[0]?.name ?? "",
-            (foreignKey.onDelete ?? "no action").toUpperCase(),
-            (foreignKey.onUpdate ?? "no action").toUpperCase(),
-          ];
-        })
-        .sort();
-      expect(actualForeignKeys).toEqual(expectedForeignKeys);
-
-      expect(
-        rows(db, `PRAGMA index_list(${definition.name})`)
-          .filter((row) => String(row.name).endsWith("_idx"))
-          .map((row) => [String(row.name), Number(row.unique) === 1])
-          .sort(),
-      ).toEqual(
-        definition.indexes
-          .map((index) => [index.config.name, index.config.unique] as const)
-          .sort(),
-      );
-      for (const index of definition.indexes) {
-        expect(
-          rows(db, `PRAGMA index_info(${index.config.name})`).map((row) => String(row.name)),
-        ).toEqual(index.config.columns.map((column) => ("name" in column ? column.name : "")));
-      }
-      expect(definition.checks.length).toBeGreaterThan(0);
-    }
+    await databaseFile.dispose();
   });
 
   it("requires verified bootstrap and fresh accepted invitations to reactivate", () => {

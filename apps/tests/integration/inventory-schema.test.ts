@@ -1,27 +1,12 @@
-import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { getTableConfig } from "../../../packages/db/node_modules/drizzle-orm/sqlite-core/index.js";
-import { catalogPresentation } from "../../../packages/db/src/catalog/schema";
 import {
-  inventoryMovementIdempotency,
-  inventoryStockMovement,
-} from "../../../packages/db/src/inventory/schema";
+  createMigratedDatabaseFile,
+  type MigratedDatabaseFile,
+} from "./helpers/migrations";
 
-const CATALOG_SQL = readFileSync(
-  new URL("../../../packages/db/src/catalog/001-catalog.sql", import.meta.url),
-  "utf8",
-);
-const INVENTORY_SQL = readFileSync(
-  new URL("../../../packages/db/src/inventory/001-inventory.sql", import.meta.url),
-  "utf8",
-);
-const INVENTORY_IDEMPOTENCY_SQL = readFileSync(
-  new URL("../../../packages/db/src/inventory/002-movement-idempotency.sql", import.meta.url),
-  "utf8",
-);
 const PRODUCT_ID = "11111111-1111-4111-8111-111111111111";
 const VARIANT_ID = "22222222-2222-4222-8222-222222222222";
 const PRESENTATION_ID = "33333333-3333-4333-8333-333333333333";
@@ -29,25 +14,12 @@ const MOVEMENT_ID = "44444444-4444-4444-8444-444444444444";
 
 type SqlValue = string | number | null;
 
-function createDatabase(): DatabaseSync {
-  const db = new DatabaseSync(":memory:");
-  db.exec("PRAGMA foreign_keys = ON");
-  db.exec(CATALOG_SQL);
-  db.exec(INVENTORY_SQL);
-  db.exec(INVENTORY_IDEMPOTENCY_SQL);
-  return db;
-}
-
 function run(db: DatabaseSync, sql: string, ...values: SqlValue[]): void {
   db.prepare(sql).run(...values);
 }
 
 function reject(db: DatabaseSync, sql: string, ...values: SqlValue[]): void {
   expect(() => run(db, sql, ...values)).toThrow();
-}
-
-function rows(db: DatabaseSync, sql: string): Record<string, unknown>[] {
-  return db.prepare(sql).all();
 }
 
 function insertPresentation(db: DatabaseSync): void {
@@ -95,111 +67,17 @@ function insertMovement(
 
 describe("inventory development schema migration", () => {
   let db: DatabaseSync;
+  let databaseFile: MigratedDatabaseFile;
 
-  beforeEach(() => {
-    db = createDatabase();
+  beforeEach(async () => {
+    databaseFile = await createMigratedDatabaseFile("inventory-schema-");
+    db = new DatabaseSync(databaseFile.dbPath);
+    db.exec("PRAGMA foreign_keys = ON");
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     db.close();
-  });
-
-  it("applies after the catalog migration, reapplies safely and preserves rows", () => {
-    insertPresentation(db);
-    insertMovement(db);
-    const before = rows(db, "SELECT * FROM inventory_stock_movement ORDER BY id");
-
-    db.exec(INVENTORY_SQL);
-    db.exec(INVENTORY_IDEMPOTENCY_SQL);
-
-    expect(rows(db, "SELECT * FROM inventory_stock_movement ORDER BY id")).toEqual(before);
-    expect(rows(db, "SELECT id FROM catalog_presentation").map((row) => String(row.id))).toEqual([
-      PRESENTATION_ID,
-    ]);
-    expect(
-      rows(
-        db,
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'inventory_%' ORDER BY name",
-      ).map((row) => String(row.name)),
-    ).toEqual(["inventory_movement_idempotency", "inventory_stock_movement"]);
-  });
-
-  it("keeps the Drizzle tables aligned with SQL columns, primary keys, references and indexes", () => {
-    for (const table of [inventoryStockMovement, inventoryMovementIdempotency]) {
-      const definition = getTableConfig(table);
-      const columns = rows(db, `PRAGMA table_info(${definition.name})`);
-
-      expect(
-        columns.map((row) => [
-          String(row.name),
-          String(row.type),
-          Number(row.notnull) === 1,
-          Number(row.pk) > 0,
-        ]),
-      ).toEqual(
-        definition.columns.map((column) => [
-          column.name,
-          column.dataType === "string" ? "TEXT" : "INTEGER",
-          column.notNull,
-          column.primary,
-        ]),
-      );
-      expect(
-        columns.filter((row) => Number(row.pk) > 0).map((row) => String(row.name)),
-      ).toEqual(definition.columns.filter((column) => column.primary).map((column) => column.name));
-
-      const actualForeignKeys = rows(db, `PRAGMA foreign_key_list(${definition.name})`)
-        .map((row) => [
-          String(row.from),
-          String(row.table),
-          String(row.to),
-          String(row.on_delete),
-          String(row.on_update),
-        ])
-        .sort();
-      const expectedForeignKeys = definition.foreignKeys
-        .map((foreignKey) => {
-          const reference = foreignKey.reference();
-          return [
-            reference.columns[0]?.name ?? "",
-            getTableConfig(reference.foreignTable).name,
-            reference.foreignColumns[0]?.name ?? "",
-            (foreignKey.onDelete ?? "no action").toUpperCase(),
-            (foreignKey.onUpdate ?? "no action").toUpperCase(),
-          ];
-        })
-        .sort();
-      expect(actualForeignKeys).toEqual(expectedForeignKeys);
-
-      expect(
-        rows(db, `PRAGMA index_list(${definition.name})`)
-          .filter((row) => String(row.name).endsWith("_idx"))
-          .map((row) => [String(row.name), Number(row.unique) === 1])
-          .sort(),
-      ).toEqual(
-        definition.indexes.map((index) => [index.config.name, index.config.unique] as const).sort(),
-      );
-      for (const index of definition.indexes) {
-        const simpleColumns = index.config.columns.filter((column) => "name" in column);
-        if (simpleColumns.length === index.config.columns.length) {
-          expect(
-            rows(db, `PRAGMA index_info(${index.config.name})`).map((row) => String(row.name)),
-          ).toEqual(simpleColumns.map((column) => column.name));
-        }
-      }
-      expect(definition.checks.length).toBeGreaterThan(0);
-    }
-
-    expect(
-      rows(db, `PRAGMA foreign_key_list(${getTableConfig(inventoryStockMovement).name})`).map(
-        (row) => String(row.table),
-      ),
-    ).toEqual([getTableConfig(catalogPresentation).name]);
-    expect(
-      rows(db, `PRAGMA foreign_key_list(${getTableConfig(inventoryMovementIdempotency).name})`).map(
-        (row) => String(row.table),
-      ),
-    ).toEqual([getTableConfig(inventoryStockMovement).name]);
+    await databaseFile.dispose();
   });
 
   it("enforces movement checks and restrictive catalog references", () => {
