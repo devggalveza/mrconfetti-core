@@ -2,12 +2,16 @@ import {
   AddCatalogPresentationBodySchema,
   AddCatalogVariantBodySchema,
   CatalogAdministrationPresentationSchema,
+  CatalogErrorResponseSchema,
   CatalogPresentationResponseSchema,
   CatalogProductListResponseSchema,
   CatalogProductResponseSchema,
   CatalogVariantResponseSchema,
   CreateCatalogProductBodySchema,
+  UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
+  UpdateCatalogProductBodySchema,
+  UpdateCatalogVariantBodySchema,
   type AddCatalogPresentationBody,
   type AddCatalogVariantBody,
   type CatalogAdministrationPresentation,
@@ -18,19 +22,26 @@ import {
   type CatalogSalesPresentation,
   type CatalogVariantResponse,
   type CreateCatalogProductBody,
+  type UpdateCatalogPresentationBody,
   type UpdateCatalogPresentationPricesBody,
+  type UpdateCatalogProductBody,
+  type UpdateCatalogVariantBody,
 } from "./catalog-contracts";
 import { openTimedRequest } from "./server-api";
 
 export {
   AddCatalogPresentationBodySchema,
   AddCatalogVariantBodySchema,
+  CatalogErrorResponseSchema,
   CatalogPresentationResponseSchema,
   CatalogProductListResponseSchema,
   CatalogProductResponseSchema,
   CatalogVariantResponseSchema,
   CreateCatalogProductBodySchema,
+  UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
+  UpdateCatalogProductBodySchema,
+  UpdateCatalogVariantBodySchema,
 };
 export type {
   AddCatalogPresentationBody,
@@ -43,14 +54,17 @@ export type {
   CatalogSalesPresentation,
   CatalogVariantResponse,
   CreateCatalogProductBody,
+  UpdateCatalogPresentationBody,
   UpdateCatalogPresentationPricesBody,
+  UpdateCatalogProductBody,
+  UpdateCatalogVariantBody,
 };
 
 export type CatalogFailure =
   | { kind: "forbidden" }
   | { kind: "unauthenticated" }
-  | { kind: "invalid" }
-  | { kind: "conflict" }
+  | { kind: "invalid"; message: string | null }
+  | { kind: "conflict"; message: string | null }
   | { kind: "not-found" }
   | { kind: "unavailable" };
 
@@ -63,6 +77,16 @@ type Parseable<T> = {
 };
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
+
+function readErrorMessage(text: string): string | null {
+  try {
+    const payload: unknown = JSON.parse(text);
+    const parsed = CatalogErrorResponseSchema.safeParse(payload);
+    return parsed.success ? parsed.data.message : null;
+  } catch {
+    return null;
+  }
+}
 
 async function catalogRequest<T>(
   base: string,
@@ -96,12 +120,16 @@ async function catalogRequest<T>(
       return { ok: false, failure: { kind: "not-found" } };
     }
     if (response.status === 409) {
-      response.close();
-      return { ok: false, failure: { kind: "conflict" } };
+      return {
+        ok: false,
+        failure: { kind: "conflict", message: readErrorMessage(await response.text()) },
+      };
     }
     if (response.status === 400) {
-      response.close();
-      return { ok: false, failure: { kind: "invalid" } };
+      return {
+        ok: false,
+        failure: { kind: "invalid", message: readErrorMessage(await response.text()) },
+      };
     }
     if (response.status !== options.expectedStatus) {
       response.close();
@@ -141,6 +169,42 @@ export function createCatalogProduct(base: string, body: CreateCatalogProductBod
     schema: CatalogProductResponseSchema,
     expectedStatus: 201,
   });
+}
+
+export function updateCatalogProduct(
+  base: string,
+  productId: string,
+  body: UpdateCatalogProductBody,
+) {
+  return catalogRequest<CatalogProductResponse>(
+    base,
+    `/api/catalog/products/${encodeURIComponent(productId)}`,
+    { method: "PATCH", body, schema: CatalogProductResponseSchema, expectedStatus: 200 },
+  );
+}
+
+export function updateCatalogVariant(
+  base: string,
+  variantId: string,
+  body: UpdateCatalogVariantBody,
+) {
+  return catalogRequest<CatalogVariantResponse>(
+    base,
+    `/api/catalog/variants/${encodeURIComponent(variantId)}`,
+    { method: "PATCH", body, schema: CatalogVariantResponseSchema, expectedStatus: 200 },
+  );
+}
+
+export function updateCatalogPresentation(
+  base: string,
+  presentationId: string,
+  body: UpdateCatalogPresentationBody,
+) {
+  return catalogRequest<CatalogPresentationResponse>(
+    base,
+    `/api/catalog/presentations/${encodeURIComponent(presentationId)}`,
+    { method: "PATCH", body, schema: CatalogPresentationResponseSchema, expectedStatus: 200 },
+  );
 }
 
 export function addCatalogVariant(base: string, productId: string, body: AddCatalogVariantBody) {

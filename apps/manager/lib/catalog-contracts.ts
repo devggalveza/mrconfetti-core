@@ -2,12 +2,16 @@ export {
   AddCatalogPresentationBodySchema,
   AddCatalogVariantBodySchema,
   CatalogAdministrationPresentationSchema,
+  CatalogErrorResponseSchema,
   CatalogPresentationResponseSchema,
   CatalogProductListResponseSchema,
   CatalogProductResponseSchema,
   CatalogVariantResponseSchema,
   CreateCatalogProductBodySchema,
+  UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
+  UpdateCatalogProductBodySchema,
+  UpdateCatalogVariantBodySchema,
 } from "@mrconfetti-core/api";
 export type {
   AddCatalogPresentationBody,
@@ -20,5 +24,8 @@ export type {
   CatalogSalesPresentation,
   CatalogVariantResponse,
   CreateCatalogProductBody,
+  UpdateCatalogPresentationBody,
   UpdateCatalogPresentationPricesBody,
+  UpdateCatalogProductBody,
+  UpdateCatalogVariantBody,
 } from "@mrconfetti-core/api";
