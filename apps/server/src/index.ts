@@ -44,7 +44,6 @@ import { env, parseManagerOrigin } from "@mrconfetti-core/env/server";
 import { createApp } from "./app";
 import { createStaffLookup } from "./lib/staff-lookup";
 
-
 const app = createApp({
   corsOrigin: env.CORS_ORIGIN,
   managerOrigin: parseManagerOrigin(env.MANAGER_ORIGIN),

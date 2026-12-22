@@ -6,6 +6,39 @@
   "rules": {
     "no-debugger": "error",
     "no-unused-vars": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@libsql/client",
+            "message": "Drizzle is mandatory for all data access: use the Drizzle query builder instead of @libsql/client."
+          },
+          {
+            "name": "libsql",
+            "message": "Drizzle is mandatory for all data access: use the Drizzle query builder instead of libsql."
+          }
+        ],
+        "patterns": [
+          {
+            "group": ["@libsql/client/*", "libsql/*"],
+            "message": "Drizzle is mandatory for all data access: use the Drizzle query builder instead of a libSQL client."
+          }
+        ]
+      }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "property": "$client",
+        "message": "Drizzle is mandatory for all data access: $client is only allowed in packages/db/src/database.ts."
+      },
+      {
+        "object": "sql",
+        "property": "raw",
+        "message": "Drizzle is mandatory for all data access: use the Drizzle query builder instead of sql.raw."
+      }
+    ],
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-asserted-optional-chain": "error",
     "typescript/ban-ts-comment": "error"
@@ -15,6 +48,28 @@
     {
       "files": ["apps/manager/**/*.{ts,tsx,mjs}", "apps/tests/**/*.{ts,tsx,mjs}"],
       "rules": { "project/no-comments": "error" }
+    },
+    {
+      "files": [
+        "packages/db/src/index.ts",
+        "packages/db/src/database.ts",
+        "packages/db/src/staff/bootstrap.ts"
+      ],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    {
+      "files": ["packages/db/src/database.ts"],
+      "rules": { "no-restricted-properties": "off" }
+    },
+    {
+      "files": [
+        "apps/tests/integration/helpers/catalog.ts",
+        "apps/tests/integration/helpers/customers.ts",
+        "apps/tests/integration/helpers/inventory.ts",
+        "apps/tests/integration/helpers/migrations.ts",
+        "apps/tests/integration/helpers/staff.ts"
+      ],
+      "rules": { "no-restricted-imports": "off" }
     }
   ]
 }

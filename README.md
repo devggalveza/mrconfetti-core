@@ -28,10 +28,12 @@ Copy each application's `.env.example` to `.env` when present and configure data
 Drizzle es obligatorio para todo acceso a datos. Aplica a cualquier persona o agente que modifique el código.
 
 - Las tablas se definen en el `schema.ts` de cada módulo.
-- Las consultas usan el generador de consultas de Drizzle.
-- Los fragmentos `sql` de Drizzle se usan solo para expresiones que el generador no puede expresar.
+- Las consultas usan el generador de consultas de Drizzle. Las funciones de dominio reciben la base Drizzle (`Database` de `packages/db/src/database.ts`).
+- Las escrituras pasan por `withWriteTransaction` de `packages/db/src/database.ts`; las lecturas consistentes usan `db.batch` y nunca `db.transaction`, que toma el bloqueo de escritura.
+- Los fragmentos `sql` de Drizzle se usan solo para expresiones que el generador no puede expresar, como `json_each` o `PRAGMA`.
 - No se escriben consultas SQL a mano ni se consultan datos con `@libsql/client` directamente.
-- Las migraciones se generan con `drizzle-kit`; los triggers van en migraciones personalizadas.
+- Las migraciones se generan con `bun run --cwd packages/db db:generate` en el único historial de `packages/db/src/migrations/`; los triggers, que Drizzle no modela, se agregan con `bun run --cwd packages/db db:generate --custom --name=<nombre>`. No apliques migraciones a una base real y recreá cualquier base SQLite local creada antes de este historial.
+- El linter lo verifica: `bun run lint` (Oxlint) rechaza las importaciones estáticas, de tipo y dinámicas de `@libsql/client` y `libsql` en `apps/` y `packages/`, salvo en `packages/db/src/index.ts`, `packages/db/src/database.ts`, `packages/db/src/staff/bootstrap.ts` y los ayudantes de prueba de `apps/tests/integration/helpers/`; también rechaza `sql.raw(...)` y el acceso a `$client` fuera de `packages/db/src/database.ts`. La regla reconoce importaciones y propiedades por nombre; no detecta alias, `require` ni `createRequire`.
 
 La regla detallada está en [Reglas de desarrollo](docs/planificacion/08-desarrollo.md#acceso-a-datos-con-drizzle).
 

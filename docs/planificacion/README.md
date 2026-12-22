@@ -1,6 +1,6 @@
 # MrConfetti Core · Planificación
 
-**Fase: preparación técnica con autorización comercial parcial.** El usuario autorizó el desarrollo comercial para catálogo e inventario (backend) y clientes (backend), además de las pantallas del Manager para catálogo, inventario y clientes sobre las APIs existentes; pedidos, cotizaciones, compras, precios, ventas, el despliegue y las migraciones de base real siguen sin autorizar. El acceso interno del personal cuenta con un esquema Drizzle y una migración SQL de desarrollo aislada, sin historial aplicado ni base real (ver [Acceso interno](10-acceso-interno.md)).
+**Fase: preparación técnica con autorización comercial parcial.** El usuario autorizó el desarrollo comercial para catálogo e inventario (backend) y clientes (backend), además de las pantallas del Manager para catálogo, inventario y clientes sobre las APIs existentes; pedidos, cotizaciones, compras, precios, ventas, el despliegue y las migraciones de base real siguen sin autorizar. El acceso interno del personal cuenta con un esquema Drizzle incluido en el único historial de migraciones de desarrollo (`packages/db/src/migrations/`), sin aplicar a una base real; una base local creada antes sin ese historial debe recrearse (ver [Acceso interno](10-acceso-interno.md)).
 
 ## Ruta de lectura para agentes
 

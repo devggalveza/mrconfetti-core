@@ -36,13 +36,14 @@ La respuesta original pedía «1000 test» y, a la vez, recortar hasta dejar sol
 Regla confirmada en [P109](07-historial-preguntas.md#p109): Drizzle es obligatorio para todo acceso a datos. Aplica a cualquier persona o agente que modifique el código.
 
 - **Tablas:** cada módulo define sus tablas en su propio `schema.ts` y las consultas parten de esos esquemas.
-- **Consultas:** se escriben con el generador de consultas de Drizzle.
-- **Fragmentos `sql`:** se permiten solo dentro de Drizzle, para expresiones que el generador no puede expresar.
+- **Consultas:** se escriben con el generador de consultas de Drizzle. Las funciones de dominio reciben la base Drizzle (`Database` de `packages/db/src/database.ts`).
+- **Escrituras:** pasan por `withWriteTransaction` de `packages/db/src/database.ts`, que verifica `PRAGMA foreign_keys`, controla la serialización y mapea los errores.
+- **Lecturas consistentes:** usan `db.batch` y nunca `db.transaction`, porque la transacción toma el bloqueo de escritura.
+- **Fragmentos `sql`:** se permiten solo dentro de Drizzle, para expresiones que el generador no puede expresar, como `json_each` o `PRAGMA`.
 - **SQL escrito a mano:** prohibido; no se arman cadenas SQL ni se consulta `@libsql/client` directamente.
-- **Migraciones:** se generan con `drizzle-kit`; los triggers, que Drizzle no modela, van en una migración personalizada de `drizzle-kit` dentro del mismo historial.
+- **Migraciones:** se generan con `drizzle-kit generate` desde los esquemas; los triggers, que Drizzle no modela, van en una migración personalizada de `drizzle-kit` dentro del mismo historial. Una base SQLite local creada antes del historial debe recrearse; ninguna migración se aplicó a una base real.
+- **Linter:** Oxlint rechaza las importaciones estáticas, de tipo y dinámicas de `@libsql/client` y `libsql` en `apps` y `packages`. Quedan exentos `packages/db/src/index.ts`, `packages/db/src/database.ts`, `packages/db/src/staff/bootstrap.ts` y los ayudantes de prueba que crean bases temporales en `apps/tests/integration/helpers/` (`catalog.ts`, `customers.ts`, `inventory.ts`, `migrations.ts`, `staff.ts`). También rechaza `sql.raw(...)` y el acceso a `$client` fuera de `packages/db/src/database.ts`. La regla reconoce importaciones y propiedades por nombre; no detecta alias, `require` ni `createRequire`.
 - **Registro:** la regla se publica en el [README](../../README.md) y en [AGENTS.md](../../AGENTS.md) para que otros agentes la conozcan.
-
-Los módulos existentes de catálogo, inventario, clientes y personal se están migrando a Drizzle en esta rama.
 
 ## Flujo de trabajo por agente o tarea
 
