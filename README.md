@@ -23,6 +23,18 @@ bun install
 
 Copy each application's `.env.example` to `.env` when present and configure database credentials before starting database-backed services.
 
+## Acceso a datos con Drizzle
+
+Drizzle es obligatorio para todo acceso a datos. Aplica a cualquier persona o agente que modifique el código.
+
+- Las tablas se definen en el `schema.ts` de cada módulo.
+- Las consultas usan el generador de consultas de Drizzle.
+- Los fragmentos `sql` de Drizzle se usan solo para expresiones que el generador no puede expresar.
+- No se escriben consultas SQL a mano ni se consultan datos con `@libsql/client` directamente.
+- Las migraciones se generan con `drizzle-kit`; los triggers van en migraciones personalizadas.
+
+La regla detallada está en [Reglas de desarrollo](docs/planificacion/08-desarrollo.md#acceso-a-datos-con-drizzle).
+
 ## Manager y validaciones
 
 El Manager usa Next.js y shadcn/ui en el puerto 3002. Ejecutá `bun run dev:manager` para iniciarlo por separado. La skill de shadcn se instala localmente con `npx skills add shadcn/ui --skill shadcn -a codex` y no forma parte de la aplicación.

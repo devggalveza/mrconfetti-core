@@ -23,6 +23,7 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 | UI y end-to-end | Playwright para pruebas de interfaz y de extremo a extremo. |
 | Cantidad de pruebas | Sin cuota fija de 1000 pruebas: se recorta de forma continua para conservar solo las vitales y equilibradas (ver [P101](docs/planificacion/07-historial-preguntas.md#p101)). |
 | Calidad | Se valida con linter; las reglas de calidad se agregan al linter en lugar de crear skills. |
+| Acceso a datos | Drizzle es obligatorio para todo acceso a datos: tablas en el `schema.ts` de cada módulo, consultas con el generador de Drizzle, fragmentos `sql` solo para expresiones que el generador no puede expresar, sin consultas SQL escritas a mano ni consultas directas a `@libsql/client` (ver [P109](docs/planificacion/07-historial-preguntas.md#p109)). |
 | Flujo de trabajo | Cada agente o tarea usa su propio worktree, hace commit y sube un PR para aprobación, desde el inicio del desarrollo (ver [P103](docs/planificacion/07-historial-preguntas.md#p103)). |
 | Etapa actual | Preparación del entorno con autorización comercial parcial: el usuario autorizó el desarrollo comercial para catálogo e inventario (backend) y clientes (backend); pedidos, cotizaciones, compras, precios, ventas, el despliegue y las migraciones de base real siguen pendientes. La restricción de [P102](docs/planificacion/07-historial-preguntas.md#p102) corresponde al descubrimiento anterior. |
 
