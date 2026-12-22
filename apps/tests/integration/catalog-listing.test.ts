@@ -29,6 +29,8 @@ import { createCatalogApp, membershipFor, sessionFor } from "./helpers/catalog-a
 
 const LIST_PATH = "/api/catalog/products";
 const MISSING_ID = "99999999-9999-4999-8999-999999999999";
+const BULK_MATCHING_PRODUCTS = 32_767;
+const BULK_SEARCH_QUERY = "muñeco masivo";
 
 const databases: CatalogTestDatabase[] = [];
 const roots: string[] = [];
@@ -116,6 +118,22 @@ function salesProduct(seed: Seed) {
       },
     ],
   };
+}
+
+async function seedBulkProducts(
+  database: CatalogTestDatabase,
+  count: number,
+): Promise<void> {
+  await database.client.execute({
+    sql: `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?)
+      INSERT INTO catalog_product (id, name, created_at, updated_at)
+      SELECT printf('00000000-0000-4000-8000-%012d', n),
+        printf('MUÑECO MASIVO %05d', n),
+        1000 + n,
+        1000 + n
+      FROM seq`,
+    args: [count],
+  });
 }
 
 function administrationApp(database: CatalogTestDatabase) {
@@ -634,6 +652,28 @@ describe("catalog listing parameters", () => {
     const endPage = await app.request(`${LIST_PATH}?limit=2&after=${thirdIds[0]}`);
     expect(endPage.status).toBe(200);
     await expect(endPage.json()).resolves.toEqual([]);
+  });
+
+  it("returns every matching product when unbounded search exceeds the bound-variable ceiling", async () => {
+    const database = await openDatabase();
+    const first = await seedProduct(database, "Muñeco masivo inicial", 1);
+    await seedBulkProducts(database, BULK_MATCHING_PRODUCTS - 1);
+
+    const listed = await listCatalogForAdministration(database.client, {
+      query: BULK_SEARCH_QUERY,
+    });
+
+    expect(listed).toHaveLength(BULK_MATCHING_PRODUCTS);
+    expect(listed[0]).toEqual(administrationProduct(first));
+    expect(listed[1]?.id).toBe("00000000-0000-4000-8000-000000000001");
+    expect(listed[1]?.createdAt).toBe(1001);
+    expect(listed.at(-1)?.id).toBe(
+      `00000000-0000-4000-8000-${String(BULK_MATCHING_PRODUCTS - 1).padStart(12, "0")}`,
+    );
+    expect(listed.at(-1)?.createdAt).toBe(1000 + BULK_MATCHING_PRODUCTS - 1);
+    expect(listed.every((product, index) =>
+      index === 0 || product.createdAt > (listed[index - 1]?.createdAt ?? 0),
+    )).toBe(true);
   });
 
   it("returns 400 with the contract error for invalid listing parameters", async () => {

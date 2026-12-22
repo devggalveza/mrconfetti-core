@@ -454,14 +454,13 @@ const loadCatalogListing = async <P extends CatalogProjection>(
         .map((row) => String(row.id));
       const pageIds = limit === undefined ? matchingIds : matchingIds.slice(0, limit);
       if (pageIds.length === 0) return assembleCatalog([], [], [], projection);
-      const placeholders = pageIds.map(() => "?").join(", ");
-      const pageWhereClause = ` WHERE ${archivePrefix}id IN (${placeholders})`;
+      const pageWhereClause = ` WHERE ${archivePrefix}id IN (SELECT value FROM json_each(?))`;
       const page = await readListingPage(
         client,
         projection,
         includeArchived,
         pageWhereClause,
-        pageIds,
+        [JSON.stringify(pageIds)],
         undefined,
       );
       const stable =
