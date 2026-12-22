@@ -47,7 +47,6 @@ import { createStaffLookup } from "./lib/staff-lookup";
 const staffClient = db.$client;
 const catalogClient = db.$client;
 const inventoryClient = db.$client;
-const customersClient = db.$client;
 
 const app = createApp({
   corsOrigin: env.CORS_ORIGIN,
@@ -86,16 +85,16 @@ const app = createApp({
   listInventoryMovements: (presentationId, input) =>
     readInventoryMovements(inventoryClient, presentationId, input),
   recordStockMovement: (input) => recordInventoryMovement(inventoryClient, input),
-  listCustomers: (input) => listCustomers(customersClient, input),
-  getCustomer: (customerId) => getCustomer(customersClient, customerId),
-  createCustomer: (input) => createCustomer(customersClient, input),
-  updateCustomer: (input) => updateCustomer(customersClient, input),
-  archiveCustomer: (customerId) => archiveCustomer(customersClient, { customerId }),
-  unarchiveCustomer: (customerId) => unarchiveCustomer(customersClient, { customerId }),
-  addCustomerAddress: (input) => addCustomerAddress(customersClient, input),
-  updateCustomerAddress: (input) => updateCustomerAddress(customersClient, input),
-  archiveCustomerAddress: (input) => archiveCustomerAddress(customersClient, input),
-  unarchiveCustomerAddress: (input) => unarchiveCustomerAddress(customersClient, input),
+  listCustomers: (input) => listCustomers(db, input),
+  getCustomer: (customerId) => getCustomer(db, customerId),
+  createCustomer: (input) => createCustomer(db, input),
+  updateCustomer: (input) => updateCustomer(db, input),
+  archiveCustomer: (customerId) => archiveCustomer(db, { customerId }),
+  unarchiveCustomer: (customerId) => unarchiveCustomer(db, { customerId }),
+  addCustomerAddress: (input) => addCustomerAddress(db, input),
+  updateCustomerAddress: (input) => updateCustomerAddress(db, input),
+  archiveCustomerAddress: (input) => archiveCustomerAddress(db, input),
+  unarchiveCustomerAddress: (input) => unarchiveCustomerAddress(db, input),
 });
 
 export default app;

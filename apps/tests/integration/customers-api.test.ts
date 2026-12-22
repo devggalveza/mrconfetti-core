@@ -8,6 +8,10 @@ import {
   getCustomer,
 } from "../../../packages/db/src/customers/customers";
 import {
+  customer,
+  customerDeliveryAddress,
+} from "../../../packages/db/src/customers/schema";
+import {
   createCustomersTestDatabase,
   disposeCustomersDatabases,
   type CustomersTestDatabase,
@@ -47,14 +51,14 @@ async function seedCustomer(): Promise<SeededCustomer> {
   const database = await createCustomersTestDatabase();
   databases.push(database);
   roots.push(database.root);
-  const customer = await createCustomer(database.client, {
+  const customer = await createCustomer(database.db, {
     type: "individual",
     name: "Ana Pérez",
     phone: "5555-1234",
     taxIdType: "consumidor_final",
     now: 1000,
   });
-  const address = await addCustomerAddress(database.client, {
+  const address = await addCustomerAddress(database.db, {
     customerId: customer.id,
     addressLine: "5a avenida 10-20 zona 1",
     municipio: "Guatemala",
@@ -66,15 +70,15 @@ async function seedCustomer(): Promise<SeededCustomer> {
 }
 
 async function countCustomers(database: CustomersTestDatabase): Promise<number> {
-  const result = await database.client.execute("SELECT COUNT(*) AS total FROM customer");
-  return Number(result.rows[0]?.total ?? 0);
+  const rows = await database.db.select({ id: customer.id }).from(customer);
+  return rows.length;
 }
 
 async function countAddresses(database: CustomersTestDatabase): Promise<number> {
-  const result = await database.client.execute(
-    "SELECT COUNT(*) AS total FROM customer_delivery_address",
-  );
-  return Number(result.rows[0]?.total ?? 0);
+  const rows = await database.db
+    .select({ id: customerDeliveryAddress.id })
+    .from(customerDeliveryAddress);
+  return rows.length;
 }
 
 function allRouteRequests(
@@ -142,7 +146,7 @@ describe("customers API authorization", () => {
     }
     expect(await countCustomers(seeded.database)).toBe(1);
     expect(await countAddresses(seeded.database)).toBe(1);
-    const customer = await getCustomer(seeded.database.client, seeded.customerId);
+    const customer = await getCustomer(seeded.database.db, seeded.customerId);
     expect(customer).toMatchObject({ name: "Ana Pérez", archivedAt: null });
     expect(customer?.addresses[0]).toMatchObject({ reference: "Casa verde", archivedAt: null });
   });
@@ -385,15 +389,15 @@ describe("customers API lifecycle", () => {
 
   it("rejects address updates and archives through another customer path", async () => {
     const seeded = await seedCustomer();
-    const other = await createCustomer(seeded.database.client, {
+    const other = await createCustomer(seeded.database.db, {
       type: "individual",
       name: "Luis Gómez",
       phone: "7777-8888",
       taxIdType: "consumidor_final",
       now: 2000,
     });
-    const before = await getCustomer(seeded.database.client, seeded.customerId);
-    const otherBefore = await getCustomer(seeded.database.client, other.id);
+    const before = await getCustomer(seeded.database.db, seeded.customerId);
+    const otherBefore = await getCustomer(seeded.database.db, other.id);
     const app = createCustomersApp(seeded.database, {
       session: sessionFor("sales-1"),
       lookup: membershipFor(["sales"]),
@@ -417,8 +421,8 @@ describe("customers API lifecycle", () => {
       message: "Customer delivery address not found",
     });
 
-    await expect(getCustomer(seeded.database.client, seeded.customerId)).resolves.toEqual(before);
-    await expect(getCustomer(seeded.database.client, other.id)).resolves.toEqual(otherBefore);
+    await expect(getCustomer(seeded.database.db, seeded.customerId)).resolves.toEqual(before);
+    await expect(getCustomer(seeded.database.db, other.id)).resolves.toEqual(otherBefore);
     expect(await countAddresses(seeded.database)).toBe(1);
   });
 
@@ -433,7 +437,7 @@ describe("customers API lifecycle", () => {
       method: "POST",
     });
     expect(archivedCustomer.status).toBe(200);
-    const before = await getCustomer(seeded.database.client, seeded.customerId);
+    const before = await getCustomer(seeded.database.db, seeded.customerId);
 
     const added = await app.request(addressesPath(seeded.customerId), {
       method: "POST",
@@ -451,7 +455,7 @@ describe("customers API lifecycle", () => {
     expect(updated.status).toBe(409);
     await expect(updated.json()).resolves.toEqual({ message: "Customer is archived" });
 
-    await expect(getCustomer(seeded.database.client, seeded.customerId)).resolves.toEqual(before);
+    await expect(getCustomer(seeded.database.db, seeded.customerId)).resolves.toEqual(before);
     expect(await countAddresses(seeded.database)).toBe(1);
 
     const archivedAddress = await app.request(
@@ -532,7 +536,7 @@ describe("customers API lifecycle", () => {
 
   it("archives customers idempotently and hides them from the default list", async () => {
     const seeded = await seedCustomer();
-    const second = await createCustomer(seeded.database.client, {
+    const second = await createCustomer(seeded.database.db, {
       type: "business",
       name: "Eventos del Valle, S.A.",
       phone: null,
@@ -681,7 +685,7 @@ describe("customers API lifecycle", () => {
     });
     await app.request(archiveCustomerPath(seeded.customerId), { method: "POST" });
     await app.request(archiveAddressPath(seeded.customerId, seeded.addressId), { method: "POST" });
-    const before = await getCustomer(seeded.database.client, seeded.customerId);
+    const before = await getCustomer(seeded.database.db, seeded.customerId);
 
     const updated = await app.request(customerPath(seeded.customerId), {
       method: "PATCH",
@@ -698,22 +702,22 @@ describe("customers API lifecycle", () => {
     expect(unarchivedAddress.status).toBe(409);
     await expect(unarchivedAddress.json()).resolves.toEqual({ message: "Customer is archived" });
 
-    await expect(getCustomer(seeded.database.client, seeded.customerId)).resolves.toEqual(before);
+    await expect(getCustomer(seeded.database.db, seeded.customerId)).resolves.toEqual(before);
     expect(await countCustomers(seeded.database)).toBe(1);
     expect(await countAddresses(seeded.database)).toBe(1);
   });
 
   it("rejects unarchiving unknown or foreign records without changing data", async () => {
     const seeded = await seedCustomer();
-    const other = await createCustomer(seeded.database.client, {
+    const other = await createCustomer(seeded.database.db, {
       type: "individual",
       name: "Luis Gómez",
       phone: "7777-8888",
       taxIdType: "consumidor_final",
       now: 2000,
     });
-    const before = await getCustomer(seeded.database.client, seeded.customerId);
-    const otherBefore = await getCustomer(seeded.database.client, other.id);
+    const before = await getCustomer(seeded.database.db, seeded.customerId);
+    const otherBefore = await getCustomer(seeded.database.db, other.id);
     const app = createCustomersApp(seeded.database, {
       session: sessionFor("admin-1"),
       lookup: membershipFor(["administration"]),
@@ -743,8 +747,8 @@ describe("customers API lifecycle", () => {
       message: "Customer delivery address not found",
     });
 
-    await expect(getCustomer(seeded.database.client, seeded.customerId)).resolves.toEqual(before);
-    await expect(getCustomer(seeded.database.client, other.id)).resolves.toEqual(otherBefore);
+    await expect(getCustomer(seeded.database.db, seeded.customerId)).resolves.toEqual(before);
+    await expect(getCustomer(seeded.database.db, other.id)).resolves.toEqual(otherBefore);
     expect(await countCustomers(seeded.database)).toBe(2);
     expect(await countAddresses(seeded.database)).toBe(1);
   });
@@ -753,14 +757,14 @@ describe("customers API lifecycle", () => {
     const database = await createCustomersTestDatabase();
     databases.push(database);
     roots.push(database.root);
-    const first = await createCustomer(database.client, {
+    const first = await createCustomer(database.db, {
       type: "individual",
       name: "Ana Pérez",
       phone: "1111-0000",
       taxIdType: "consumidor_final",
       now: 1000,
     });
-    const second = await createCustomer(database.client, {
+    const second = await createCustomer(database.db, {
       type: "business",
       name: "Distribuidora Ana",
       phone: "2222-3333",
@@ -768,21 +772,21 @@ describe("customers API lifecycle", () => {
       taxId: "9876543-2",
       now: 2000,
     });
-    const third = await createCustomer(database.client, {
+    const third = await createCustomer(database.db, {
       type: "individual",
       name: "Luis Gómez",
       phone: "7777-8888",
       taxIdType: "consumidor_final",
       now: 3000,
     });
-    const archivedCandidate = await createCustomer(database.client, {
+    const archivedCandidate = await createCustomer(database.db, {
       type: "individual",
       name: "Ana archivada",
       phone: "9999-0000",
       taxIdType: "consumidor_final",
       now: 500,
     });
-    await archiveCustomer(database.client, { customerId: archivedCandidate.id, now: 600 });
+    await archiveCustomer(database.db, { customerId: archivedCandidate.id, now: 600 });
     const app = createCustomersApp(database, {
       session: sessionFor("sales-1"),
       lookup: membershipFor(["sales"]),
@@ -822,7 +826,7 @@ describe("customers API lifecycle", () => {
 describe("customers API validation and errors", () => {
   it("returns 400 with the contract error body and leaves data unchanged", async () => {
     const seeded = await seedCustomer();
-    const before = await getCustomer(seeded.database.client, seeded.customerId);
+    const before = await getCustomer(seeded.database.db, seeded.customerId);
     const app = createCustomersApp(seeded.database, {
       session: sessionFor("admin-1"),
       lookup: membershipFor(["administration"]),
@@ -888,7 +892,7 @@ describe("customers API validation and errors", () => {
       expect(response.headers.get("content-type")).toContain("application/json");
       await expect(response.json()).resolves.toEqual({ message: "Invalid request" });
     }
-    expect(await getCustomer(seeded.database.client, seeded.customerId)).toEqual(before);
+    expect(await getCustomer(seeded.database.db, seeded.customerId)).toEqual(before);
     expect(await countCustomers(seeded.database)).toBe(1);
     expect(await countAddresses(seeded.database)).toBe(1);
   });

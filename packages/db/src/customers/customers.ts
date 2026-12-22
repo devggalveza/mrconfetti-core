@@ -1,15 +1,23 @@
 import { randomUUID } from "node:crypto";
 
-import type { Client, Row, Transaction } from "@libsql/client";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import { OpaqueIdSchema, UtcEpochMsSchema } from "../conventions";
+import {
+  ensureLocalDatabase,
+  isDatabaseConcurrencyConflict,
+  withWriteTransaction,
+  type Database,
+  type DatabaseTransaction,
+} from "../database";
+import { customer, customerDeliveryAddress } from "./schema";
 
 export const CUSTOMER_TYPES = ["individual", "business"] as const;
 export const TAX_ID_TYPES = ["nit", "consumidor_final"] as const;
 export type CustomerType = (typeof CUSTOMER_TYPES)[number];
 export type TaxIdType = (typeof TAX_ID_TYPES)[number];
-export type CustomersClient = Client;
 
 export const CUSTOMER_ERROR_CODES = [
   "INVALID_INPUT",
@@ -183,7 +191,8 @@ export interface CustomerDetailView extends CustomerView {
   addresses: DeliveryAddressView[];
 }
 
-const activeWriteClients = new WeakSet<Client>();
+type CustomerRow = typeof customer.$inferSelect;
+type AddressRow = typeof customerDeliveryAddress.$inferSelect;
 
 const parseInput = <S extends z.ZodType>(schema: S, input: unknown): z.infer<S> => {
   const result = schema.safeParse(input);
@@ -193,109 +202,58 @@ const parseInput = <S extends z.ZodType>(schema: S, input: unknown): z.infer<S> 
 
 const mapError = (error: unknown): CustomerError => {
   if (isCustomerError(error)) return error;
-  const text = error instanceof Error
-    ? `${String((error as { code?: unknown }).code ?? "")} ${error.message}`.toLowerCase()
-    : typeof error === "string"
-      ? error.toLowerCase()
-      : "";
-  const concurrency = [
-    "sqlite_busy",
-    "sqlite_locked",
-    "database is locked",
-    "database table is locked",
-    "transaction_closed",
-  ];
-  if (concurrency.some((marker) => text.includes(marker))) return new CustomerError("CONCURRENCY_CONFLICT");
+  if (isDatabaseConcurrencyConflict(error)) return new CustomerError("CONCURRENCY_CONFLICT");
   return new CustomerError("PERSISTENCE_FAILED");
 };
 
-const rollbackQuietly = async (transaction: Transaction): Promise<void> => {
-  try {
-    if (!transaction.closed) await transaction.rollback();
-  } catch {
-    return;
-  }
+const withCustomersWriteTransaction = <
+  TSchema extends Record<string, unknown>,
+  TResult,
+>(
+  db: Database<TSchema>,
+  work: (transaction: DatabaseTransaction<TSchema>) => Promise<TResult>,
+): Promise<TResult> =>
+  withWriteTransaction(
+    db,
+    {
+      createError: (code) => new CustomerError(code),
+      mapError,
+    },
+    work,
+  );
+
+const ensureReadable = <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+): void => {
+  ensureLocalDatabase(db, (code) => new CustomerError(code));
 };
 
-const closeQuietly = (transaction: Transaction): void => {
-  try {
-    transaction.close();
-  } catch {
-    return;
-  }
-};
-
-const withCustomersWriteTransaction = async <T>(
-  client: CustomersClient,
-  work: (transaction: Transaction) => Promise<T>,
-): Promise<T> => {
-  if (client.protocol !== "file") throw new CustomerError("INVALID_DATABASE_PATH");
-  if (activeWriteClients.has(client)) throw new CustomerError("CONCURRENCY_CONFLICT");
-  activeWriteClients.add(client);
-  try {
-    let transaction: Transaction;
-    try {
-      transaction = await client.transaction("write");
-    } catch (error) {
-      throw mapError(error);
-    }
-    try {
-      const foreignKeys = await transaction.execute("PRAGMA foreign_keys");
-      const flag = foreignKeys.rows[0];
-      if (Number(flag?.foreign_keys ?? flag?.[0] ?? 0) !== 1) throw new CustomerError("FOREIGN_KEYS_DISABLED");
-      const result = await work(transaction);
-      await transaction.commit();
-      return result;
-    } catch (error) {
-      await rollbackQuietly(transaction);
-      throw mapError(error);
-    } finally {
-      closeQuietly(transaction);
-    }
-  } finally {
-    activeWriteClients.delete(client);
-  }
-};
-
-const ensureReadable = (client: CustomersClient): void => {
-  if (client.protocol !== "file") throw new CustomerError("INVALID_DATABASE_PATH");
-};
-
-const CUSTOMER_COLUMNS = "id, type, name, phone, tax_id_type, tax_id, archived_at, created_at, updated_at";
-const ADDRESS_COLUMNS = "id, customer_id, address_line, municipio, departamento, reference, archived_at, created_at, updated_at";
-
-const nullableText = (value: unknown): string | null =>
-  value === null || value === undefined ? null : String(value);
-
-const nullableNumber = (value: unknown): number | null =>
-  value === null || value === undefined ? null : Number(value);
-
-const readCustomer = (row: Row): CustomerView => ({
-  id: String(row.id),
-  type: String(row.type) as CustomerType,
-  name: String(row.name),
-  phone: nullableText(row.phone),
-  taxIdType: String(row.tax_id_type) as TaxIdType,
-  taxId: nullableText(row.tax_id),
-  archivedAt: nullableNumber(row.archived_at),
-  createdAt: Number(row.created_at),
-  updatedAt: Number(row.updated_at),
+const readCustomer = (row: CustomerRow): CustomerView => ({
+  id: row.id,
+  type: row.type as CustomerType,
+  name: row.name,
+  phone: row.phone,
+  taxIdType: row.taxIdType as TaxIdType,
+  taxId: row.taxId,
+  archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
+  createdAt: row.createdAt.getTime(),
+  updatedAt: row.updatedAt.getTime(),
 });
 
-const readAddress = (row: Row): DeliveryAddressView => ({
-  id: String(row.id),
-  customerId: String(row.customer_id),
-  addressLine: String(row.address_line),
-  municipio: nullableText(row.municipio),
-  departamento: nullableText(row.departamento),
-  reference: nullableText(row.reference),
-  archivedAt: nullableNumber(row.archived_at),
-  createdAt: Number(row.created_at),
-  updatedAt: Number(row.updated_at),
+const readAddress = (row: AddressRow): DeliveryAddressView => ({
+  id: row.id,
+  customerId: row.customerId,
+  addressLine: row.addressLine,
+  municipio: row.municipio,
+  departamento: row.departamento,
+  reference: row.reference,
+  archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
+  createdAt: row.createdAt.getTime(),
+  updatedAt: row.updatedAt.getTime(),
 });
 
-export const createCustomer = async (
-  client: CustomersClient,
+export const createCustomer = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: CreateCustomerInput,
 ): Promise<CustomerView> => {
   const data = parseInput(CreateCustomerSchema, input);
@@ -312,36 +270,33 @@ export const createCustomer = async (
     createdAt: now,
     updatedAt: now,
   };
-  return withCustomersWriteTransaction(client, async (transaction) => {
-    await transaction.execute({
-      sql: "INSERT INTO customer (id, type, name, phone, tax_id_type, tax_id, archived_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
-      args: [
-        view.id,
-        view.type,
-        view.name,
-        view.phone,
-        view.taxIdType,
-        view.taxId,
-        view.createdAt,
-        view.updatedAt,
-      ],
+  return withCustomersWriteTransaction(db, async (transaction) => {
+    await transaction.insert(customer).values({
+      id: view.id,
+      type: view.type,
+      name: view.name,
+      phone: view.phone,
+      taxIdType: view.taxIdType,
+      taxId: view.taxId,
+      archivedAt: null,
+      createdAt: new Date(view.createdAt),
+      updatedAt: new Date(view.updatedAt),
     });
     return view;
   });
 };
 
-export const updateCustomer = async (
-  client: CustomersClient,
+export const updateCustomer = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UpdateCustomerInput,
 ): Promise<CustomerView> => {
   const data = parseInput(UpdateCustomerSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCustomersWriteTransaction(client, async (transaction) => {
-    const existingResult = await transaction.execute({
-      sql: `SELECT ${CUSTOMER_COLUMNS} FROM customer WHERE id = ?`,
-      args: [data.customerId],
-    });
-    const existingRow = existingResult.rows[0];
+  return withCustomersWriteTransaction(db, async (transaction) => {
+    const [existingRow] = await transaction
+      .select()
+      .from(customer)
+      .where(eq(customer.id, data.customerId));
     if (!existingRow) throw new CustomerError("CUSTOMER_NOT_FOUND");
     const existing = readCustomer(existingRow);
     if (existing.archivedAt !== null) throw new CustomerError("CUSTOMER_ARCHIVED");
@@ -358,134 +313,129 @@ export const updateCustomer = async (
       taxId: taxIdPair.taxId,
       updatedAt,
     };
-    const update = await transaction.execute({
-      sql: "UPDATE customer SET type = ?, name = ?, phone = ?, tax_id_type = ?, tax_id = ?, updated_at = ? WHERE id = ?",
-      args: [
-        updated.type,
-        updated.name,
-        updated.phone,
-        updated.taxIdType,
-        updated.taxId,
-        updated.updatedAt,
-        updated.id,
-      ],
-    });
+    const update = await transaction
+      .update(customer)
+      .set({
+        type: updated.type,
+        name: updated.name,
+        phone: updated.phone,
+        taxIdType: updated.taxIdType,
+        taxId: updated.taxId,
+        updatedAt: new Date(updated.updatedAt),
+      })
+      .where(eq(customer.id, updated.id));
     if (update.rowsAffected !== 1) throw new CustomerError("PERSISTENCE_FAILED");
     return updated;
   });
 };
 
-export const archiveCustomer = async (
-  client: CustomersClient,
+export const archiveCustomer = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: ArchiveCustomerInput,
 ): Promise<CustomerView> => {
   const data = parseInput(ArchiveCustomerSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCustomersWriteTransaction(client, async (transaction) => {
-    const existingResult = await transaction.execute({
-      sql: `SELECT ${CUSTOMER_COLUMNS} FROM customer WHERE id = ?`,
-      args: [data.customerId],
-    });
-    const existingRow = existingResult.rows[0];
+  return withCustomersWriteTransaction(db, async (transaction) => {
+    const [existingRow] = await transaction
+      .select()
+      .from(customer)
+      .where(eq(customer.id, data.customerId));
     if (!existingRow) throw new CustomerError("CUSTOMER_NOT_FOUND");
     const existing = readCustomer(existingRow);
     if (existing.archivedAt !== null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const archived: CustomerView = { ...existing, archivedAt: updatedAt, updatedAt };
-    const update = await transaction.execute({
-      sql: "UPDATE customer SET archived_at = ?, updated_at = ? WHERE id = ?",
-      args: [archived.archivedAt, archived.updatedAt, archived.id],
-    });
+    const update = await transaction
+      .update(customer)
+      .set({
+        archivedAt: new Date(updatedAt),
+        updatedAt: new Date(updatedAt),
+      })
+      .where(eq(customer.id, archived.id));
     if (update.rowsAffected !== 1) throw new CustomerError("PERSISTENCE_FAILED");
     return archived;
   });
 };
 
-export const unarchiveCustomer = async (
-  client: CustomersClient,
+export const unarchiveCustomer = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UnarchiveCustomerInput,
 ): Promise<CustomerView> => {
   const data = parseInput(ArchiveCustomerSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCustomersWriteTransaction(client, async (transaction) => {
-    const existingResult = await transaction.execute({
-      sql: `SELECT ${CUSTOMER_COLUMNS} FROM customer WHERE id = ?`,
-      args: [data.customerId],
-    });
-    const existingRow = existingResult.rows[0];
+  return withCustomersWriteTransaction(db, async (transaction) => {
+    const [existingRow] = await transaction
+      .select()
+      .from(customer)
+      .where(eq(customer.id, data.customerId));
     if (!existingRow) throw new CustomerError("CUSTOMER_NOT_FOUND");
     const existing = readCustomer(existingRow);
     if (existing.archivedAt === null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
-    const update = await transaction.execute({
-      sql: "UPDATE customer SET archived_at = NULL, updated_at = ? WHERE id = ?",
-      args: [updatedAt, existing.id],
-    });
+    const update = await transaction
+      .update(customer)
+      .set({ archivedAt: null, updatedAt: new Date(updatedAt) })
+      .where(eq(customer.id, existing.id));
     if (update.rowsAffected !== 1) throw new CustomerError("PERSISTENCE_FAILED");
     return { ...existing, archivedAt: null, updatedAt };
   });
 };
 
-export const getCustomer = async (
-  client: CustomersClient,
+export const getCustomer = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   customerId: string,
 ): Promise<CustomerDetailView | null> => {
   const id = parseInput(OpaqueIdSchema, customerId);
-  ensureReadable(client);
+  ensureReadable(db);
   try {
-    const customerResult = await client.execute({
-      sql: `SELECT ${CUSTOMER_COLUMNS} FROM customer WHERE id = ?`,
-      args: [id],
-    });
-    const row = customerResult.rows[0];
+    const [row] = await db.select().from(customer).where(eq(customer.id, id));
     if (!row) return null;
-    const addressResult = await client.execute({
-      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE customer_id = ? ORDER BY created_at, id`,
-      args: [id],
-    });
+    const addressRows = await db
+      .select()
+      .from(customerDeliveryAddress)
+      .where(eq(customerDeliveryAddress.customerId, id))
+      .orderBy(asc(customerDeliveryAddress.createdAt), asc(customerDeliveryAddress.id));
     return {
       ...readCustomer(row),
-      addresses: addressResult.rows.map(readAddress),
+      addresses: addressRows.map(readAddress),
     };
   } catch (error) {
     throw mapError(error);
   }
 };
 
-export const listCustomers = async (
-  client: CustomersClient,
+export const listCustomers = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input?: ListCustomersInput,
 ): Promise<CustomerView[]> => {
   const data = parseInput(ListCustomersSchema, input);
-  ensureReadable(client);
+  ensureReadable(db);
   const query = data?.query !== undefined && data.query.length > 0 ? data.query : undefined;
   const limit = data?.limit ?? 50;
   const includeArchived = data?.includeArchived ?? false;
-  const where: string[] = [];
-  const args: (string | number)[] = [];
-  if (!includeArchived) where.push("archived_at is null");
+  const conditions: SQL[] = [];
+  if (!includeArchived) conditions.push(isNull(customer.archivedAt));
   if (query !== undefined) {
     const needle = query.toLowerCase();
-    where.push(
-      "(instr(lower(name), ?) > 0 or instr(lower(coalesce(phone, '')), ?) > 0 or instr(lower(coalesce(tax_id, '')), ?) > 0)",
+    conditions.push(
+      sql`(instr(lower(${customer.name}), ${needle}) > 0 or instr(lower(coalesce(${customer.phone}, '')), ${needle}) > 0 or instr(lower(coalesce(${customer.taxId}, '')), ${needle}) > 0)`,
     );
-    args.push(needle, needle, needle);
   }
-  args.push(limit);
-  const whereClause = where.length > 0 ? ` WHERE ${where.join(" AND ")}` : "";
   try {
-    const result = await client.execute({
-      sql: `SELECT ${CUSTOMER_COLUMNS} FROM customer${whereClause} ORDER BY created_at, id LIMIT ?`,
-      args,
-    });
-    return result.rows.map(readCustomer);
+    const rows = await db
+      .select()
+      .from(customer)
+      .where(and(...conditions))
+      .orderBy(asc(customer.createdAt), asc(customer.id))
+      .limit(limit);
+    return rows.map(readCustomer);
   } catch (error) {
     throw mapError(error);
   }
 };
 
-export const addCustomerAddress = async (
-  client: CustomersClient,
+export const addCustomerAddress = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: AddAddressInput,
 ): Promise<DeliveryAddressView> => {
   const data = parseInput(AddAddressSchema, input);
@@ -502,53 +452,53 @@ export const addCustomerAddress = async (
     createdAt: now,
     updatedAt: now,
   };
-  return withCustomersWriteTransaction(client, async (transaction) => {
-    const customerRow = await transaction.execute({
-      sql: "SELECT id, archived_at FROM customer WHERE id = ?",
-      args: [view.customerId],
-    });
-    const existingCustomer = customerRow.rows[0];
+  return withCustomersWriteTransaction(db, async (transaction) => {
+    const [existingCustomer] = await transaction
+      .select({ id: customer.id, archivedAt: customer.archivedAt })
+      .from(customer)
+      .where(eq(customer.id, view.customerId));
     if (!existingCustomer) throw new CustomerError("CUSTOMER_NOT_FOUND");
-    if (nullableNumber(existingCustomer.archived_at) !== null) {
+    if (existingCustomer.archivedAt !== null) {
       throw new CustomerError("CUSTOMER_ARCHIVED");
     }
-    await transaction.execute({
-      sql: "INSERT INTO customer_delivery_address (id, customer_id, address_line, municipio, departamento, reference, archived_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
-      args: [
-        view.id,
-        view.customerId,
-        view.addressLine,
-        view.municipio,
-        view.departamento,
-        view.reference,
-        view.createdAt,
-        view.updatedAt,
-      ],
+    await transaction.insert(customerDeliveryAddress).values({
+      id: view.id,
+      customerId: view.customerId,
+      addressLine: view.addressLine,
+      municipio: view.municipio,
+      departamento: view.departamento,
+      reference: view.reference,
+      archivedAt: null,
+      createdAt: new Date(view.createdAt),
+      updatedAt: new Date(view.updatedAt),
     });
     return view;
   });
 };
 
-export const updateCustomerAddress = async (
-  client: CustomersClient,
+export const updateCustomerAddress = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UpdateAddressInput,
 ): Promise<DeliveryAddressView> => {
   const data = parseInput(UpdateAddressSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCustomersWriteTransaction(client, async (transaction) => {
-    const existingResult = await transaction.execute({
-      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ? AND customer_id = ?`,
-      args: [data.addressId, data.customerId],
-    });
-    const existingRow = existingResult.rows[0];
+  return withCustomersWriteTransaction(db, async (transaction) => {
+    const [existingRow] = await transaction
+      .select()
+      .from(customerDeliveryAddress)
+      .where(
+        and(
+          eq(customerDeliveryAddress.id, data.addressId),
+          eq(customerDeliveryAddress.customerId, data.customerId),
+        ),
+      );
     if (!existingRow) throw new CustomerError("ADDRESS_NOT_FOUND");
-    const customerResult = await transaction.execute({
-      sql: "SELECT archived_at FROM customer WHERE id = ?",
-      args: [data.customerId],
-    });
-    const customerRow = customerResult.rows[0];
+    const [customerRow] = await transaction
+      .select({ archivedAt: customer.archivedAt })
+      .from(customer)
+      .where(eq(customer.id, data.customerId));
     if (!customerRow) throw new CustomerError("CUSTOMER_NOT_FOUND");
-    if (nullableNumber(customerRow.archived_at) !== null) {
+    if (customerRow.archivedAt !== null) {
       throw new CustomerError("CUSTOMER_ARCHIVED");
     }
     const existing = readAddress(existingRow);
@@ -561,77 +511,86 @@ export const updateCustomerAddress = async (
       reference: data.reference !== undefined ? data.reference : existing.reference,
       updatedAt,
     };
-    const update = await transaction.execute({
-      sql: "UPDATE customer_delivery_address SET address_line = ?, municipio = ?, departamento = ?, reference = ?, updated_at = ? WHERE id = ?",
-      args: [
-        updated.addressLine,
-        updated.municipio,
-        updated.departamento,
-        updated.reference,
-        updated.updatedAt,
-        updated.id,
-      ],
-    });
+    const update = await transaction
+      .update(customerDeliveryAddress)
+      .set({
+        addressLine: updated.addressLine,
+        municipio: updated.municipio,
+        departamento: updated.departamento,
+        reference: updated.reference,
+        updatedAt: new Date(updated.updatedAt),
+      })
+      .where(eq(customerDeliveryAddress.id, updated.id));
     if (update.rowsAffected !== 1) throw new CustomerError("PERSISTENCE_FAILED");
     return updated;
   });
 };
 
-export const archiveCustomerAddress = async (
-  client: CustomersClient,
+export const archiveCustomerAddress = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: ArchiveAddressInput,
 ): Promise<DeliveryAddressView> => {
   const data = parseInput(ArchiveAddressSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCustomersWriteTransaction(client, async (transaction) => {
-    const existingResult = await transaction.execute({
-      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ? AND customer_id = ?`,
-      args: [data.addressId, data.customerId],
-    });
-    const existingRow = existingResult.rows[0];
+  return withCustomersWriteTransaction(db, async (transaction) => {
+    const [existingRow] = await transaction
+      .select()
+      .from(customerDeliveryAddress)
+      .where(
+        and(
+          eq(customerDeliveryAddress.id, data.addressId),
+          eq(customerDeliveryAddress.customerId, data.customerId),
+        ),
+      );
     if (!existingRow) throw new CustomerError("ADDRESS_NOT_FOUND");
     const existing = readAddress(existingRow);
     if (existing.archivedAt !== null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const archived: DeliveryAddressView = { ...existing, archivedAt: updatedAt, updatedAt };
-    const update = await transaction.execute({
-      sql: "UPDATE customer_delivery_address SET archived_at = ?, updated_at = ? WHERE id = ?",
-      args: [archived.archivedAt, archived.updatedAt, archived.id],
-    });
+    const update = await transaction
+      .update(customerDeliveryAddress)
+      .set({
+        archivedAt: new Date(updatedAt),
+        updatedAt: new Date(updatedAt),
+      })
+      .where(eq(customerDeliveryAddress.id, archived.id));
     if (update.rowsAffected !== 1) throw new CustomerError("PERSISTENCE_FAILED");
     return archived;
   });
 };
 
-export const unarchiveCustomerAddress = async (
-  client: CustomersClient,
+export const unarchiveCustomerAddress = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UnarchiveAddressInput,
 ): Promise<DeliveryAddressView> => {
   const data = parseInput(ArchiveAddressSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCustomersWriteTransaction(client, async (transaction) => {
-    const existingResult = await transaction.execute({
-      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ? AND customer_id = ?`,
-      args: [data.addressId, data.customerId],
-    });
-    const existingRow = existingResult.rows[0];
+  return withCustomersWriteTransaction(db, async (transaction) => {
+    const [existingRow] = await transaction
+      .select()
+      .from(customerDeliveryAddress)
+      .where(
+        and(
+          eq(customerDeliveryAddress.id, data.addressId),
+          eq(customerDeliveryAddress.customerId, data.customerId),
+        ),
+      );
     if (!existingRow) throw new CustomerError("ADDRESS_NOT_FOUND");
-    const customerResult = await transaction.execute({
-      sql: "SELECT archived_at FROM customer WHERE id = ?",
-      args: [data.customerId],
-    });
-    const customerRow = customerResult.rows[0];
+    const [customerRow] = await transaction
+      .select({ archivedAt: customer.archivedAt })
+      .from(customer)
+      .where(eq(customer.id, data.customerId));
     if (!customerRow) throw new CustomerError("CUSTOMER_NOT_FOUND");
-    if (nullableNumber(customerRow.archived_at) !== null) {
+    if (customerRow.archivedAt !== null) {
       throw new CustomerError("CUSTOMER_ARCHIVED");
     }
     const existing = readAddress(existingRow);
     if (existing.archivedAt === null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
-    const update = await transaction.execute({
-      sql: "UPDATE customer_delivery_address SET archived_at = NULL, updated_at = ? WHERE id = ?",
-      args: [updatedAt, existing.id],
-    });
+    const update = await transaction
+      .update(customerDeliveryAddress)
+      .set({ archivedAt: null, updatedAt: new Date(updatedAt) })
+      .where(eq(customerDeliveryAddress.id, existing.id));
     if (update.rowsAffected !== 1) throw new CustomerError("PERSISTENCE_FAILED");
     return { ...existing, archivedAt: null, updatedAt };
   });
