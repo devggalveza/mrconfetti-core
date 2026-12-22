@@ -36,6 +36,7 @@ const ERROR_RESPONSES: Record<InventoryErrorCode, MappedInventoryError> = {
   INVALID_INPUT: { status: 400, message: "Invalid request" },
   INVALID_DATABASE_PATH: { status: 500, message: "Internal server error" },
   PRESENTATION_NOT_FOUND: { status: 404, message: "Catalog presentation not found" },
+  PRESENTATION_ARCHIVED: { status: 409, message: "Catalog presentation is archived" },
   INSUFFICIENT_AVAILABLE: {
     status: 409,
     message: "Available stock cannot cover the reservation",

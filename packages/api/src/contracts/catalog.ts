@@ -24,6 +24,7 @@ export const CatalogSalesPresentationSchema = z
     unitsPerPresentation: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
     soldOnlyComplete: z.boolean(),
     sellingPriceCentavos: CatalogNonNegativeCentavosSchema.nullable(),
+    archivedAt: CatalogTimestampSchema.nullable(),
     createdAt: CatalogTimestampSchema,
     updatedAt: CatalogTimestampSchema,
   })
@@ -56,6 +57,7 @@ const variantBase = {
   color: CatalogNullableAttributeSchema,
   design: CatalogNullableAttributeSchema,
   material: CatalogNullableAttributeSchema,
+  archivedAt: CatalogTimestampSchema.nullable(),
   createdAt: CatalogTimestampSchema,
   updatedAt: CatalogTimestampSchema,
 };
@@ -90,6 +92,7 @@ export type CatalogVariantResponse = z.infer<typeof CatalogVariantResponseSchema
 const productBase = {
   id: CatalogIdSchema,
   name: z.string().min(1),
+  archivedAt: CatalogTimestampSchema.nullable(),
   createdAt: CatalogTimestampSchema,
   updatedAt: CatalogTimestampSchema,
 };
@@ -437,3 +440,117 @@ export const updateCatalogPresentationRoute = {
 } satisfies RouteConfig;
 
 export type UpdateCatalogPresentationRoute = typeof updateCatalogPresentationRoute;
+
+export const archiveCatalogProductRoute = {
+  method: "post" as const,
+  path: "/api/catalog/products/{productId}/archive" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogProductParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog product archived",
+      ...jsonContent(CatalogProductResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type ArchiveCatalogProductRoute = typeof archiveCatalogProductRoute;
+
+export const unarchiveCatalogProductRoute = {
+  method: "post" as const,
+  path: "/api/catalog/products/{productId}/unarchive" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogProductParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog product unarchived",
+      ...jsonContent(CatalogProductResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type UnarchiveCatalogProductRoute = typeof unarchiveCatalogProductRoute;
+
+export const archiveCatalogVariantRoute = {
+  method: "post" as const,
+  path: "/api/catalog/variants/{variantId}/archive" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogVariantParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog variant archived",
+      ...jsonContent(CatalogVariantResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type ArchiveCatalogVariantRoute = typeof archiveCatalogVariantRoute;
+
+export const unarchiveCatalogVariantRoute = {
+  method: "post" as const,
+  path: "/api/catalog/variants/{variantId}/unarchive" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogVariantParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog variant unarchived",
+      ...jsonContent(CatalogVariantResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type UnarchiveCatalogVariantRoute = typeof unarchiveCatalogVariantRoute;
+
+export const archiveCatalogPresentationRoute = {
+  method: "post" as const,
+  path: "/api/catalog/presentations/{presentationId}/archive" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogPresentationParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog presentation archived",
+      ...jsonContent(CatalogPresentationResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type ArchiveCatalogPresentationRoute = typeof archiveCatalogPresentationRoute;
+
+export const unarchiveCatalogPresentationRoute = {
+  method: "post" as const,
+  path: "/api/catalog/presentations/{presentationId}/unarchive" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogPresentationParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog presentation unarchived",
+      ...jsonContent(CatalogPresentationResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type UnarchiveCatalogPresentationRoute = typeof unarchiveCatalogPresentationRoute;

@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { addPresentation, addVariant, createProduct } from "../../../packages/db/src/catalog/catalog";
+import {
+  addPresentation,
+  addVariant,
+  archivePresentation,
+  createProduct,
+} from "../../../packages/db/src/catalog/catalog";
 import {
   InventoryError,
   getPresentationStock,
@@ -579,6 +584,36 @@ describe("inventory stock movement ledger", () => {
       onHand: 9,
       reserved: 0,
       available: 9,
+    });
+  });
+
+  it("rejects movements on an archived presentation without changing the ledger or stock reads", async () => {
+    const database = await openDatabase();
+    const presentationId = await seedPresentation(database.client);
+    await recordStockMovement(database.client, {
+      presentationId,
+      idempotencyKey: movementKey(),
+      kind: "receipt",
+      quantity: 5,
+      now: 2_000,
+    });
+    await archivePresentation(database.client, { presentationId, now: 5_000 });
+
+    await expectCode(
+      recordStockMovement(database.client, {
+        presentationId,
+        idempotencyKey: movementKey(),
+        kind: "reservation",
+        quantity: 1,
+      }),
+      "PRESENTATION_ARCHIVED",
+    );
+    await expect(countMovements(database.client, presentationId)).resolves.toBe(1);
+    await expect(getPresentationStock(database.client, presentationId)).resolves.toEqual({
+      presentationId,
+      onHand: 5,
+      reserved: 0,
+      available: 5,
     });
   });
 });

@@ -18,10 +18,15 @@ export const catalogProduct = sqliteTable(
     name: text("name").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
   },
   (table) => [
     check("catalog_product_id_check", sql`length(trim(${table.id})) > 0`),
     check("catalog_product_name_check", sql`length(trim(${table.name})) > 0`),
+    check(
+      "catalog_product_archived_check",
+      sql`${table.archivedAt} is null or (typeof(${table.archivedAt}) = 'integer' and ${table.archivedAt} >= 0)`,
+    ),
     check(
       "catalog_product_times_check",
       sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0 and typeof(${table.updatedAt}) = 'integer' and ${table.updatedAt} >= ${table.createdAt}`,
@@ -42,9 +47,14 @@ export const catalogVariant = sqliteTable(
     material: text("material"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
   },
   (table) => [
     index("catalog_variant_product_idx").on(table.productId),
+    check(
+      "catalog_variant_archived_check",
+      sql`${table.archivedAt} is null or (typeof(${table.archivedAt}) = 'integer' and ${table.archivedAt} >= 0)`,
+    ),
     uniqueIndex("catalog_variant_combination_idx").on(
       table.productId,
       sql`coalesce(${table.size}, '')`,
@@ -81,9 +91,14 @@ export const catalogPresentation = sqliteTable(
     costCentavos: integer("cost_centavos"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
   },
   (table) => [
     index("catalog_presentation_variant_idx").on(table.variantId),
+    check(
+      "catalog_presentation_archived_check",
+      sql`${table.archivedAt} is null or (typeof(${table.archivedAt}) = 'integer' and ${table.archivedAt} >= 0)`,
+    ),
     uniqueIndex("catalog_presentation_combination_idx").on(
       table.variantId,
       table.packagingType,

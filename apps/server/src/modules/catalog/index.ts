@@ -2,9 +2,15 @@ import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   addCatalogPresentationRoute,
   addCatalogVariantRoute,
+  archiveCatalogPresentationRoute,
+  archiveCatalogProductRoute,
+  archiveCatalogVariantRoute,
   createCatalogProductRoute,
   getCatalogProductRoute,
   listCatalogRoute,
+  unarchiveCatalogPresentationRoute,
+  unarchiveCatalogProductRoute,
+  unarchiveCatalogVariantRoute,
   updateCatalogPresentationPricesRoute,
   updateCatalogPresentationRoute,
   updateCatalogProductRoute,
@@ -15,11 +21,17 @@ import {
   type AddPresentationInput,
   type AddVariantInput,
   type AdministrationPresentationView,
+  type ArchivePresentationInput,
+  type ArchiveProductInput,
+  type ArchiveVariantInput,
   type CatalogErrorCode,
   type CatalogProjection,
   type CreateProductInput,
   type ProductFor,
   type ProductView,
+  type UnarchivePresentationInput,
+  type UnarchiveProductInput,
+  type UnarchiveVariantInput,
   type UpdatePresentationInput,
   type UpdatePresentationPricesInput,
   type UpdateProductInput,
@@ -56,6 +68,16 @@ export type CatalogVariantUpdater = (input: UpdateVariantInput) => Promise<Varia
 export type CatalogPresentationUpdater = (
   input: UpdatePresentationInput,
 ) => Promise<AdministrationPresentationView>;
+export type CatalogProductArchiver = (input: ArchiveProductInput) => Promise<ProductView>;
+export type CatalogProductUnarchiver = (input: UnarchiveProductInput) => Promise<ProductView>;
+export type CatalogVariantArchiver = (input: ArchiveVariantInput) => Promise<VariantView>;
+export type CatalogVariantUnarchiver = (input: UnarchiveVariantInput) => Promise<VariantView>;
+export type CatalogPresentationArchiver = (
+  input: ArchivePresentationInput,
+) => Promise<AdministrationPresentationView>;
+export type CatalogPresentationUnarchiver = (
+  input: UnarchivePresentationInput,
+) => Promise<AdministrationPresentationView>;
 
 export type CatalogRouteDependencies = {
   getSession: SessionLookup;
@@ -69,6 +91,12 @@ export type CatalogRouteDependencies = {
   updateProduct: CatalogProductUpdater;
   updateVariant: CatalogVariantUpdater;
   updatePresentation: CatalogPresentationUpdater;
+  archiveProduct: CatalogProductArchiver;
+  unarchiveProduct: CatalogProductUnarchiver;
+  archiveVariant: CatalogVariantArchiver;
+  unarchiveVariant: CatalogVariantUnarchiver;
+  archivePresentation: CatalogPresentationArchiver;
+  unarchivePresentation: CatalogPresentationUnarchiver;
 };
 
 const ERROR_RESPONSES: Record<
@@ -92,6 +120,9 @@ const ERROR_RESPONSES: Record<
     status: 409,
     message: "Catalog presentation with stock movements cannot change packaging or units",
   },
+  PRODUCT_ARCHIVED: { status: 409, message: "Catalog product is archived" },
+  VARIANT_ARCHIVED: { status: 409, message: "Catalog variant is archived" },
+  PRESENTATION_ARCHIVED: { status: 409, message: "Catalog presentation is archived" },
   FOREIGN_KEYS_DISABLED: { status: 500, message: "Internal server error" },
   CONCURRENCY_CONFLICT: { status: 409, message: "Conflict" },
   PERSISTENCE_FAILED: { status: 500, message: "Internal server error" },
@@ -110,6 +141,18 @@ function mapCatalogError(error: unknown): {
   return { status: 500, message: "Internal server error" };
 }
 
+const toSalesPresentation = (presentation: AdministrationPresentationView) => ({
+  id: presentation.id,
+  variantId: presentation.variantId,
+  packagingType: presentation.packagingType,
+  unitsPerPresentation: presentation.unitsPerPresentation,
+  soldOnlyComplete: presentation.soldOnlyComplete,
+  sellingPriceCentavos: presentation.sellingPriceCentavos,
+  archivedAt: presentation.archivedAt,
+  createdAt: presentation.createdAt,
+  updatedAt: presentation.updatedAt,
+});
+
 export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRouteDependencies) {
   const {
     getSession,
@@ -123,6 +166,12 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
     updateProduct,
     updateVariant,
     updatePresentation,
+    archiveProduct,
+    unarchiveProduct,
+    archiveVariant,
+    unarchiveVariant,
+    archivePresentation,
+    unarchivePresentation,
   } = dependencies;
 
   const guard = createStaffGuard({ getSession, getStaffMembership });
@@ -298,19 +347,139 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
         if (projection === "administration") {
           return c.json(presentation, 200);
         }
-        return c.json(
-          {
-            id: presentation.id,
-            variantId: presentation.variantId,
-            packagingType: presentation.packagingType,
-            unitsPerPresentation: presentation.unitsPerPresentation,
-            soldOnlyComplete: presentation.soldOnlyComplete,
-            sellingPriceCentavos: presentation.sellingPriceCentavos,
-            createdAt: presentation.createdAt,
-            updatedAt: presentation.updatedAt,
-          },
-          200,
-        );
+        return c.json(toSalesPresentation(presentation), 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...archiveCatalogProductRoute, middleware: manageGuard }),
+    async (c) => {
+      const projection = await projectionForCaller(c.req.raw.headers);
+      if (projection === null) {
+        return c.json({ message: "Permission denied" }, 403);
+      }
+      const { productId } = c.req.valid("param");
+      try {
+        await archiveProduct({ productId });
+        const product = await getProduct(productId, projection);
+        if (product === null) {
+          return c.json({ message: "Catalog product not found" }, 404);
+        }
+        return c.json(product, 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...unarchiveCatalogProductRoute, middleware: manageGuard }),
+    async (c) => {
+      const projection = await projectionForCaller(c.req.raw.headers);
+      if (projection === null) {
+        return c.json({ message: "Permission denied" }, 403);
+      }
+      const { productId } = c.req.valid("param");
+      try {
+        await unarchiveProduct({ productId });
+        const product = await getProduct(productId, projection);
+        if (product === null) {
+          return c.json({ message: "Catalog product not found" }, 404);
+        }
+        return c.json(product, 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...archiveCatalogVariantRoute, middleware: manageGuard }),
+    async (c) => {
+      const projection = await projectionForCaller(c.req.raw.headers);
+      if (projection === null) {
+        return c.json({ message: "Permission denied" }, 403);
+      }
+      const { variantId } = c.req.valid("param");
+      try {
+        const updated = await archiveVariant({ variantId });
+        const product = await getProduct(updated.productId, projection);
+        const variant = product?.variants.find((entry) => entry.id === variantId);
+        if (variant === undefined) {
+          return c.json({ message: "Catalog variant not found" }, 404);
+        }
+        return c.json(variant, 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...unarchiveCatalogVariantRoute, middleware: manageGuard }),
+    async (c) => {
+      const projection = await projectionForCaller(c.req.raw.headers);
+      if (projection === null) {
+        return c.json({ message: "Permission denied" }, 403);
+      }
+      const { variantId } = c.req.valid("param");
+      try {
+        const updated = await unarchiveVariant({ variantId });
+        const product = await getProduct(updated.productId, projection);
+        const variant = product?.variants.find((entry) => entry.id === variantId);
+        if (variant === undefined) {
+          return c.json({ message: "Catalog variant not found" }, 404);
+        }
+        return c.json(variant, 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...archiveCatalogPresentationRoute, middleware: manageGuard }),
+    async (c) => {
+      const projection = await projectionForCaller(c.req.raw.headers);
+      if (projection === null) {
+        return c.json({ message: "Permission denied" }, 403);
+      }
+      const { presentationId } = c.req.valid("param");
+      try {
+        const presentation = await archivePresentation({ presentationId });
+        if (projection === "administration") {
+          return c.json(presentation, 200);
+        }
+        return c.json(toSalesPresentation(presentation), 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...unarchiveCatalogPresentationRoute, middleware: manageGuard }),
+    async (c) => {
+      const projection = await projectionForCaller(c.req.raw.headers);
+      if (projection === null) {
+        return c.json({ message: "Permission denied" }, 403);
+      }
+      const { presentationId } = c.req.valid("param");
+      try {
+        const presentation = await unarchivePresentation({ presentationId });
+        if (projection === "administration") {
+          return c.json(presentation, 200);
+        }
+        return c.json(toSalesPresentation(presentation), 200);
       } catch (error) {
         const mapped = mapCatalogError(error);
         return c.json({ message: mapped.message }, mapped.status);

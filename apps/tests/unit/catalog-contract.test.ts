@@ -15,11 +15,17 @@ import {
   UpdateCatalogVariantBodySchema,
   addCatalogPresentationRoute,
   addCatalogVariantRoute,
+  archiveCatalogPresentationRoute,
+  archiveCatalogProductRoute,
+  archiveCatalogVariantRoute,
   createCatalogProductRoute,
   createOpenApiDocument,
   getCatalogProductRoute,
   listCatalogRoute,
   openApiDocument,
+  unarchiveCatalogPresentationRoute,
+  unarchiveCatalogProductRoute,
+  unarchiveCatalogVariantRoute,
   updateCatalogPresentationPricesRoute,
   updateCatalogPresentationRoute,
   updateCatalogProductRoute,
@@ -34,6 +40,7 @@ const PRESENTATION = {
   unitsPerPresentation: 100,
   soldOnlyComplete: false,
   sellingPriceCentavos: 500,
+  archivedAt: null,
   createdAt: 1000,
   updatedAt: 1000,
 } as const;
@@ -52,11 +59,33 @@ describe("catalog presentation schemas", () => {
   });
 
   it("selects the matching product projection", () => {
-    const salesProduct = { id: PRESENTATION.id, name: "Globo", createdAt: 1000, updatedAt: 1000, variants: [{ id: PRESENTATION.variantId, productId: PRESENTATION.id, size: null, color: null, design: null, material: null, createdAt: 1000, updatedAt: 1000, presentations: [PRESENTATION] }] };
+    const salesProduct = { id: PRESENTATION.id, name: "Globo", archivedAt: null, createdAt: 1000, updatedAt: 1000, variants: [{ id: PRESENTATION.variantId, productId: PRESENTATION.id, size: null, color: null, design: null, material: null, archivedAt: null, createdAt: 1000, updatedAt: 1000, presentations: [PRESENTATION] }] };
     const administrationProduct = { ...salesProduct, variants: [{ ...salesProduct.variants[0], presentations: [{ ...PRESENTATION, costCentavos: 300 }] }] };
     expect(CatalogSalesProductSchema.safeParse(administrationProduct).success).toBe(false);
     expect(CatalogAdministrationProductSchema.parse(administrationProduct)).toBeTruthy();
     expect(CatalogProductResponseSchema.parse(salesProduct)).toMatchObject({ name: "Globo" });
+  });
+
+  it("requires a nullable archivedAt timestamp on catalog responses", () => {
+    expect(CatalogSalesPresentationSchema.safeParse(PRESENTATION).success).toBe(true);
+    expect(CatalogSalesPresentationSchema.safeParse({ ...PRESENTATION, archivedAt: 1200 }).success).toBe(
+      true,
+    );
+    expect(
+      CatalogSalesPresentationSchema.safeParse({ ...PRESENTATION, archivedAt: undefined }).success,
+    ).toBe(false);
+    expect(CatalogSalesPresentationSchema.safeParse({ ...PRESENTATION, archivedAt: -1 }).success).toBe(
+      false,
+    );
+    expect(
+      CatalogSalesPresentationSchema.safeParse({ ...PRESENTATION, archivedAt: "1200" }).success,
+    ).toBe(false);
+    const salesProduct = { id: PRESENTATION.id, name: "Globo", archivedAt: 1300, createdAt: 1000, updatedAt: 1300, variants: [] };
+    expect(CatalogProductResponseSchema.safeParse(salesProduct).success).toBe(true);
+    expect(
+      CatalogProductResponseSchema.safeParse({ ...salesProduct, archivedAt: undefined }).success,
+    ).toBe(false);
+    expect(CatalogAdministrationProductSchema.safeParse(salesProduct).success).toBe(true);
   });
 
   it("rejects centavo values above the safe integer bound", () => {
@@ -144,6 +173,12 @@ describe("catalog route contracts", () => {
     [updateCatalogProductRoute, "patch", "/api/catalog/products/{productId}", 200],
     [updateCatalogVariantRoute, "patch", "/api/catalog/variants/{variantId}", 200],
     [updateCatalogPresentationRoute, "patch", "/api/catalog/presentations/{presentationId}", 200],
+    [archiveCatalogProductRoute, "post", "/api/catalog/products/{productId}/archive", 200],
+    [unarchiveCatalogProductRoute, "post", "/api/catalog/products/{productId}/unarchive", 200],
+    [archiveCatalogVariantRoute, "post", "/api/catalog/variants/{variantId}/archive", 200],
+    [unarchiveCatalogVariantRoute, "post", "/api/catalog/variants/{variantId}/unarchive", 200],
+    [archiveCatalogPresentationRoute, "post", "/api/catalog/presentations/{presentationId}/archive", 200],
+    [unarchiveCatalogPresentationRoute, "post", "/api/catalog/presentations/{presentationId}/unarchive", 200],
   ] as const;
 
   it.each(routes)("defines a plain authenticated catalog route %s", (route, method, path, status) => {
@@ -204,6 +239,7 @@ describe("catalog route contracts", () => {
       variantId: { type: "string", minLength: 1 },
       unitsPerPresentation: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
       sellingPriceCentavos: { minimum: 0, maximum: MAX_SAFE_INTEGER },
+      archivedAt: { type: ["integer", "null"], minimum: 0 },
       createdAt: { type: "integer", minimum: 0 },
       updatedAt: { type: "integer", minimum: 0 },
     });
@@ -213,6 +249,7 @@ describe("catalog route contracts", () => {
       unitsPerPresentation: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
       sellingPriceCentavos: { minimum: 0, maximum: MAX_SAFE_INTEGER },
       costCentavos: { minimum: 0, maximum: MAX_SAFE_INTEGER },
+      archivedAt: { type: ["integer", "null"], minimum: 0 },
       createdAt: { type: "integer", minimum: 0 },
       updatedAt: { type: "integer", minimum: 0 },
     });
@@ -220,6 +257,7 @@ describe("catalog route contracts", () => {
       expect(schemas[name]?.properties).toMatchObject({
         id: { type: "string", minLength: 1 },
         productId: { type: "string", minLength: 1 },
+        archivedAt: { type: ["integer", "null"], minimum: 0 },
         createdAt: { type: "integer", minimum: 0 },
         updatedAt: { type: "integer", minimum: 0 },
       });
@@ -228,6 +266,7 @@ describe("catalog route contracts", () => {
       expect(schemas[name]?.properties).toMatchObject({
         id: { type: "string", minLength: 1 },
         name: { type: "string", minLength: 1 },
+        archivedAt: { type: ["integer", "null"], minimum: 0 },
         createdAt: { type: "integer", minimum: 0 },
         updatedAt: { type: "integer", minimum: 0 },
       });
@@ -306,6 +345,28 @@ describe("catalog route contracts", () => {
     ).toEqual({ type: "string", minLength: 1 });
     expect(
       paramSchema("/api/catalog/presentations/{presentationId}", "patch", "presentationId"),
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(paramSchema("/api/catalog/products/{productId}/archive", "post", "productId")).toEqual({
+      type: "string",
+      minLength: 1,
+    });
+    expect(paramSchema("/api/catalog/products/{productId}/unarchive", "post", "productId")).toEqual({
+      type: "string",
+      minLength: 1,
+    });
+    expect(paramSchema("/api/catalog/variants/{variantId}/archive", "post", "variantId")).toEqual({
+      type: "string",
+      minLength: 1,
+    });
+    expect(paramSchema("/api/catalog/variants/{variantId}/unarchive", "post", "variantId")).toEqual({
+      type: "string",
+      minLength: 1,
+    });
+    expect(
+      paramSchema("/api/catalog/presentations/{presentationId}/archive", "post", "presentationId"),
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      paramSchema("/api/catalog/presentations/{presentationId}/unarchive", "post", "presentationId"),
     ).toEqual({ type: "string", minLength: 1 });
   });
 });

@@ -5,6 +5,9 @@ import {
   AddCatalogVariantBodySchema,
   addCatalogPresentationRoute,
   addCatalogVariantRoute,
+  archiveCatalogPresentationRoute,
+  archiveCatalogProductRoute,
+  archiveCatalogVariantRoute,
   CatalogAdministrationPresentationSchema,
   CatalogAdministrationProductSchema,
   CatalogAdministrationVariantSchema,
@@ -20,6 +23,9 @@ import {
   createCatalogProductRoute,
   getCatalogProductRoute,
   listCatalogRoute,
+  unarchiveCatalogPresentationRoute,
+  unarchiveCatalogProductRoute,
+  unarchiveCatalogVariantRoute,
   UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
   UpdateCatalogProductBodySchema,
@@ -447,6 +453,7 @@ function createAcceptStaffInvitationOperation(): AcceptStaffInvitationOperation 
 function createComponents() {
   const catalogId = { type: "string", minLength: 1 };
   const catalogTimestamp = { type: "integer", minimum: 0 };
+  const catalogNullableTimestamp = { type: ["integer", "null"], minimum: 0 };
   const maxSafeInteger = Number.MAX_SAFE_INTEGER;
   const catalogNullableString = { type: ["string", "null"] };
   const catalogNullableCentavos = {
@@ -475,6 +482,7 @@ function createComponents() {
     unitsPerPresentation: catalogUnitsPerPresentation,
     soldOnlyComplete: { type: "boolean" },
     sellingPriceCentavos: catalogNullableCentavos,
+    archivedAt: catalogNullableTimestamp,
     createdAt: catalogTimestamp,
     updatedAt: catalogTimestamp,
   };
@@ -485,6 +493,7 @@ function createComponents() {
     "unitsPerPresentation",
     "soldOnlyComplete",
     "sellingPriceCentavos",
+    "archivedAt",
     "createdAt",
     "updatedAt",
   ];
@@ -499,6 +508,7 @@ function createComponents() {
     color: catalogNullableString,
     design: catalogNullableString,
     material: catalogNullableString,
+    archivedAt: catalogNullableTimestamp,
     createdAt: catalogTimestamp,
     updatedAt: catalogTimestamp,
   };
@@ -509,6 +519,7 @@ function createComponents() {
     "color",
     "design",
     "material",
+    "archivedAt",
     "createdAt",
     "updatedAt",
     "presentations",
@@ -516,10 +527,11 @@ function createComponents() {
   const productProperties = {
     id: catalogId,
     name: { type: "string", minLength: 1 },
+    archivedAt: catalogNullableTimestamp,
     createdAt: catalogTimestamp,
     updatedAt: catalogTimestamp,
   };
-  const productRequired = ["id", "name", "createdAt", "updatedAt", "variants"];
+  const productRequired = ["id", "name", "archivedAt", "createdAt", "updatedAt", "variants"];
   const salesPresentationRef = { $ref: "#/components/schemas/CatalogSalesPresentation" };
   const administrationPresentationRef = {
     $ref: "#/components/schemas/CatalogAdministrationPresentation",
@@ -1110,6 +1122,42 @@ export function createOpenApiDocument() {
       [updateCatalogPresentationRoute.path]: {
         [updateCatalogPresentationRoute.method]: createContractOperation(
           updateCatalogPresentationRoute,
+          ["presentationId"],
+        ),
+      },
+      [archiveCatalogProductRoute.path]: {
+        [archiveCatalogProductRoute.method]: createContractOperation(
+          archiveCatalogProductRoute,
+          ["productId"],
+        ),
+      },
+      [unarchiveCatalogProductRoute.path]: {
+        [unarchiveCatalogProductRoute.method]: createContractOperation(
+          unarchiveCatalogProductRoute,
+          ["productId"],
+        ),
+      },
+      [archiveCatalogVariantRoute.path]: {
+        [archiveCatalogVariantRoute.method]: createContractOperation(
+          archiveCatalogVariantRoute,
+          ["variantId"],
+        ),
+      },
+      [unarchiveCatalogVariantRoute.path]: {
+        [unarchiveCatalogVariantRoute.method]: createContractOperation(
+          unarchiveCatalogVariantRoute,
+          ["variantId"],
+        ),
+      },
+      [archiveCatalogPresentationRoute.path]: {
+        [archiveCatalogPresentationRoute.method]: createContractOperation(
+          archiveCatalogPresentationRoute,
+          ["presentationId"],
+        ),
+      },
+      [unarchiveCatalogPresentationRoute.path]: {
+        [unarchiveCatalogPresentationRoute.method]: createContractOperation(
+          unarchiveCatalogPresentationRoute,
           ["presentationId"],
         ),
       },

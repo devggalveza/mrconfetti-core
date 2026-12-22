@@ -3,6 +3,14 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  archivePresentation,
+  archiveProduct,
+  archiveVariant,
+  unarchivePresentation,
+  unarchiveProduct,
+  unarchiveVariant,
+} from "../../../packages/db/src/catalog/catalog";
+import {
   createInventoryApp,
   createSeededInventory,
   membershipFor,
@@ -506,5 +514,180 @@ describe("inventory API administration flows", () => {
     });
     expect(movement.status).toBe(500);
     expect(await countMovements(seeded.database)).toBe(0);
+  });
+});
+
+describe("inventory API archived presentations", () => {
+  it("rejects new movements on an archived presentation while stock reads and history remain", async () => {
+    const seeded = await seedInventory();
+    const app = createInventoryApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    const receipt = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeaders(),
+      body: JSON.stringify({ kind: "receipt", quantity: 10 }),
+    });
+    expect(receipt.status).toBe(201);
+    await archivePresentation(seeded.database.client, {
+      presentationId: seeded.presentationId,
+      now: 5_000,
+    });
+
+    const rejected = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeaders(),
+      body: JSON.stringify({ kind: "receipt", quantity: 5 }),
+    });
+    expect(rejected.status).toBe(409);
+    await expect(rejected.json()).resolves.toEqual({
+      message: "Catalog presentation is archived",
+    });
+
+    const stock = await app.request(stockPath(seeded.presentationId));
+    expect(stock.status).toBe(200);
+    await expect(stock.json()).resolves.toEqual({
+      presentationId: seeded.presentationId,
+      onHand: 10,
+      reserved: 0,
+      available: 10,
+    });
+    expect(await countMovements(seeded.database)).toBe(1);
+  });
+
+  it("keeps a child effectively archived after unarchiving it under an archived ancestor until the ancestor is unarchived", async () => {
+    const seeded = await seedInventory();
+    const app = createInventoryApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    await archivePresentation(seeded.database.client, {
+      presentationId: seeded.presentationId,
+      now: 5_000,
+    });
+    await archiveVariant(seeded.database.client, { variantId: seeded.variantId, now: 6_000 });
+    await unarchivePresentation(seeded.database.client, {
+      presentationId: seeded.presentationId,
+      now: 7_000,
+    });
+
+    const rejected = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeaders(),
+      body: JSON.stringify({ kind: "receipt", quantity: 1 }),
+    });
+    expect(rejected.status).toBe(409);
+    await expect(rejected.json()).resolves.toEqual({
+      message: "Catalog presentation is archived",
+    });
+
+    await unarchiveVariant(seeded.database.client, { variantId: seeded.variantId, now: 8_000 });
+    const accepted = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeaders(),
+      body: JSON.stringify({ kind: "receipt", quantity: 1 }),
+    });
+    expect(accepted.status).toBe(201);
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
+      presentationId: seeded.presentationId,
+      onHand: 1,
+      reserved: 0,
+      available: 1,
+    });
+    expect(await countMovements(seeded.database)).toBe(1);
+  });
+
+  it("keeps an explicitly archived child effectively archived after unarchiving its archived product", async () => {
+    const seeded = await seedInventory();
+    const app = createInventoryApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    await archiveProduct(seeded.database.client, { productId: seeded.productId, now: 5_000 });
+    await archivePresentation(seeded.database.client, {
+      presentationId: seeded.presentationId,
+      now: 6_000,
+    });
+    await unarchiveProduct(seeded.database.client, { productId: seeded.productId, now: 7_000 });
+
+    const rejected = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeaders(),
+      body: JSON.stringify({ kind: "receipt", quantity: 1 }),
+    });
+    expect(rejected.status).toBe(409);
+    await expect(rejected.json()).resolves.toEqual({
+      message: "Catalog presentation is archived",
+    });
+    expect(await countMovements(seeded.database)).toBe(0);
+
+    await unarchivePresentation(seeded.database.client, {
+      presentationId: seeded.presentationId,
+      now: 8_000,
+    });
+    const accepted = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeaders(),
+      body: JSON.stringify({ kind: "receipt", quantity: 1 }),
+    });
+    expect(accepted.status).toBe(201);
+    expect(await countMovements(seeded.database)).toBe(1);
+  });
+
+  it("rejects new movements when an ancestor is archived and replays accepted keys unchanged", async () => {
+    const seeded = await seedInventory();
+    const app = createInventoryApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    const key = randomUUID();
+    const body = JSON.stringify({ kind: "receipt", quantity: 10 });
+    const first = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeadersWithKey(key),
+      body,
+    });
+    expect(first.status).toBe(201);
+    const firstBody = await first.json();
+
+    await archiveVariant(seeded.database.client, { variantId: seeded.variantId, now: 5_000 });
+    const variantArchived = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeaders(),
+      body: JSON.stringify({ kind: "receipt", quantity: 3 }),
+    });
+    expect(variantArchived.status).toBe(409);
+    await expect(variantArchived.json()).resolves.toEqual({
+      message: "Catalog presentation is archived",
+    });
+
+    const replay = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeadersWithKey(key),
+      body,
+    });
+    expect(replay.status).toBe(201);
+    await expect(replay.json()).resolves.toEqual(firstBody);
+
+    await unarchiveVariant(seeded.database.client, { variantId: seeded.variantId, now: 6_000 });
+    await archiveProduct(seeded.database.client, { productId: seeded.productId, now: 7_000 });
+    const productArchived = await app.request(movementsPath(seeded.presentationId), {
+      method: "POST",
+      headers: movementHeaders(),
+      body: JSON.stringify({ kind: "reservation", quantity: 1 }),
+    });
+    expect(productArchived.status).toBe(409);
+    await expect(productArchived.json()).resolves.toEqual({
+      message: "Catalog presentation is archived",
+    });
+
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
+      presentationId: seeded.presentationId,
+      onHand: 10,
+      reserved: 0,
+      available: 10,
+    });
+    expect(await countMovements(seeded.database)).toBe(1);
   });
 });

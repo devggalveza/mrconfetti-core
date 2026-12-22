@@ -14,6 +14,7 @@ type MockPresentation = {
   soldOnlyComplete: boolean;
   sellingPriceCentavos: number | null;
   costCentavos: number | null;
+  archivedAt?: number | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -25,6 +26,7 @@ type MockVariant = {
   color: string | null;
   design: string | null;
   material: string | null;
+  archivedAt?: number | null;
   createdAt: number;
   updatedAt: number;
   presentations: MockPresentation[];
@@ -33,6 +35,7 @@ type MockVariant = {
 type MockProduct = {
   id: string;
   name: string;
+  archivedAt?: number | null;
   createdAt: number;
   updatedAt: number;
   variants: MockVariant[];
@@ -96,6 +99,7 @@ export function createSeedInventory(): MockProduct[] {
     {
       id: "product-1",
       name: "Globo metálico",
+      archivedAt: null,
       createdAt: 1000,
       updatedAt: 1000,
       variants: [
@@ -106,6 +110,7 @@ export function createSeedInventory(): MockProduct[] {
           color: "Rojo",
           design: "Liso",
           material: "Látex",
+          archivedAt: null,
           createdAt: 1100,
           updatedAt: 1100,
           presentations: [
@@ -117,6 +122,7 @@ export function createSeedInventory(): MockProduct[] {
               soldOnlyComplete: false,
               sellingPriceCentavos: 500,
               costCentavos: 300,
+              archivedAt: null,
               createdAt: 1200,
               updatedAt: 1300,
             },
@@ -169,6 +175,7 @@ function projectPresentation(presentation: MockPresentation, includeCost: boolea
     unitsPerPresentation: presentation.unitsPerPresentation,
     soldOnlyComplete: presentation.soldOnlyComplete,
     sellingPriceCentavos: presentation.sellingPriceCentavos,
+    archivedAt: presentation.archivedAt ?? null,
     createdAt: presentation.createdAt,
     updatedAt: presentation.updatedAt,
   };
@@ -183,6 +190,7 @@ function projectVariant(variant: MockVariant, includeCost: boolean) {
     color: variant.color,
     design: variant.design,
     material: variant.material,
+    archivedAt: variant.archivedAt ?? null,
     createdAt: variant.createdAt,
     updatedAt: variant.updatedAt,
     presentations: variant.presentations.map((item) => projectPresentation(item, includeCost)),
@@ -193,6 +201,7 @@ function projectProduct(product: MockProduct, includeCost: boolean) {
   return {
     id: product.id,
     name: product.name,
+    archivedAt: product.archivedAt ?? null,
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
     variants: product.variants.map((item) => projectVariant(item, includeCost)),
