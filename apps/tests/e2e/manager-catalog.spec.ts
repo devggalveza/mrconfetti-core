@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openCatalogApi, type MockProfile } from "./helpers/catalog-mock";
+import {
+  createSeedCatalog,
+  openCatalogApi,
+  type MockCatalogFailure,
+  type MockProfile,
+} from "./helpers/catalog-mock";
 
 const ADMIN: MockProfile = {
   roles: ["administration"],
@@ -61,6 +66,162 @@ async function openPresentationEditor(page: Page) {
   const item = seedPresentationItem(page);
   await item.getByRole("button", { name: "Editar presentación" }).click();
   return item.getByRole("form", { name: "Editar presentación" });
+}
+
+type ArchiveTarget = "product" | "variant" | "presentation";
+type ArchiveAction = "archive" | "unarchive";
+
+const ARCHIVE_TARGETS: Record<
+  ArchiveTarget,
+  {
+    archiveButton: string;
+    unarchiveButton: string;
+    archiveQuestion: string;
+    unarchiveQuestion: string;
+    archiveForbidden: string;
+    unarchiveForbidden: string;
+    archiveUncertain: string;
+    unarchiveUncertain: string;
+    archiveMarker: string;
+    unarchiveMarker: string;
+  }
+> = {
+  product: {
+    archiveButton: "Archivar producto",
+    unarchiveButton: "Desarchivar producto",
+    archiveQuestion: "¿Archivar este producto?",
+    unarchiveQuestion: "¿Desarchivar este producto?",
+    archiveForbidden: "No tenés permiso para archivar productos.",
+    unarchiveForbidden: "No tenés permiso para desarchivar productos.",
+    archiveUncertain:
+      "No pudimos confirmar si el producto quedó archivado. Reintentá; la operación es segura de repetir.",
+    unarchiveUncertain:
+      "No pudimos confirmar si el producto quedó desarchivado. Reintentá; la operación es segura de repetir.",
+    archiveMarker: "Este producto está archivado y es de solo lectura.",
+    unarchiveMarker: "Editar producto",
+  },
+  variant: {
+    archiveButton: "Archivar variante",
+    unarchiveButton: "Desarchivar variante",
+    archiveQuestion: "¿Archivar esta variante?",
+    unarchiveQuestion: "¿Desarchivar esta variante?",
+    archiveForbidden: "No tenés permiso para archivar variantes.",
+    unarchiveForbidden: "No tenés permiso para desarchivar variantes.",
+    archiveUncertain:
+      "No pudimos confirmar si la variante quedó archivada. Reintentá; la operación es segura de repetir.",
+    unarchiveUncertain:
+      "No pudimos confirmar si la variante quedó desarchivada. Reintentá; la operación es segura de repetir.",
+    archiveMarker: "Variante archivada",
+    unarchiveMarker: "Editar variante",
+  },
+  presentation: {
+    archiveButton: "Archivar presentación",
+    unarchiveButton: "Desarchivar presentación",
+    archiveQuestion: "¿Archivar esta presentación?",
+    unarchiveQuestion: "¿Desarchivar esta presentación?",
+    archiveForbidden: "No tenés permiso para archivar presentaciones.",
+    unarchiveForbidden: "No tenés permiso para desarchivar presentaciones.",
+    archiveUncertain:
+      "No pudimos confirmar si la presentación quedó archivada. Reintentá; la operación es segura de repetir.",
+    unarchiveUncertain:
+      "No pudimos confirmar si la presentación quedó desarchivada. Reintentá; la operación es segura de repetir.",
+    archiveMarker: "Presentación archivada",
+    unarchiveMarker: "Editar presentación",
+  },
+};
+
+function seedForArchive(target: ArchiveTarget, action: ArchiveAction) {
+  const products = createSeedCatalog();
+  if (action === "archive") {
+    return products;
+  }
+  const product = products[0];
+  if (!product) {
+    return products;
+  }
+  if (target === "product") {
+    product.archivedAt = 1500;
+    return products;
+  }
+  const variant = product.variants[0];
+  if (!variant) {
+    return products;
+  }
+  if (target === "variant") {
+    variant.archivedAt = 1500;
+    return products;
+  }
+  const presentation = variant.presentations[0];
+  if (presentation) {
+    presentation.archivedAt = 1500;
+  }
+  return products;
+}
+
+function ownArchivedAt(
+  products: ReturnType<typeof createSeedCatalog>,
+  target: ArchiveTarget,
+): number | null {
+  const product = products[0];
+  if (target === "product") {
+    return product?.archivedAt ?? null;
+  }
+  const variant = product?.variants[0];
+  if (target === "variant") {
+    return variant?.archivedAt ?? null;
+  }
+  return variant?.presentations[0]?.archivedAt ?? null;
+}
+
+function archiveFailureOptions(action: ArchiveAction, failures: MockCatalogFailure[]) {
+  return action === "archive" ? { archiveFailures: failures } : { unarchiveFailures: failures };
+}
+
+function listingSeed() {
+  const products = createSeedCatalog();
+  products.push(
+    {
+      id: "product-2",
+      name: "Serpentina verde",
+      archivedAt: null,
+      createdAt: 2000,
+      updatedAt: 2000,
+      variants: [],
+    },
+    {
+      id: "product-3",
+      name: "Producto archivado",
+      archivedAt: 1500,
+      createdAt: 3000,
+      updatedAt: 3000,
+      variants: [],
+    },
+  );
+  return products;
+}
+
+function manyProducts(count: number) {
+  return Array.from({ length: count }, (_, index) => {
+    const number = index + 1;
+    return {
+      id: `product-${number}`,
+      name: `Producto ${number}`,
+      archivedAt: null,
+      createdAt: 1000 + number,
+      updatedAt: 1000 + number,
+      variants: [],
+    };
+  });
+}
+
+async function catalogListRequests(page: Page) {
+  const log = await page.evaluate(() => window.__catalogFetchLog ?? []);
+  return log.filter((entry) => {
+    if (entry.method !== "GET") {
+      return false;
+    }
+    return new URL(entry.url).pathname === "/api/catalog/products";
+  });
 }
 
 async function patchBodies(page: Page): Promise<unknown[]> {
@@ -664,6 +825,9 @@ test("views detail read-only for sales without sending or showing costs", async 
   await expect(page.getByRole("button", { name: "Editar producto" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar producto" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar presentación" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Agregar presentación" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
@@ -967,4 +1131,486 @@ test("catalog route shows no protected content when the guard fails transiently"
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+});
+
+for (const target of ["product", "variant", "presentation"] as const) {
+  const copy = ARCHIVE_TARGETS[target];
+  const entityId =
+    target === "product" ? "product-1" : target === "variant" ? "variant-1" : "presentation-1";
+
+  test(`archives and unarchives a ${target} with confirmation`, async ({ page }) => {
+    const api = await openCatalogApi(page, { profile: ADMIN });
+
+    await page.goto("/catalogo/product-1");
+    await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+
+    await page.getByRole("button", { name: copy.archiveButton }).click();
+    await expect(page.getByText(copy.archiveQuestion)).toBeVisible();
+    await page.getByRole("button", { name: "Cancelar" }).click();
+    await expect(page.getByRole("button", { name: copy.archiveButton })).toBeVisible();
+    expect(ownArchivedAt(api.products, target)).toBeNull();
+
+    await page.getByRole("button", { name: copy.archiveButton }).click();
+    await page.getByRole("button", { name: "Confirmar archivo" }).click();
+    await expect(page.getByText(copy.archiveMarker, { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: copy.unarchiveButton })).toBeVisible();
+    expect(ownArchivedAt(api.products, target)).not.toBeNull();
+
+    if (target === "product") {
+      await expect(page.getByRole("button", { name: "Editar producto" })).toHaveCount(0);
+      await expect(page.getByRole("form", { name: "Agregar variante" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
+      await expect(
+        page.getByRole("form", { name: "Agregar presentación para variante variant-1" }),
+      ).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
+    } else if (target === "variant") {
+      await expect(page.getByText("Presentación archivada", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
+      await expect(
+        page.getByRole("form", { name: "Agregar presentación para variante variant-1" }),
+      ).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Editar producto" })).toBeVisible();
+    } else {
+      await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Editar variante" })).toBeVisible();
+      await expect(
+        page.getByRole("form", { name: "Agregar presentación para variante variant-1" }),
+      ).toBeVisible();
+    }
+
+    await page.getByRole("button", { name: copy.unarchiveButton }).click();
+    await expect(page.getByText(copy.unarchiveQuestion)).toBeVisible();
+    await page.getByRole("button", { name: "Confirmar desarchivo" }).click();
+    await expect(page.getByRole("button", { name: copy.archiveButton })).toBeVisible();
+    await expect(page.getByText(copy.archiveMarker, { exact: true })).toHaveCount(0);
+    expect(ownArchivedAt(api.products, target)).toBeNull();
+
+    const log = await api.fetchLog();
+    const archiveRequests = log.filter(
+      (entry) =>
+        entry.method === "POST" && entry.url.endsWith(`/${target}s/${entityId}/archive`),
+    );
+    const unarchiveRequests = log.filter(
+      (entry) =>
+        entry.method === "POST" && entry.url.endsWith(`/${target}s/${entityId}/unarchive`),
+    );
+    expect(archiveRequests).toHaveLength(1);
+    expect(archiveRequests[0]?.credentials).toBe("include");
+    expect(unarchiveRequests).toHaveLength(1);
+    expect(unarchiveRequests[0]?.credentials).toBe("include");
+  });
+
+  for (const action of ["archive", "unarchive"] as const) {
+    const actionCopy = {
+      button: action === "archive" ? copy.archiveButton : copy.unarchiveButton,
+      confirm: action === "archive" ? "Confirmar archivo" : "Confirmar desarchivo",
+      forbidden: action === "archive" ? copy.archiveForbidden : copy.unarchiveForbidden,
+      uncertain: action === "archive" ? copy.archiveUncertain : copy.unarchiveUncertain,
+    };
+
+    test(`maps ${action} 400, 403 and 409 feedback for a ${target}`, async ({ page }) => {
+      const products = seedForArchive(target, action);
+      const initialArchivedAt = ownArchivedAt(products, target);
+      await openCatalogApi(page, {
+        profile: ADMIN,
+        products,
+        failures: archiveFailureOptions(action, [400, 403, 409]),
+      });
+
+      await page.goto("/catalogo/product-1");
+      await page.getByRole("button", { name: actionCopy.button }).click();
+      await page.getByRole("button", { name: actionCopy.confirm }).click();
+      await expect(
+        page.getByRole("alert").filter({ hasText: "Revisá los datos del catálogo." }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: actionCopy.confirm }).click();
+      await expect(page.getByRole("alert").filter({ hasText: actionCopy.forbidden })).toBeVisible();
+
+      await page.getByRole("button", { name: actionCopy.confirm }).click();
+      await expect(
+        page
+          .getByRole("alert")
+          .filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
+      ).toBeVisible();
+      expect(ownArchivedAt(products, target)).toBe(initialArchivedAt);
+    });
+
+    test(`maps ${action} 404 to not found for a ${target}`, async ({ page }) => {
+      await openCatalogApi(page, {
+        profile: ADMIN,
+        products: seedForArchive(target, action),
+        failures: archiveFailureOptions(action, [404]),
+      });
+      await page.goto("/catalogo/product-1");
+      await page.getByRole("button", { name: actionCopy.button }).click();
+      await page.getByRole("button", { name: actionCopy.confirm }).click();
+      await expect(page.getByText("No encontramos el producto solicitado.")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Globo metálico" })).toHaveCount(0);
+    });
+
+    test(`redirects to login on ${action} 401 for a ${target}`, async ({ page }) => {
+      await openCatalogApi(page, {
+        profile: ADMIN,
+        products: seedForArchive(target, action),
+        failures: archiveFailureOptions(action, [401]),
+      });
+      await page.goto("/catalogo/product-1");
+      await page.getByRole("button", { name: actionCopy.button }).click();
+      await page.getByRole("button", { name: actionCopy.confirm }).click();
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+    });
+
+    test(`retries an ambiguous ${action} of a ${target} with uncertain copy`, async ({ page }) => {
+      const products = seedForArchive(target, action);
+      await openCatalogApi(page, {
+        profile: ADMIN,
+        products,
+        failures: archiveFailureOptions(action, [{ status: 503, apply: true }]),
+      });
+
+      await page.goto("/catalogo/product-1");
+      await page.getByRole("button", { name: actionCopy.button }).click();
+      await page.getByRole("button", { name: actionCopy.confirm }).click();
+      await expect(page.getByRole("alert").filter({ hasText: actionCopy.uncertain })).toBeVisible();
+      await page.getByRole("button", { name: "Reintentar" }).click();
+
+      if (action === "archive") {
+        await expect(page.getByRole("button", { name: copy.unarchiveButton })).toBeVisible();
+        expect(ownArchivedAt(products, target)).not.toBeNull();
+      } else {
+        await expect(page.getByRole("button", { name: copy.archiveButton })).toBeVisible();
+        expect(ownArchivedAt(products, target)).toBeNull();
+      }
+      const log = await page.evaluate(() => window.__catalogFetchLog ?? []);
+      const requests = log.filter(
+        (entry) =>
+          entry.method === "POST" &&
+          entry.url.endsWith(`/${action}`) &&
+          entry.url.includes(`/${entityId}/`),
+      );
+      expect(requests).toHaveLength(2);
+    });
+  }
+}
+
+test("locks catalog archive actions while their reload is pending", async ({ page }) => {
+  const productArchiveGate = deferred();
+  const productUnarchiveGate = deferred();
+  const variantArchiveGate = deferred();
+  const presentationArchiveGate = deferred();
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    productGetGates: [
+      undefined,
+      productArchiveGate.promise,
+      productUnarchiveGate.promise,
+      presentationArchiveGate.promise,
+      variantArchiveGate.promise,
+    ],
+  });
+
+  await page.goto("/catalogo/product-1");
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Archivar producto" }).click();
+  await page.getByRole("button", { name: "Confirmar archivo" }).click();
+  await expect(page.getByRole("button", { name: "Archivar producto" })).toBeDisabled();
+  productArchiveGate.resolve();
+  await expect(page.getByRole("button", { name: "Desarchivar producto" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Desarchivar producto" }).click();
+  await page.getByRole("button", { name: "Confirmar desarchivo" }).click();
+  await expect(page.getByRole("button", { name: "Desarchivar producto" })).toBeDisabled();
+  productUnarchiveGate.resolve();
+  await expect(page.getByRole("button", { name: "Archivar producto" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Archivar presentación" }).click();
+  await page.getByRole("button", { name: "Confirmar archivo" }).click();
+  await expect(page.getByRole("button", { name: "Archivar presentación" })).toBeDisabled();
+  presentationArchiveGate.resolve();
+  await expect(page.getByRole("button", { name: "Desarchivar presentación" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Archivar variante" }).click();
+  await page.getByRole("button", { name: "Confirmar archivo" }).click();
+  await expect(page.getByRole("button", { name: "Archivar variante" })).toBeDisabled();
+  variantArchiveGate.resolve();
+  await expect(page.getByRole("button", { name: "Desarchivar variante" })).toBeEnabled();
+});
+
+test("maps archived conflict copy across edit and price forms", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: {
+      productUpdateFailures: [{ status: 409, message: "Catalog product is archived" }],
+      variantUpdateFailures: [{ status: 409, message: "Catalog variant is archived" }],
+      presentationUpdateFailures: [{ status: 409, message: "Catalog presentation is archived" }],
+      pricesFailures: [{ status: 409, message: "Catalog presentation is archived" }],
+    },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const productForm = await openProductEditor(page);
+  await productForm.getByLabel("Nombre del producto").fill("Globo nuevo");
+  await productForm.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(
+    productForm
+      .getByRole("alert")
+      .filter({ hasText: "El producto está archivado y no se puede modificar." }),
+  ).toBeVisible();
+  await productForm.getByRole("button", { name: "Cancelar" }).click();
+
+  const variantForm = await openVariantEditor(page);
+  await variantForm.getByLabel("Color").fill("Azul");
+  await variantForm.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(
+    variantForm
+      .getByRole("alert")
+      .filter({ hasText: "La variante está archivada y no se puede modificar." }),
+  ).toBeVisible();
+  await variantForm.getByRole("button", { name: "Cancelar" }).click();
+
+  const presentationForm = await openPresentationEditor(page);
+  await presentationForm.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(
+    presentationForm
+      .getByRole("alert")
+      .filter({ hasText: "La presentación está archivada y no se puede modificar." }),
+  ).toBeVisible();
+  await presentationForm.getByRole("button", { name: "Cancelar" }).click();
+
+  await page.getByRole("button", { name: "Editar precios" }).click();
+  await page.getByLabel("Precio de venta (Q)").fill("6.00");
+  await page.getByRole("button", { name: "Guardar precios" }).click();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "La presentación está archivada y no se puede modificar." }),
+  ).toBeVisible();
+});
+
+test("maps archived, duplicate and neutral conflicts on creation forms", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: {
+      variantFailures: [
+        { status: 409, message: "Catalog product is archived" },
+        { status: 409, message: "Catalog variant combination already exists for product" },
+        { status: 409, message: "Conflict" },
+      ],
+      presentationFailures: [
+        { status: 409, message: "Catalog variant is archived" },
+        { status: 409, message: "Catalog presentation combination already exists for variant" },
+        { status: 409, message: "Conflict" },
+      ],
+    },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const addVariant = page.getByRole("form", { name: "Agregar variante" });
+  await addVariant.getByLabel("Color").fill("Verde");
+  await addVariant.getByRole("button", { name: "Agregar variante" }).click();
+  await expect(
+    addVariant
+      .getByRole("alert")
+      .filter({ hasText: "El producto está archivado y no se puede modificar." }),
+  ).toBeVisible();
+  await addVariant.getByRole("button", { name: "Agregar variante" }).click();
+  await expect(
+    addVariant
+      .getByRole("alert")
+      .filter({ hasText: "Ya existe una variante con esa combinación para este producto." }),
+  ).toBeVisible();
+  await addVariant.getByRole("button", { name: "Agregar variante" }).click();
+  await expect(
+    addVariant
+      .getByRole("alert")
+      .filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
+  ).toBeVisible();
+
+  const addPresentation = page.getByRole("form", {
+    name: "Agregar presentación para variante variant-1",
+  });
+  await addPresentation.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(
+    addPresentation
+      .getByRole("alert")
+      .filter({ hasText: "La variante está archivada y no se puede modificar." }),
+  ).toBeVisible();
+  await addPresentation.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(
+    addPresentation
+      .getByRole("alert")
+      .filter({ hasText: "Ya existe una presentación con esa combinación para esta variante." }),
+  ).toBeVisible();
+  await addPresentation.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(
+    addPresentation
+      .getByRole("alert")
+      .filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
+  ).toBeVisible();
+});
+
+test("allows editing only Se vende completo when the presentation has stock movements", async ({ page }) => {
+  const api = await openCatalogApi(page, {
+    profile: ADMIN,
+    presentationsWithStockMovements: ["presentation-1"],
+  });
+
+  await page.goto("/catalogo/product-1");
+  const form = await openPresentationEditor(page);
+  await form.getByLabel("Se vende completo").check();
+  await form.getByRole("button", { name: "Guardar presentación" }).click();
+
+  await expect(page.getByText("Se vende completo: Sí")).toBeVisible();
+  expect(api.products[0]?.variants[0]?.presentations[0]?.soldOnlyComplete).toBe(true);
+  const bodies = (await api.fetchLog())
+    .filter(
+      (entry) =>
+        entry.method === "PATCH" && entry.url.includes("/api/catalog/presentations/presentation-1"),
+    )
+    .map((entry) => entry.body);
+  expect(bodies).toContain(
+    JSON.stringify({
+      packagingType: "closed_packaging",
+      unitsPerPresentation: 100,
+      soldOnlyComplete: true,
+    }),
+  );
+});
+
+test("searches catalog products, validates the query and shows filtered empty state", async ({ page }) => {
+  const api = await openCatalogApi(page, { profile: SALES, products: listingSeed() });
+
+  await page.goto("/catalogo");
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto archivado" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cargar más" })).toHaveCount(0);
+
+  const initialRequests = await catalogListRequests(page);
+  expect(initialRequests).toHaveLength(1);
+  const initialUrl = new URL(initialRequests[0]?.url ?? "");
+  expect(initialUrl.searchParams.get("limit")).toBe("20");
+  expect(initialUrl.searchParams.has("query")).toBe(false);
+  expect(initialUrl.searchParams.has("includeArchived")).toBe(false);
+
+  await page.getByLabel("Buscar productos").fill("serpentina");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
+  const searchRequests = await catalogListRequests(page);
+  const searchUrl = new URL(searchRequests[searchRequests.length - 1]?.url ?? "");
+  expect(searchUrl.searchParams.get("query")).toBe("serpentina");
+  expect(searchUrl.searchParams.get("limit")).toBe("20");
+  expect(page.url()).not.toContain("serpentina");
+
+  const beforeInvalid = (await catalogListRequests(page)).length;
+  await page.getByLabel("Buscar productos").fill("x".repeat(101));
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
+  expect((await catalogListRequests(page)).length).toBe(beforeInvalid);
+
+  await page.getByLabel("Buscar productos").fill("No existe");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page.getByText("No encontramos productos con esos criterios.")).toBeVisible();
+  expect(api.products).toHaveLength(3);
+});
+
+test("maps a catalog list 400 to inline invalid correction without retry", async ({ page }) => {
+  await openCatalogApi(page, { profile: SALES, failures: { listFailures: [400] } });
+
+  await page.goto("/catalogo");
+
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
+
+  await page.getByLabel("Buscar productos").fill("Globo");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+});
+
+test("shows archived products only with Mostrar archivados", async ({ page }) => {
+  await openCatalogApi(page, { profile: SALES, products: listingSeed() });
+
+  await page.goto("/catalogo");
+  await expect(page.getByRole("link", { name: "Producto archivado" })).toHaveCount(0);
+
+  await page.getByLabel("Mostrar archivados").check();
+  await page.getByRole("button", { name: "Buscar" }).click();
+  const archivedRow = page.locator("li", { hasText: "Producto archivado" });
+  await expect(archivedRow).toBeVisible();
+  await expect(archivedRow.getByText("Archivado", { exact: true })).toBeVisible();
+  const requests = await catalogListRequests(page);
+  const archivedUrl = new URL(requests[requests.length - 1]?.url ?? "");
+  expect(archivedUrl.searchParams.get("includeArchived")).toBe("true");
+  expect(archivedUrl.searchParams.get("limit")).toBe("20");
+
+  await page.getByRole("button", { name: "Limpiar" }).click();
+  await expect(page.getByLabel("Mostrar archivados")).not.toBeChecked();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto archivado" })).toHaveCount(0);
+});
+
+test("loads catalog pages with limit and after until a short page", async ({ page }) => {
+  await openCatalogApi(page, { profile: SALES, products: manyProducts(21) });
+
+  await page.goto("/catalogo");
+  await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto 20", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cargar más" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Cargar más" }).click();
+  await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cargar más" })).toHaveCount(0);
+
+  const requests = await catalogListRequests(page);
+  expect(requests).toHaveLength(2);
+  const firstUrl = new URL(requests[0]?.url ?? "");
+  const secondUrl = new URL(requests[1]?.url ?? "");
+  expect(firstUrl.searchParams.get("limit")).toBe("20");
+  expect(firstUrl.searchParams.has("after")).toBe(false);
+  expect(secondUrl.searchParams.get("limit")).toBe("20");
+  expect(secondUrl.searchParams.get("after")).toBe("product-20");
+});
+
+test("retries a catalog page after a 409 conflict", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: SALES,
+    products: manyProducts(21),
+    failures: { listFailures: [null, 409] },
+  });
+
+  await page.goto("/catalogo");
+  await expect(page.getByRole("link", { name: "Producto 20", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Cargar más" }).click();
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "No pudimos cargar más productos. Intentá nuevamente." });
+  await expect(alert).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toBeVisible();
+
+  await alert.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cargar más" })).toHaveCount(0);
+  const requests = await catalogListRequests(page);
+  expect(requests).toHaveLength(3);
+  expect(new URL(requests[1]?.url ?? "").searchParams.get("after")).toBe("product-20");
+  expect(new URL(requests[2]?.url ?? "").searchParams.get("after")).toBe("product-20");
 });

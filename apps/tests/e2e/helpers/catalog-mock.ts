@@ -56,6 +56,8 @@ export type MockCatalogSequence = {
   productUpdateFailures?: MockCatalogFailure[];
   variantUpdateFailures?: MockCatalogFailure[];
   presentationUpdateFailures?: MockCatalogFailure[];
+  archiveFailures?: MockCatalogFailure[];
+  unarchiveFailures?: MockCatalogFailure[];
 };
 
 export type MockCatalogOptions = {
@@ -201,6 +203,28 @@ function projectProduct(product: MockProduct, includeCost: boolean) {
   };
 }
 
+function projectProductForListing(
+  product: MockProduct,
+  includeCost: boolean,
+  includeArchived: boolean,
+) {
+  const projected = projectProduct(product, includeCost);
+  if (includeArchived) {
+    return projected;
+  }
+  return {
+    ...projected,
+    variants: projected.variants
+      .filter((variant) => variant.archivedAt === null)
+      .map((variant) => ({
+        ...variant,
+        presentations: variant.presentations.filter(
+          (presentation) => presentation.archivedAt === null,
+        ),
+      })),
+  };
+}
+
 function nextFailure(sequence: MockCatalogFailure[] | undefined): MockCatalogFailure {
   if (!sequence || sequence.length === 0) {
     return null;
@@ -257,6 +281,8 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
     productUpdateFailures: [...(options.failures?.productUpdateFailures ?? [])],
     variantUpdateFailures: [...(options.failures?.variantUpdateFailures ?? [])],
     presentationUpdateFailures: [...(options.failures?.presentationUpdateFailures ?? [])],
+    archiveFailures: [...(options.failures?.archiveFailures ?? [])],
+    unarchiveFailures: [...(options.failures?.unarchiveFailures ?? [])],
   };
   const presentationsWithStockMovements = new Set(
     options.presentationsWithStockMovements ?? [],
@@ -270,6 +296,19 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
   const staffFailures = [...(options.staffFailures ?? [])];
   const productGetGates = [...(options.productGetGates ?? [])];
   let sequence = products.length + 10;
+
+  function findPresentationRecord(presentationId: string) {
+    for (const product of products) {
+      for (const variant of product.variants) {
+        for (const presentation of variant.presentations) {
+          if (presentation.id === presentationId) {
+            return { product, variant, presentation };
+          }
+        }
+      }
+    }
+    return null;
+  }
 
   await page.addInitScript((stallCreate: boolean) => {
     const originalFetch = window.fetch.bind(window);
@@ -353,7 +392,62 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         await fulfillFailure(route, failure);
         return;
       }
-      await fulfillJson(route, 200, products.map((item) => projectProduct(item, includeCost)));
+      const rawQuery = url.searchParams.get("query") ?? "";
+      const query = rawQuery.trim();
+      const includeArchivedRaw = url.searchParams.get("includeArchived");
+      const limitRaw = url.searchParams.get("limit");
+      const after = url.searchParams.get("after");
+      if (
+        query.length > 100 ||
+        (includeArchivedRaw !== null &&
+          includeArchivedRaw !== "true" &&
+          includeArchivedRaw !== "false") ||
+        (after !== null && after.length === 0)
+      ) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      let limit: number | null = null;
+      if (limitRaw !== null) {
+        if (!/^\d+$/.test(limitRaw)) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        limit = Number(limitRaw);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+      }
+      const includeArchived = includeArchivedRaw === "true";
+      const sorted = [...products].sort((first, second) => {
+        if (first.createdAt !== second.createdAt) {
+          return first.createdAt - second.createdAt;
+        }
+        return first.id.localeCompare(second.id);
+      });
+      let candidates = sorted;
+      if (after !== null) {
+        const anchorIndex = sorted.findIndex((item) => item.id === after);
+        if (anchorIndex === -1) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        candidates = sorted.slice(anchorIndex + 1);
+      }
+      const needle = query.toLowerCase();
+      const filtered = candidates.filter((item) => {
+        if (!includeArchived && (item.archivedAt ?? null) !== null) {
+          return false;
+        }
+        return needle.length === 0 || item.name.toLowerCase().includes(needle);
+      });
+      const page = limit === null ? filtered : filtered.slice(0, limit);
+      await fulfillJson(
+        route,
+        200,
+        page.map((item) => projectProductForListing(item, includeCost, includeArchived)),
+      );
       return;
     }
 
@@ -447,6 +541,10 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         await fulfillJson(route, 404, { message: "Catalog product not found" });
         return;
       }
+      if ((product.archivedAt ?? null) !== null) {
+        await fulfillJson(route, 409, { message: "Catalog product is archived" });
+        return;
+      }
       const body = readBody(route);
       const variant: MockVariant = {
         id: `variant-${(sequence += 1)}`,
@@ -495,9 +593,19 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         return;
       }
       const variantId = decodeURIComponent(presentationMatch[1] ?? "");
-      const variant = products.flatMap((item) => item.variants).find((item) => item.id === variantId);
-      if (!variant) {
+      const parentProduct = products.find((item) =>
+        item.variants.some((variant) => variant.id === variantId),
+      );
+      const variant = parentProduct?.variants.find((item) => item.id === variantId);
+      if (!parentProduct || !variant) {
         await fulfillJson(route, 404, { message: "Catalog variant not found" });
+        return;
+      }
+      if (
+        (variant.archivedAt ?? null) !== null ||
+        (parentProduct.archivedAt ?? null) !== null
+      ) {
+        await fulfillJson(route, 409, { message: "Catalog variant is archived" });
         return;
       }
       const body = readBody(route);
@@ -717,12 +825,18 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         return;
       }
       const presentationId = decodeURIComponent(pricesMatch[1] ?? "");
-      const presentation = products
-        .flatMap((item) => item.variants)
-        .flatMap((item) => item.presentations)
-        .find((item) => item.id === presentationId);
-      if (!presentation) {
+      const record = findPresentationRecord(presentationId);
+      if (!record) {
         await fulfillJson(route, 404, { message: "Catalog presentation not found" });
+        return;
+      }
+      const { product, variant, presentation } = record;
+      if (
+        (presentation.archivedAt ?? null) !== null ||
+        (variant.archivedAt ?? null) !== null ||
+        (product.archivedAt ?? null) !== null
+      ) {
+        await fulfillJson(route, 409, { message: "Catalog presentation is archived" });
         return;
       }
       const body = readBody(route);
@@ -747,6 +861,82 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
       }
       presentation.updatedAt = 2300;
       await fulfillJson(route, 200, projectPresentation(presentation, includeCost));
+      return;
+    }
+
+    const archiveMatch = /^\/api\/catalog\/(products|variants|presentations)\/([^/]+)\/(archive|unarchive)$/.exec(
+      path,
+    );
+    if (archiveMatch && method === "POST") {
+      const entityKind = archiveMatch[1];
+      const entityId = decodeURIComponent(archiveMatch[2] ?? "");
+      const action = archiveMatch[3];
+      const failure = nextFailure(
+        action === "archive" ? failures.archiveFailures : failures.unarchiveFailures,
+      );
+      if (failure !== null && !appliesOnFailure(failure)) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      let payload: unknown;
+      if (entityKind === "products") {
+        const product = products.find((item) => item.id === entityId);
+        if (!product) {
+          await fulfillJson(route, 404, { message: "Catalog product not found" });
+          return;
+        }
+        if (action === "archive") {
+          if ((product.archivedAt ?? null) === null) {
+            product.archivedAt = 2700;
+            product.updatedAt = 2700;
+          }
+        } else if ((product.archivedAt ?? null) !== null) {
+          product.archivedAt = null;
+          product.updatedAt = 2710;
+        }
+        payload = projectProduct(product, includeCost);
+      } else if (entityKind === "variants") {
+        const parentProduct = products.find((item) =>
+          item.variants.some((variant) => variant.id === entityId),
+        );
+        const variant = parentProduct?.variants.find((item) => item.id === entityId);
+        if (!parentProduct || !variant) {
+          await fulfillJson(route, 404, { message: "Catalog variant not found" });
+          return;
+        }
+        if (action === "archive") {
+          if ((variant.archivedAt ?? null) === null) {
+            variant.archivedAt = 2720;
+            variant.updatedAt = 2720;
+          }
+        } else if ((variant.archivedAt ?? null) !== null) {
+          variant.archivedAt = null;
+          variant.updatedAt = 2730;
+        }
+        payload = projectVariant(variant, includeCost);
+      } else {
+        const record = findPresentationRecord(entityId);
+        if (!record) {
+          await fulfillJson(route, 404, { message: "Catalog presentation not found" });
+          return;
+        }
+        const { presentation } = record;
+        if (action === "archive") {
+          if ((presentation.archivedAt ?? null) === null) {
+            presentation.archivedAt = 2740;
+            presentation.updatedAt = 2740;
+          }
+        } else if ((presentation.archivedAt ?? null) !== null) {
+          presentation.archivedAt = null;
+          presentation.updatedAt = 2750;
+        }
+        payload = projectPresentation(presentation, includeCost);
+      }
+      if (failure !== null) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      await fulfillJson(route, 200, payload);
       return;
     }
 

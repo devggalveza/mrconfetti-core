@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { CatalogArchiveAction } from "@/components/catalog-archive-action";
 import { ProductNameForm } from "@/components/catalog-edit-forms";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import {
@@ -159,10 +160,37 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
 
       {state.phase === "ready" ? (
         <>
-          <h1 id="product-title" className="text-2xl font-semibold tracking-tight">
-            {state.product.name}
-          </h1>
-          {canManage ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 id="product-title" className="text-2xl font-semibold tracking-tight">
+                {state.product.name}
+              </h1>
+              {state.product.archivedAt !== null ? (
+                <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+                  Archivado
+                </span>
+              ) : null}
+            </div>
+            {canManage ? (
+              <CatalogArchiveAction
+                target="product"
+                id={state.product.id}
+                archived={state.product.archivedAt !== null}
+                disabled={refreshState !== "idle"}
+                onChanged={reloadProduct}
+                onNotFound={handleNotFound}
+              />
+            ) : null}
+          </div>
+          {state.product.archivedAt !== null ? (
+            <p
+              role="status"
+              className="rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground"
+            >
+              Este producto está archivado y es de solo lectura.
+            </p>
+          ) : null}
+          {canManage && state.product.archivedAt === null ? (
             <ProductNameForm
               product={state.product}
               disabled={refreshState !== "idle"}
@@ -170,7 +198,7 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
               onNotFound={handleNotFound}
             />
           ) : null}
-          {canManage ? (
+          {canManage && state.product.archivedAt === null ? (
             <AddCatalogVariantForm productId={state.product.id} onChanged={reloadProduct} />
           ) : null}
           {state.product.variants.length === 0 ? (
@@ -183,6 +211,7 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
                 <CatalogVariantCard
                   key={variant.id}
                   variant={variant}
+                  productArchived={state.product.archivedAt !== null}
                   canManage={canManage}
                   canReadCosts={canReadCosts}
                   disabled={refreshState !== "idle"}
