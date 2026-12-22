@@ -23,17 +23,37 @@ export type InventoryMovementKind = z.infer<typeof InventoryMovementKindSchema>;
 export const InventoryAdjustmentDirectionSchema = z.enum(["increase", "decrease"]);
 export type InventoryAdjustmentDirection = z.infer<typeof InventoryAdjustmentDirectionSchema>;
 
+export const InventoryPackagingTypeSchema = z.enum(["closed_packaging", "loose_units"]);
+export type InventoryPackagingType = z.infer<typeof InventoryPackagingTypeSchema>;
+
 export const InventoryStockResponseSchema = z
   .object({
     presentationId: InventoryIdSchema,
     onHand: InventoryNonNegativeIntegerSchema,
     reserved: InventoryNonNegativeIntegerSchema,
     available: InventoryNonNegativeIntegerSchema,
+    productId: InventoryIdSchema,
+    productName: z.string().min(1),
+    variantId: InventoryIdSchema,
+    size: z.string().nullable(),
+    color: z.string().nullable(),
+    design: z.string().nullable(),
+    material: z.string().nullable(),
+    packagingType: InventoryPackagingTypeSchema,
+    unitsPerPresentation: InventoryQuantitySchema,
+    soldOnlyComplete: z.boolean(),
+    archivedAt: InventoryTimestampSchema.nullable(),
+    variantArchivedAt: InventoryTimestampSchema.nullable(),
+    productArchivedAt: InventoryTimestampSchema.nullable(),
   })
   .strict()
   .openapi("InventoryStockResponse");
 
 export type InventoryStockResponse = z.infer<typeof InventoryStockResponseSchema>;
+
+export const InventoryStockListResponseSchema = z.array(InventoryStockResponseSchema);
+
+export type InventoryStockListResponse = z.infer<typeof InventoryStockListResponseSchema>;
 
 export const InventoryMovementResponseSchema = z
   .object({
@@ -50,6 +70,70 @@ export const InventoryMovementResponseSchema = z
   .openapi("InventoryMovementResponse");
 
 export type InventoryMovementResponse = z.infer<typeof InventoryMovementResponseSchema>;
+
+export const InventoryMovementHistoryEntrySchema = z
+  .object({
+    id: InventoryIdSchema,
+    presentationId: InventoryIdSchema,
+    kind: InventoryMovementKindSchema,
+    direction: InventoryAdjustmentDirectionSchema.nullable(),
+    quantity: InventoryQuantitySchema,
+    reason: z.string().nullable(),
+    createdAt: InventoryTimestampSchema,
+  })
+  .strict()
+  .openapi("InventoryMovementHistoryEntry");
+
+export type InventoryMovementHistoryEntry = z.infer<typeof InventoryMovementHistoryEntrySchema>;
+
+export const InventoryMovementHistoryResponseSchema = z.array(
+  InventoryMovementHistoryEntrySchema,
+);
+
+export type InventoryMovementHistoryResponse = z.infer<
+  typeof InventoryMovementHistoryResponseSchema
+>;
+
+export const ListInventoryQuerySchema = z.object({
+  query: z
+    .string()
+    .trim()
+    .max(100)
+    .describe("Case-insensitive match on the product name")
+    .optional(),
+  includeArchived: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .describe("Include archived products, variants and presentations")
+    .optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .describe("Maximum number of presentations to return, defaults to 50")
+    .optional(),
+  after: InventoryIdSchema.describe(
+    "Return presentations after this presentation id in listing order",
+  ).optional(),
+});
+
+export type ListInventoryQuery = z.infer<typeof ListInventoryQuerySchema>;
+
+export const ListInventoryMovementsQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .describe("Maximum number of movements to return, defaults to 50")
+    .optional(),
+  after: InventoryIdSchema.describe(
+    "Return movements after this movement id in newest-first order",
+  ).optional(),
+});
+
+export type ListInventoryMovementsQuery = z.infer<typeof ListInventoryMovementsQuerySchema>;
 
 export const InventoryErrorResponseSchema = z
   .object({
@@ -115,6 +199,25 @@ const inventoryResponses = {
   500: errorResponse("Internal server error"),
 };
 
+export const listInventoryStockRoute = {
+  method: "get" as const,
+  path: "/api/inventory/presentations" as const,
+  tags: ["Inventory"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    query: ListInventoryQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Stock and metadata for catalog presentations",
+      ...jsonContent(InventoryStockListResponseSchema),
+    },
+    ...inventoryResponses,
+  },
+} satisfies RouteConfig;
+
+export type ListInventoryStockRoute = typeof listInventoryStockRoute;
+
 export const getInventoryStockRoute = {
   method: "get" as const,
   path: "/api/inventory/presentations/{presentationId}/stock" as const,
@@ -133,6 +236,26 @@ export const getInventoryStockRoute = {
 } satisfies RouteConfig;
 
 export type GetInventoryStockRoute = typeof getInventoryStockRoute;
+
+export const listInventoryMovementsRoute = {
+  method: "get" as const,
+  path: "/api/inventory/presentations/{presentationId}/movements" as const,
+  tags: ["Inventory"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: InventoryPresentationParamsSchema,
+    query: ListInventoryMovementsQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Stock movement history for a catalog presentation",
+      ...jsonContent(InventoryMovementHistoryResponseSchema),
+    },
+    ...inventoryResponses,
+  },
+} satisfies RouteConfig;
+
+export type ListInventoryMovementsRoute = typeof listInventoryMovementsRoute;
 
 export const recordInventoryMovementRoute = {
   method: "post" as const,

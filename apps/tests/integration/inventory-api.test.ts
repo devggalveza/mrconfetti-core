@@ -33,6 +33,31 @@ const movementHeadersWithKey = (key: string) => ({ ...headers, "Idempotency-Key"
 const databases: InventoryTestDatabase[] = [];
 const roots: string[] = [];
 
+function stockRow(
+  seeded: SeededInventory,
+  totals: { onHand: number; reserved: number; available: number },
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    presentationId: seeded.presentationId,
+    ...totals,
+    productId: seeded.productId,
+    productName: "Globo plateado tamaño #5",
+    variantId: seeded.variantId,
+    size: "#5",
+    color: "plateado",
+    design: "liso",
+    material: "látex",
+    packagingType: "closed_packaging",
+    unitsPerPresentation: 100,
+    soldOnlyComplete: false,
+    archivedAt: null,
+    variantArchivedAt: null,
+    productArchivedAt: null,
+    ...overrides,
+  };
+}
+
 afterEach(async () => {
   await disposeInventoryDatabases(databases, roots);
 });
@@ -76,12 +101,9 @@ describe("inventory API authorization", () => {
     });
     const stock = await app.request(stockPath(seeded.presentationId));
     expect(stock.status).toBe(200);
-    await expect(stock.json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 0,
-      reserved: 0,
-      available: 0,
-    });
+    await expect(stock.json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 0, reserved: 0, available: 0 }),
+    );
 
     const movement = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
@@ -155,12 +177,9 @@ describe("inventory API administration flows", () => {
 
     const afterReceipt = await app.request(stockPath(seeded.presentationId));
     expect(afterReceipt.status).toBe(200);
-    await expect(afterReceipt.json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 10,
-      reserved: 0,
-      available: 10,
-    });
+    await expect(afterReceipt.json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 10, reserved: 0, available: 10 }),
+    );
 
     const reservation = await app.request(movementsPath(seeded.presentationId), {
       method: "POST",
@@ -182,12 +201,9 @@ describe("inventory API administration flows", () => {
 
     const afterReservation = await app.request(stockPath(seeded.presentationId));
     const reservedStock = (await afterReservation.json()) as Record<string, unknown>;
-    expect(reservedStock).toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 10,
-      reserved: 4,
-      available: 6,
-    });
+    expect(reservedStock).toEqual(
+      stockRow(seeded, { onHand: 10, reserved: 4, available: 6 }),
+    );
     expect(JSON.stringify(reservedStock)).not.toContain("cost");
 
     const release = await app.request(movementsPath(seeded.presentationId), {
@@ -203,12 +219,9 @@ describe("inventory API administration flows", () => {
     });
 
     const afterRelease = await app.request(stockPath(seeded.presentationId));
-    await expect(afterRelease.json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 10,
-      reserved: 2,
-      available: 8,
-    });
+    await expect(afterRelease.json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 10, reserved: 2, available: 8 }),
+    );
 
     const actors = await seeded.database.client.execute(
       "SELECT actor_id FROM inventory_stock_movement ORDER BY actor_id",
@@ -239,12 +252,9 @@ describe("inventory API administration flows", () => {
       message: "Available stock cannot cover the reservation",
     });
     const stock = await app.request(stockPath(seeded.presentationId));
-    await expect(stock.json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 5,
-      reserved: 0,
-      available: 5,
-    });
+    await expect(stock.json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 5, reserved: 0, available: 5 }),
+    );
     expect(await countMovements(seeded.database)).toBe(1);
   });
 
@@ -269,12 +279,9 @@ describe("inventory API administration flows", () => {
     expect(invalidAdjustment.status).toBe(400);
     expect(invalidAdjustment.headers.get("content-type")).toContain("application/json");
     await expect(invalidAdjustment.json()).resolves.toEqual({ message: "Invalid request" });
-    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 5,
-      reserved: 0,
-      available: 5,
-    });
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 5, reserved: 0, available: 5 }),
+    );
     expect(await countMovements(seeded.database)).toBe(1);
 
     const adjustment = await app.request(movementsPath(seeded.presentationId), {
@@ -295,12 +302,9 @@ describe("inventory API administration flows", () => {
       reason: "merma",
       actorId: "admin-1",
     });
-    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 3,
-      reserved: 0,
-      available: 3,
-    });
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 3, reserved: 0, available: 3 }),
+    );
   });
 
   it("replays the same Idempotency-Key and payload with the original movement and unchanged stock", async () => {
@@ -357,12 +361,9 @@ describe("inventory API administration flows", () => {
       message: "Idempotency key already used with a different request",
     });
     expect(await countMovements(seeded.database)).toBe(1);
-    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 10,
-      reserved: 0,
-      available: 10,
-    });
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 10, reserved: 0, available: 10 }),
+    );
   });
 
   it("returns 400 with the error contract when the Idempotency-Key is missing or invalid", async () => {
@@ -416,12 +417,9 @@ describe("inventory API administration flows", () => {
     const payloads = await Promise.all(responses.map((response) => response.json()));
     expect(payloads[1]).toEqual(payloads[0]);
     expect(await countMovements(seeded.database)).toBe(1);
-    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 6,
-      reserved: 0,
-      available: 6,
-    });
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 6, reserved: 0, available: 6 }),
+    );
   });
 
   it("accepts lowercase and mixed-case Idempotency-Key headers", async () => {
@@ -547,12 +545,9 @@ describe("inventory API archived presentations", () => {
 
     const stock = await app.request(stockPath(seeded.presentationId));
     expect(stock.status).toBe(200);
-    await expect(stock.json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 10,
-      reserved: 0,
-      available: 10,
-    });
+    await expect(stock.json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 10, reserved: 0, available: 10 }, { archivedAt: 5_000 }),
+    );
     expect(await countMovements(seeded.database)).toBe(1);
   });
 
@@ -589,12 +584,9 @@ describe("inventory API archived presentations", () => {
       body: JSON.stringify({ kind: "receipt", quantity: 1 }),
     });
     expect(accepted.status).toBe(201);
-    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 1,
-      reserved: 0,
-      available: 1,
-    });
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 1, reserved: 0, available: 1 }),
+    );
     expect(await countMovements(seeded.database)).toBe(1);
   });
 
@@ -682,12 +674,9 @@ describe("inventory API archived presentations", () => {
       message: "Catalog presentation is archived",
     });
 
-    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual({
-      presentationId: seeded.presentationId,
-      onHand: 10,
-      reserved: 0,
-      available: 10,
-    });
+    await expect((await app.request(stockPath(seeded.presentationId))).json()).resolves.toEqual(
+      stockRow(seeded, { onHand: 10, reserved: 0, available: 10 }, { productArchivedAt: 7_000 }),
+    );
     expect(await countMovements(seeded.database)).toBe(1);
   });
 });

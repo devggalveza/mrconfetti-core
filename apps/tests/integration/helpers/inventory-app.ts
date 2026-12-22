@@ -8,7 +8,9 @@ import {
   createProduct,
 } from "../../../../packages/db/src/catalog/catalog";
 import {
-  getPresentationStock,
+  getInventoryStock,
+  listInventoryMovements,
+  listInventoryStock,
   recordStockMovement,
 } from "../../../../packages/db/src/inventory/inventory";
 import { createInventoryTestDatabase } from "./inventory";
@@ -62,7 +64,10 @@ export function createInventoryApp(
       getSession: options.session ?? sessionFor(null),
     },
     getStaffMembership: options.lookup ?? membershipFor([]),
-    getPresentationStock: (presentationId) => getPresentationStock(client, presentationId),
+    getPresentationStock: (presentationId) => getInventoryStock(client, presentationId),
+    listInventoryStock: (input) => listInventoryStock(client, input),
+    listInventoryMovements: (presentationId, input) =>
+      listInventoryMovements(client, presentationId, input),
     recordStockMovement: (input) => recordStockMovement(client, input),
   });
 }
