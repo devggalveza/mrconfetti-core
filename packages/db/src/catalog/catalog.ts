@@ -172,9 +172,22 @@ export interface ProductFor<P extends CatalogProjection> extends ProductView {
 
 type ProductRow = typeof catalogProduct.$inferSelect;
 type VariantRow = typeof catalogVariant.$inferSelect;
-type PresentationRow = typeof catalogPresentation.$inferSelect;
+type AdministrationPresentationRow = typeof catalogPresentation.$inferSelect;
+type SalesPresentationRow = Omit<AdministrationPresentationRow, "costCentavos">;
 
-const presentationSelection = {
+const salesPresentationSelection = {
+  id: catalogPresentation.id,
+  variantId: catalogPresentation.variantId,
+  packagingType: catalogPresentation.packagingType,
+  unitsPerPresentation: catalogPresentation.unitsPerPresentation,
+  soldOnlyComplete: catalogPresentation.soldOnlyComplete,
+  sellingPriceCentavos: catalogPresentation.sellingPriceCentavos,
+  createdAt: catalogPresentation.createdAt,
+  updatedAt: catalogPresentation.updatedAt,
+  archivedAt: catalogPresentation.archivedAt,
+};
+
+const administrationPresentationSelection = {
   id: catalogPresentation.id,
   variantId: catalogPresentation.variantId,
   packagingType: catalogPresentation.packagingType,
@@ -254,7 +267,21 @@ const readVariant = (row: VariantRow): VariantView => ({
   updatedAt: row.updatedAt.getTime(),
 });
 
-const readPresentation = (row: PresentationRow): AdministrationPresentationView => ({
+const readSalesPresentation = (row: SalesPresentationRow): SalesPresentationView => ({
+  id: row.id,
+  variantId: row.variantId,
+  packagingType: row.packagingType as CatalogPackagingType,
+  unitsPerPresentation: row.unitsPerPresentation,
+  soldOnlyComplete: row.soldOnlyComplete,
+  sellingPriceCentavos: row.sellingPriceCentavos,
+  archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
+  createdAt: row.createdAt.getTime(),
+  updatedAt: row.updatedAt.getTime(),
+});
+
+const readAdministrationPresentation = (
+  row: AdministrationPresentationRow,
+): AdministrationPresentationView => ({
   id: row.id,
   variantId: row.variantId,
   packagingType: row.packagingType as CatalogPackagingType,
@@ -267,31 +294,20 @@ const readPresentation = (row: PresentationRow): AdministrationPresentationView 
   updatedAt: row.updatedAt.getTime(),
 });
 
-const withoutCost = (presentation: AdministrationPresentationView): SalesPresentationView => ({
-  id: presentation.id,
-  variantId: presentation.variantId,
-  packagingType: presentation.packagingType,
-  unitsPerPresentation: presentation.unitsPerPresentation,
-  soldOnlyComplete: presentation.soldOnlyComplete,
-  sellingPriceCentavos: presentation.sellingPriceCentavos,
-  archivedAt: presentation.archivedAt,
-  createdAt: presentation.createdAt,
-  updatedAt: presentation.updatedAt,
-});
-
 const assembleCatalog = <P extends CatalogProjection>(
   productRows: ProductRow[],
   variantRows: VariantRow[],
-  presentationRows: PresentationRow[],
+  presentationRows: SalesPresentationRow[],
   projection: P,
 ): ProductFor<P>[] => {
   const presentationsByVariant = new Map<string, SalesPresentationView[]>();
   for (const row of presentationRows) {
-    const full = readPresentation(row);
-    const presentation = projection === "administration" ? full : withoutCost(full);
-    const list = presentationsByVariant.get(full.variantId) ?? [];
+    const presentation = projection === "administration"
+      ? readAdministrationPresentation(row as AdministrationPresentationRow)
+      : readSalesPresentation(row);
+    const list = presentationsByVariant.get(row.variantId) ?? [];
     list.push(presentation);
-    presentationsByVariant.set(full.variantId, list);
+    presentationsByVariant.set(row.variantId, list);
   }
   const variantsByProduct = new Map<string, VariantView[]>();
   for (const row of variantRows) {
@@ -333,8 +349,11 @@ const loadCatalogDetail = async <
       .from(catalogVariant)
       .where(eq(catalogVariant.productId, productId))
       .orderBy(asc(catalogVariant.createdAt), asc(catalogVariant.id));
+    const presentationColumns = projection === "administration"
+      ? administrationPresentationSelection
+      : salesPresentationSelection;
     const presentationRows = await db
-      .select(presentationSelection)
+      .select(presentationColumns)
       .from(catalogPresentation)
       .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
       .where(eq(catalogVariant.productId, productId))
@@ -392,8 +411,11 @@ const readListingPage = async <
     presentationConditions.push(isNull(catalogPresentation.archivedAt));
     presentationConditions.push(isNull(catalogVariant.archivedAt));
   }
+  const presentationColumns = projection === "administration"
+    ? administrationPresentationSelection
+    : salesPresentationSelection;
   const presentationQuery = db
-    .select(presentationSelection)
+    .select(presentationColumns)
     .from(catalogPresentation)
     .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId));
   presentationQuery.where(and(...presentationConditions));
@@ -600,7 +622,7 @@ const readPresentationForState = async <TSchema extends Record<string, unknown>>
 ): Promise<{ presentation: AdministrationPresentationView; ancestorArchived: boolean }> => {
   const [row] = await transaction
     .select({
-      ...presentationSelection,
+      ...administrationPresentationSelection,
       variantArchivedAt: catalogVariant.archivedAt,
       productArchivedAt: catalogProduct.archivedAt,
     })
@@ -610,7 +632,7 @@ const readPresentationForState = async <TSchema extends Record<string, unknown>>
     .where(eq(catalogPresentation.id, presentationId));
   if (!row) throw new CatalogError("PRESENTATION_NOT_FOUND");
   return {
-    presentation: readPresentation(row),
+    presentation: readAdministrationPresentation(row),
     ancestorArchived: row.variantArchivedAt !== null || row.productArchivedAt !== null,
   };
 };
@@ -879,11 +901,11 @@ export const archivePresentation = async <TSchema extends Record<string, unknown
   const requestedNow = data.now ?? Date.now();
   return withCatalogWriteTransaction(db, async (transaction) => {
     const [row] = await transaction
-      .select(presentationSelection)
+      .select(administrationPresentationSelection)
       .from(catalogPresentation)
       .where(eq(catalogPresentation.id, data.presentationId));
     if (!row) throw new CatalogError("PRESENTATION_NOT_FOUND");
-    const existing = readPresentation(row);
+    const existing = readAdministrationPresentation(row);
     if (existing.archivedAt !== null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const archived: AdministrationPresentationView = {
@@ -911,11 +933,11 @@ export const unarchivePresentation = async <TSchema extends Record<string, unkno
   const requestedNow = data.now ?? Date.now();
   return withCatalogWriteTransaction(db, async (transaction) => {
     const [row] = await transaction
-      .select(presentationSelection)
+      .select(administrationPresentationSelection)
       .from(catalogPresentation)
       .where(eq(catalogPresentation.id, data.presentationId));
     if (!row) throw new CatalogError("PRESENTATION_NOT_FOUND");
-    const existing = readPresentation(row);
+    const existing = readAdministrationPresentation(row);
     if (existing.archivedAt === null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const update = await transaction

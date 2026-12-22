@@ -15,6 +15,7 @@ import {
 } from "../../../packages/db/src/catalog/catalog";
 import type { Database } from "../../../packages/db/src/database";
 import {
+  catalogDatabaseForClient,
   createCatalogTestDatabase,
   disposeCatalogDatabases,
   type CatalogTestDatabase,
@@ -70,6 +71,42 @@ const seedPresentation = async (
   });
   return { productId: product.id, variantId: variant.id, presentationId: presentation.id };
 };
+
+function recordCatalogStatements(client: CatalogTestDatabase["client"]) {
+  const statements: string[] = [];
+  const observed = new Proxy(client, {
+    get(target, property) {
+      if (property === "execute") {
+        return async (...args: Parameters<typeof target.execute>) => {
+          const first: unknown = args[0];
+          const statement =
+            typeof first === "string"
+              ? first
+              : typeof first === "object" &&
+                  first !== null &&
+                  "sql" in first &&
+                  typeof first.sql === "string"
+                ? first.sql
+                : undefined;
+          if (statement !== undefined) statements.push(statement);
+          return target.execute(...args);
+        };
+      }
+      if (property === "batch") {
+        return async (
+          batchStatements: Array<{ sql: string; args?: Array<string | number> }>,
+          mode?: "read" | "write" | "deferred",
+        ) => {
+          statements.push(...batchStatements.map((entry) => entry.sql));
+          return target.batch(batchStatements, mode);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { db: catalogDatabaseForClient(observed), statements };
+}
 
 afterEach(async () => {
   await disposeCatalogDatabases(databases, roots);
@@ -229,6 +266,29 @@ describe("catalog persistence lifecycle", () => {
     ).resolves.toMatchObject({ productId: second.id });
     await addVariant(database.db, { productId: first.id });
     await expectCode(addVariant(database.db, { productId: first.id }), "DUPLICATE_VARIANT");
+  });
+
+  it("does not read the cost column for sales listings or detail", async () => {
+    const database = await openDatabase();
+    const { productId } = await seedPresentation(database.db);
+    const recorded = recordCatalogStatements(database.client);
+
+    await listCatalogForSales(recorded.db);
+    const listingStatements = recorded.statements.splice(0);
+    expect(listingStatements.some((statement) => statement.includes('from "catalog_presentation"'))).toBe(true);
+    expect(listingStatements.every((statement) => !statement.includes("cost_centavos"))).toBe(true);
+
+    await getProductForSales(recorded.db, productId);
+    const detailStatements = recorded.statements.splice(0);
+    expect(detailStatements.some((statement) => statement.includes('from "catalog_presentation"'))).toBe(true);
+    expect(detailStatements.every((statement) => !statement.includes("cost_centavos"))).toBe(true);
+
+    await listCatalogForAdministration(recorded.db);
+    expect(recorded.statements.some((statement) => statement.includes("cost_centavos"))).toBe(true);
+    recorded.statements.splice(0);
+
+    await getProductForAdministration(recorded.db, productId);
+    expect(recorded.statements.some((statement) => statement.includes("cost_centavos"))).toBe(true);
   });
 
   it("reports duplicate presentation combinations as duplicate presentation errors", async () => {
