@@ -37,6 +37,8 @@ import {
 } from "./modules/customers";
 import {
   registerInventoryRoutes,
+  type InventoryLister,
+  type InventoryMovementHistoryReader,
   type InventoryMovementRecorder,
   type InventoryStockReader,
 } from "./modules/inventory";
@@ -78,6 +80,8 @@ export type CreateAppDependencies = {
   archivePresentation?: CatalogPresentationArchiver;
   unarchivePresentation?: CatalogPresentationUnarchiver;
   getPresentationStock?: InventoryStockReader;
+  listInventoryStock?: InventoryLister;
+  listInventoryMovements?: InventoryMovementHistoryReader;
   recordStockMovement?: InventoryMovementRecorder;
   listCustomers?: CustomerLister;
   getCustomer?: CustomerReader;
@@ -162,6 +166,8 @@ export function createApp({
   archivePresentation = unavailableCatalogOperation,
   unarchivePresentation = unavailableCatalogOperation,
   getPresentationStock = unavailableInventoryOperation,
+  listInventoryStock = unavailableInventoryOperation,
+  listInventoryMovements = unavailableInventoryOperation,
   recordStockMovement = unavailableInventoryOperation,
   listCustomers = unavailableCustomerOperation,
   getCustomer = unavailableCustomerOperation,
@@ -226,6 +232,8 @@ export function createApp({
     getSession: auth.getSession,
     getStaffMembership,
     getPresentationStock,
+    listInventoryStock,
+    listInventoryMovements,
     recordStockMovement,
   });
   registerCustomersRoutes(openApiApp, {

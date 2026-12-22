@@ -59,8 +59,13 @@ import {
 import {
   getInventoryStockRoute,
   InventoryErrorResponseSchema,
+  InventoryMovementHistoryEntrySchema,
+  InventoryMovementHistoryResponseSchema,
   InventoryMovementResponseSchema,
+  InventoryStockListResponseSchema,
   InventoryStockResponseSchema,
+  listInventoryMovementsRoute,
+  listInventoryStockRoute,
   RecordInventoryMovementBodySchema,
   recordInventoryMovementRoute,
 } from "./contracts/inventory";
@@ -119,7 +124,10 @@ const componentSchemas = {
   AddCustomerAddressRequest: AddCustomerAddressBodySchema,
   UpdateCustomerAddressRequest: UpdateCustomerAddressBodySchema,
   InventoryStockResponse: InventoryStockResponseSchema,
+  InventoryStockListResponse: InventoryStockListResponseSchema,
   InventoryMovementResponse: InventoryMovementResponseSchema,
+  InventoryMovementHistoryEntry: InventoryMovementHistoryEntrySchema,
+  InventoryMovementHistoryResponse: InventoryMovementHistoryResponseSchema,
   InventoryRecordMovementRequest: RecordInventoryMovementBodySchema,
   InventoryErrorResponse: InventoryErrorResponseSchema,
 };
@@ -896,13 +904,48 @@ function createComponents() {
       },
       InventoryStockResponse: {
         type: "object",
-        required: ["presentationId", "onHand", "reserved", "available"],
+        required: [
+          "presentationId",
+          "onHand",
+          "reserved",
+          "available",
+          "productId",
+          "productName",
+          "variantId",
+          "size",
+          "color",
+          "design",
+          "material",
+          "packagingType",
+          "unitsPerPresentation",
+          "soldOnlyComplete",
+          "archivedAt",
+          "variantArchivedAt",
+          "productArchivedAt",
+        ],
         properties: {
           presentationId: { type: "string", minLength: 1 },
           onHand: { type: "integer", minimum: 0, maximum: maxSafeInteger },
           reserved: { type: "integer", minimum: 0, maximum: maxSafeInteger },
           available: { type: "integer", minimum: 0, maximum: maxSafeInteger },
+          productId: { type: "string", minLength: 1 },
+          productName: { type: "string", minLength: 1 },
+          variantId: { type: "string", minLength: 1 },
+          size: catalogNullableString,
+          color: catalogNullableString,
+          design: catalogNullableString,
+          material: catalogNullableString,
+          packagingType: catalogPackagingType,
+          unitsPerPresentation: catalogUnitsPerPresentation,
+          soldOnlyComplete: { type: "boolean" },
+          archivedAt: catalogNullableTimestamp,
+          variantArchivedAt: catalogNullableTimestamp,
+          productArchivedAt: catalogNullableTimestamp,
         },
+      },
+      InventoryStockListResponse: {
+        type: "array",
+        items: { $ref: "#/components/schemas/InventoryStockResponse" },
       },
       InventoryMovementResponse: {
         type: "object",
@@ -929,6 +972,34 @@ function createComponents() {
           actorId: { type: ["string", "null"] },
           createdAt: { type: "integer", minimum: 0 },
         },
+      },
+      InventoryMovementHistoryEntry: {
+        type: "object",
+        required: [
+          "id",
+          "presentationId",
+          "kind",
+          "direction",
+          "quantity",
+          "reason",
+          "createdAt",
+        ],
+        properties: {
+          id: { type: "string", minLength: 1 },
+          presentationId: { type: "string", minLength: 1 },
+          kind: {
+            type: "string",
+            enum: ["receipt", "adjustment", "reservation", "reservation_release"],
+          },
+          direction: { type: ["string", "null"], enum: ["increase", "decrease", null] },
+          quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+          reason: { type: ["string", "null"] },
+          createdAt: { type: "integer", minimum: 0 },
+        },
+      },
+      InventoryMovementHistoryResponse: {
+        type: "array",
+        items: { $ref: "#/components/schemas/InventoryMovementHistoryEntry" },
       },
       InventoryRecordMovementRequest: {
         oneOf: [
@@ -1192,12 +1263,52 @@ export function createOpenApiDocument() {
           ["presentationId"],
         ),
       },
+      [listInventoryStockRoute.path]: {
+        [listInventoryStockRoute.method]: createContractOperation(listInventoryStockRoute, [], [
+          {
+            name: "query",
+            schema: { type: "string", maxLength: 100 },
+            description: "Case-insensitive match on the product name",
+          },
+          {
+            name: "includeArchived",
+            schema: { type: "boolean" },
+            description: "Include archived products, variants and presentations",
+          },
+          {
+            name: "limit",
+            schema: { type: "integer", minimum: 1, maximum: 100 },
+            description: "Maximum number of presentations to return, defaults to 50",
+          },
+          {
+            name: "after",
+            schema: { type: "string", minLength: 1 },
+            description: "Return presentations after this presentation id in listing order",
+          },
+        ]),
+      },
       [getInventoryStockRoute.path]: {
         [getInventoryStockRoute.method]: createContractOperation(getInventoryStockRoute, [
           "presentationId",
         ]),
       },
-      [recordInventoryMovementRoute.path]: {
+      [listInventoryMovementsRoute.path]: {
+        [listInventoryMovementsRoute.method]: createContractOperation(
+          listInventoryMovementsRoute,
+          ["presentationId"],
+          [
+            {
+              name: "limit",
+              schema: { type: "integer", minimum: 1, maximum: 100 },
+              description: "Maximum number of movements to return, defaults to 50",
+            },
+            {
+              name: "after",
+              schema: { type: "string", minLength: 1 },
+              description: "Return movements after this movement id in newest-first order",
+            },
+          ],
+        ),
         [recordInventoryMovementRoute.method]: createContractOperation(
           recordInventoryMovementRoute,
           ["presentationId"],

@@ -1,9 +1,17 @@
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
-import { getInventoryStockRoute, recordInventoryMovementRoute } from "@mrconfetti-core/api";
+import {
+  getInventoryStockRoute,
+  listInventoryMovementsRoute,
+  listInventoryStockRoute,
+  recordInventoryMovementRoute,
+} from "@mrconfetti-core/api";
 import {
   isInventoryError,
   type InventoryErrorCode,
-  type PresentationStockView,
+  type InventoryMovementHistoryView,
+  type InventoryStockView,
+  type ListInventoryInput,
+  type ListInventoryMovementsInput,
   type RecordStockMovementInput,
   type StockMovementView,
 } from "@mrconfetti-core/db/inventory/inventory";
@@ -15,7 +23,12 @@ import {
 } from "../../lib/staff-authorization";
 import type { SessionLookup } from "../private";
 
-export type InventoryStockReader = (presentationId: string) => Promise<PresentationStockView>;
+export type InventoryStockReader = (presentationId: string) => Promise<InventoryStockView>;
+export type InventoryLister = (input?: ListInventoryInput) => Promise<InventoryStockView[]>;
+export type InventoryMovementHistoryReader = (
+  presentationId: string,
+  input?: ListInventoryMovementsInput,
+) => Promise<InventoryMovementHistoryView[]>;
 export type InventoryMovementRecorder = (
   input: RecordStockMovementInput,
 ) => Promise<StockMovementView>;
@@ -24,6 +37,8 @@ export type InventoryRouteDependencies = {
   getSession: SessionLookup;
   getStaffMembership: StaffLookup;
   getPresentationStock: InventoryStockReader;
+  listInventoryStock: InventoryLister;
+  listInventoryMovements: InventoryMovementHistoryReader;
   recordStockMovement: InventoryMovementRecorder;
 };
 
@@ -72,12 +87,42 @@ export function registerInventoryRoutes(
   app: OpenAPIHono,
   dependencies: InventoryRouteDependencies,
 ) {
-  const { getSession, getStaffMembership, getPresentationStock, recordStockMovement } =
-    dependencies;
+  const {
+    getSession,
+    getStaffMembership,
+    getPresentationStock,
+    listInventoryStock,
+    listInventoryMovements,
+    recordStockMovement,
+  } = dependencies;
 
   const guard = createStaffGuard({ getSession, getStaffMembership });
   const readGuard = guard("stock:read");
   const manageGuard = guard("stock:manage");
+
+  app.openapi(
+    createRoute({ ...listInventoryStockRoute, middleware: readGuard }),
+    async (c) => {
+      const query = c.req.valid("query");
+      try {
+        const rows = await listInventoryStock({
+          query: query.query,
+          includeArchived: query.includeArchived,
+          limit: query.limit,
+          after: query.after,
+        });
+        return c.json(rows, 200);
+      } catch (error) {
+        const mapped = mapInventoryError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+    },
+  );
 
   app.openapi(
     createRoute({ ...getInventoryStockRoute, middleware: readGuard }),
@@ -86,6 +131,29 @@ export function registerInventoryRoutes(
       try {
         const stock = await getPresentationStock(presentationId);
         return c.json(stock, 200);
+      } catch (error) {
+        const mapped = mapInventoryError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...listInventoryMovementsRoute, middleware: readGuard }),
+    async (c) => {
+      const { presentationId } = c.req.valid("param");
+      const query = c.req.valid("query");
+      try {
+        const movements = await listInventoryMovements(presentationId, {
+          limit: query.limit,
+          after: query.after,
+        });
+        return c.json(movements, 200);
       } catch (error) {
         const mapped = mapInventoryError(error);
         return c.json({ message: mapped.message }, mapped.status);

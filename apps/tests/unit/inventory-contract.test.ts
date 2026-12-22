@@ -3,17 +3,24 @@ import { describe, expect, it } from "vitest";
 import {
   InventoryAdjustmentDirectionSchema,
   InventoryErrorResponseSchema,
+  InventoryMovementHistoryEntrySchema,
   InventoryMovementKindSchema,
   InventoryMovementResponseSchema,
   InventoryStockResponseSchema,
+  ListInventoryMovementsQuerySchema,
+  ListInventoryQuerySchema,
   RecordInventoryMovementBodySchema,
   createOpenApiDocument,
   getInventoryStockRoute,
+  listInventoryMovementsRoute,
+  listInventoryStockRoute,
   openApiDocument,
   recordInventoryMovementRoute,
 } from "@mrconfetti-core/api";
 
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
+const PRODUCT_ID = "11111111-1111-4111-8111-111111111111";
+const VARIANT_ID = "22222222-2222-4222-8222-222222222222";
 const PRESENTATION_ID = "33333333-3333-4333-8333-333333333333";
 const MOVEMENT_ID = "44444444-4444-4444-8444-444444444444";
 
@@ -22,6 +29,29 @@ const STOCK = {
   onHand: 10,
   reserved: 4,
   available: 6,
+  productId: PRODUCT_ID,
+  productName: "Globo plateado",
+  variantId: VARIANT_ID,
+  size: "#5",
+  color: "plateado",
+  design: null,
+  material: null,
+  packagingType: "closed_packaging",
+  unitsPerPresentation: 100,
+  soldOnlyComplete: false,
+  archivedAt: null,
+  variantArchivedAt: null,
+  productArchivedAt: null,
+};
+
+const HISTORY_ENTRY = {
+  id: MOVEMENT_ID,
+  presentationId: PRESENTATION_ID,
+  kind: "adjustment",
+  direction: "decrease",
+  quantity: 2,
+  reason: "merma",
+  createdAt: 3000,
 };
 
 const MOVEMENT = {
@@ -36,7 +66,7 @@ const MOVEMENT = {
 };
 
 describe("inventory stock schemas", () => {
-  it("accepts stock totals without cost fields", () => {
+  it("accepts stock rows with presentation metadata and never cost", () => {
     expect(InventoryStockResponseSchema.parse(STOCK)).toEqual(STOCK);
     expect(
       InventoryStockResponseSchema.safeParse({ ...STOCK, costCentavos: 300 }).success,
@@ -45,7 +75,56 @@ describe("inventory stock schemas", () => {
       InventoryStockResponseSchema.safeParse({ ...STOCK, available: -1 }).success,
     ).toBe(false);
     expect(InventoryStockResponseSchema.safeParse({ ...STOCK, onHand: 1.5 }).success).toBe(false);
-    expect(InventoryStockResponseSchema.safeParse({ presentationId: "" }).success).toBe(false);
+    expect(InventoryStockResponseSchema.safeParse({ ...STOCK, presentationId: "" }).success).toBe(
+      false,
+    );
+    expect(
+      InventoryStockResponseSchema.safeParse({ ...STOCK, packagingType: "box" }).success,
+    ).toBe(false);
+    expect(InventoryStockResponseSchema.safeParse({ ...STOCK, productName: "" }).success).toBe(
+      false,
+    );
+  });
+
+  it("accepts history entries without staff, actor or idempotency fields", () => {
+    expect(InventoryMovementHistoryEntrySchema.parse(HISTORY_ENTRY)).toEqual(HISTORY_ENTRY);
+    expect(
+      InventoryMovementHistoryEntrySchema.safeParse({ ...HISTORY_ENTRY, actorId: "staff-1" })
+        .success,
+    ).toBe(false);
+    expect(
+      InventoryMovementHistoryEntrySchema.safeParse({ ...HISTORY_ENTRY, idempotencyKey: "key" })
+        .success,
+    ).toBe(false);
+    expect(
+      InventoryMovementHistoryEntrySchema.safeParse({ ...HISTORY_ENTRY, kind: "sale" }).success,
+    ).toBe(false);
+  });
+
+  it("validates listing query names and bounds", () => {
+    expect(ListInventoryQuerySchema.parse({})).toEqual({});
+    expect(
+      ListInventoryQuerySchema.parse({
+        query: "  globo  ",
+        includeArchived: "true",
+        limit: "25",
+        after: PRESENTATION_ID,
+      }),
+    ).toEqual({
+      query: "globo",
+      includeArchived: true,
+      limit: 25,
+      after: PRESENTATION_ID,
+    });
+    expect(ListInventoryQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(ListInventoryQuerySchema.safeParse({ limit: "101" }).success).toBe(false);
+    expect(ListInventoryQuerySchema.safeParse({ includeArchived: "maybe" }).success).toBe(false);
+    expect(ListInventoryQuerySchema.safeParse({ query: "q".repeat(101) }).success).toBe(false);
+    expect(ListInventoryMovementsQuerySchema.parse({ limit: "25", after: MOVEMENT_ID })).toEqual({
+      limit: 25,
+      after: MOVEMENT_ID,
+    });
+    expect(ListInventoryMovementsQuerySchema.safeParse({ limit: "101" }).success).toBe(false);
   });
 
   it("accepts stock movements with nullable direction, reason and actor", () => {
@@ -207,7 +286,14 @@ describe("inventory movement request schema", () => {
 
 describe("inventory route contracts", () => {
   const routes = [
+    [listInventoryStockRoute, "get", "/api/inventory/presentations", 200],
     [getInventoryStockRoute, "get", "/api/inventory/presentations/{presentationId}/stock", 200],
+    [
+      listInventoryMovementsRoute,
+      "get",
+      "/api/inventory/presentations/{presentationId}/movements",
+      200,
+    ],
     [
       recordInventoryMovementRoute,
       "post",
@@ -268,10 +354,19 @@ describe("inventory route contracts", () => {
     }
     const components = document.components.schemas as unknown as Record<string, unknown>;
     expect(components.InventoryStockResponse).toBeDefined();
+    expect(components.InventoryStockListResponse).toBeDefined();
     expect(components.InventoryMovementResponse).toBeDefined();
+    expect(components.InventoryMovementHistoryEntry).toBeDefined();
+    expect(components.InventoryMovementHistoryResponse).toBeDefined();
     expect(components.InventoryRecordMovementRequest).toBeDefined();
     expect(components.InventoryErrorResponse).toBeDefined();
     expect(JSON.stringify(components.InventoryStockResponse)).not.toContain("cost");
+    expect(JSON.stringify(components.InventoryStockListResponse)).not.toContain("cost");
+    expect(JSON.stringify(components.InventoryMovementHistoryEntry)).not.toContain("actor");
+    expect(JSON.stringify(components.InventoryMovementHistoryEntry)).not.toContain("cost");
+    expect(JSON.stringify(components.InventoryMovementHistoryEntry)).not.toContain(
+      "idempotency",
+    );
     expect(openApiDocument).toEqual(document);
   });
 
@@ -289,6 +384,23 @@ describe("inventory route contracts", () => {
       onHand: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
       reserved: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
       available: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
+      productId: { type: "string", minLength: 1 },
+      productName: { type: "string", minLength: 1 },
+      variantId: { type: "string", minLength: 1 },
+      packagingType: { type: "string", enum: ["closed_packaging", "loose_units"] },
+      unitsPerPresentation: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
+      soldOnlyComplete: { type: "boolean" },
+      archivedAt: { type: ["integer", "null"], minimum: 0 },
+      variantArchivedAt: { type: ["integer", "null"], minimum: 0 },
+      productArchivedAt: { type: ["integer", "null"], minimum: 0 },
+    });
+    expect(schemas.InventoryMovementHistoryEntry?.properties).toMatchObject({
+      id: { type: "string", minLength: 1 },
+      presentationId: { type: "string", minLength: 1 },
+      direction: { type: ["string", "null"], enum: ["increase", "decrease", null] },
+      quantity: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
+      reason: { type: ["string", "null"] },
+      createdAt: { type: "integer", minimum: 0 },
     });
     expect(schemas.InventoryMovementResponse?.properties).toMatchObject({
       id: { type: "string", minLength: 1 },
@@ -354,5 +466,47 @@ describe("inventory route contracts", () => {
       required: true,
       schema: { type: "string", format: "uuid" },
     });
+    expect(
+      parameter(
+        "/api/inventory/presentations/{presentationId}/movements",
+        "get",
+        "presentationId",
+        "path",
+      )?.schema,
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(parameter("/api/inventory/presentations", "get", "query", "query")).toMatchObject({
+      required: false,
+      schema: { type: "string", maxLength: 100 },
+    });
+    expect(
+      parameter("/api/inventory/presentations", "get", "includeArchived", "query"),
+    ).toMatchObject({ required: false, schema: { type: "boolean" } });
+    expect(parameter("/api/inventory/presentations", "get", "limit", "query")).toMatchObject({
+      required: false,
+      schema: { type: "integer", minimum: 1, maximum: 100 },
+    });
+    expect(parameter("/api/inventory/presentations", "get", "after", "query")).toMatchObject({
+      required: false,
+      schema: { type: "string", minLength: 1 },
+    });
+    expect(
+      parameter(
+        "/api/inventory/presentations/{presentationId}/movements",
+        "get",
+        "limit",
+        "query",
+      ),
+    ).toMatchObject({
+      required: false,
+      schema: { type: "integer", minimum: 1, maximum: 100 },
+    });
+    expect(
+      parameter(
+        "/api/inventory/presentations/{presentationId}/movements",
+        "get",
+        "after",
+        "query",
+      ),
+    ).toMatchObject({ required: false, schema: { type: "string", minLength: 1 } });
   });
 });

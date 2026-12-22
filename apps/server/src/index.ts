@@ -21,7 +21,9 @@ import {
 } from "@mrconfetti-core/db/catalog/catalog";
 import { acceptStaffInvitation, createStaffInvitation } from "@mrconfetti-core/db/staff/invitations";
 import {
-  getPresentationStock as readPresentationStock,
+  getInventoryStock as readInventoryStock,
+  listInventoryMovements as readInventoryMovements,
+  listInventoryStock as listInventoryStockRows,
   recordStockMovement as recordInventoryMovement,
 } from "@mrconfetti-core/db/inventory/inventory";
 import {
@@ -79,7 +81,10 @@ const app = createApp({
   unarchiveVariant: (input) => unarchiveVariant(catalogClient, input),
   archivePresentation: (input) => archivePresentation(catalogClient, input),
   unarchivePresentation: (input) => unarchivePresentation(catalogClient, input),
-  getPresentationStock: (presentationId) => readPresentationStock(inventoryClient, presentationId),
+  getPresentationStock: (presentationId) => readInventoryStock(inventoryClient, presentationId),
+  listInventoryStock: (input) => listInventoryStockRows(inventoryClient, input),
+  listInventoryMovements: (presentationId, input) =>
+    readInventoryMovements(inventoryClient, presentationId, input),
   recordStockMovement: (input) => recordInventoryMovement(inventoryClient, input),
   listCustomers: (input) => listCustomers(customersClient, input),
   getCustomer: (customerId) => getCustomer(customersClient, customerId),
