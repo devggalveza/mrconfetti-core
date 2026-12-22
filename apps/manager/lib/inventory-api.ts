@@ -1,23 +1,28 @@
 import {
-  listCatalogProducts,
-  type CatalogFailure,
-  type CatalogPresentationResponse,
-  type CatalogProductResponse,
-  type CatalogVariantResponse,
-} from "./catalog-api";
-import {
   InventoryAdjustmentDirectionSchema,
   InventoryErrorResponseSchema,
+  InventoryMovementHistoryEntrySchema,
+  InventoryMovementHistoryResponseSchema,
   InventoryMovementKindSchema,
   InventoryMovementResponseSchema,
+  InventoryPackagingTypeSchema,
   InventoryPresentationParamsSchema,
+  InventoryStockListResponseSchema,
   InventoryStockResponseSchema,
+  ListInventoryMovementsQuerySchema,
+  ListInventoryQuerySchema,
   RecordInventoryMovementBodySchema,
   type InventoryAdjustmentDirection,
   type InventoryErrorResponse,
+  type InventoryMovementHistoryEntry,
+  type InventoryMovementHistoryResponse,
   type InventoryMovementKind,
   type InventoryMovementResponse,
+  type InventoryPackagingType,
+  type InventoryStockListResponse,
   type InventoryStockResponse,
+  type ListInventoryMovementsQuery,
+  type ListInventoryQuery,
   type RecordInventoryMovementBody,
 } from "./inventory-contracts";
 import { openTimedRequest } from "./server-api";
@@ -25,18 +30,30 @@ import { openTimedRequest } from "./server-api";
 export {
   InventoryAdjustmentDirectionSchema,
   InventoryErrorResponseSchema,
+  InventoryMovementHistoryEntrySchema,
+  InventoryMovementHistoryResponseSchema,
   InventoryMovementKindSchema,
   InventoryMovementResponseSchema,
+  InventoryPackagingTypeSchema,
   InventoryPresentationParamsSchema,
+  InventoryStockListResponseSchema,
   InventoryStockResponseSchema,
+  ListInventoryMovementsQuerySchema,
+  ListInventoryQuerySchema,
   RecordInventoryMovementBodySchema,
 };
 export type {
   InventoryAdjustmentDirection,
   InventoryErrorResponse,
+  InventoryMovementHistoryEntry,
+  InventoryMovementHistoryResponse,
   InventoryMovementKind,
   InventoryMovementResponse,
+  InventoryPackagingType,
+  InventoryStockListResponse,
   InventoryStockResponse,
+  ListInventoryMovementsQuery,
+  ListInventoryQuery,
   RecordInventoryMovementBody,
 };
 
@@ -51,27 +68,6 @@ export type InventoryFailure =
 export type InventoryResult<T> =
   | { ok: true; data: T }
   | { ok: false; failure: InventoryFailure };
-
-export type InventoryStockEntry = {
-  product: CatalogProductResponse;
-  variant: CatalogVariantResponse;
-  presentation: CatalogPresentationResponse;
-  stock: InventoryResult<InventoryStockResponse> | null;
-};
-
-export type InventoryOverviewCallbacks = {
-  onCatalog?: (entries: InventoryStockEntry[]) => void;
-  onStock?: (entry: InventoryStockEntry) => void;
-  isCurrent?: () => boolean;
-};
-
-export type InventoryPresentationContext = {
-  productName: string;
-  variant: CatalogVariantResponse;
-  presentation: CatalogPresentationResponse;
-};
-
-const STOCK_CONCURRENCY_LIMIT = 4;
 
 type Parseable<T> = {
   safeParse(input: unknown): { success: true; data: T } | { success: false };
@@ -148,23 +144,40 @@ async function inventoryRequest<T>(
   }
 }
 
-function mapCatalogFailure(failure: CatalogFailure): InventoryFailure {
-  if (failure.kind === "unauthenticated") {
-    return { kind: "unauthenticated" };
+export type InventoryListFilters = {
+  query?: string;
+  includeArchived?: boolean;
+  limit?: number;
+  after?: string;
+};
+
+export type InventoryMovementListFilters = {
+  limit?: number;
+  after?: string;
+};
+
+export function listInventoryStock(base: string, filters: InventoryListFilters = {}) {
+  const params = new URLSearchParams();
+  const query = filters.query?.trim();
+  if (query !== undefined && query.length > 0) {
+    params.set("query", query);
   }
-  if (failure.kind === "forbidden") {
-    return { kind: "forbidden" };
+  if (filters.includeArchived === true) {
+    params.set("includeArchived", "true");
   }
-  if (failure.kind === "not-found") {
-    return { kind: "not-found" };
+  if (filters.limit !== undefined) {
+    params.set("limit", String(filters.limit));
   }
-  if (failure.kind === "invalid") {
-    return { kind: "invalid", message: null };
+  if (filters.after !== undefined && filters.after.length > 0) {
+    params.set("after", filters.after);
   }
-  if (failure.kind === "conflict") {
-    return { kind: "conflict", message: null };
-  }
-  return { kind: "unavailable" };
+  const search = params.toString();
+  const path = search.length > 0 ? `/api/inventory/presentations?${search}` : "/api/inventory/presentations";
+  return inventoryRequest<InventoryStockListResponse>(base, path, {
+    method: "GET",
+    schema: InventoryStockListResponseSchema,
+    expectedStatus: 200,
+  });
 }
 
 export function getInventoryStock(base: string, presentationId: string) {
@@ -173,6 +186,28 @@ export function getInventoryStock(base: string, presentationId: string) {
     `/api/inventory/presentations/${encodeURIComponent(presentationId)}/stock`,
     { method: "GET", schema: InventoryStockResponseSchema, expectedStatus: 200 },
   );
+}
+
+export function listInventoryMovements(
+  base: string,
+  presentationId: string,
+  filters: InventoryMovementListFilters = {},
+) {
+  const params = new URLSearchParams();
+  if (filters.limit !== undefined) {
+    params.set("limit", String(filters.limit));
+  }
+  if (filters.after !== undefined && filters.after.length > 0) {
+    params.set("after", filters.after);
+  }
+  const search = params.toString();
+  const basePath = `/api/inventory/presentations/${encodeURIComponent(presentationId)}/movements`;
+  const path = search.length > 0 ? `${basePath}?${search}` : basePath;
+  return inventoryRequest<InventoryMovementHistoryResponse>(base, path, {
+    method: "GET",
+    schema: InventoryMovementHistoryResponseSchema,
+    expectedStatus: 200,
+  });
 }
 
 export function recordInventoryMovement(
@@ -192,95 +227,6 @@ export function recordInventoryMovement(
       expectedStatus: 201,
     },
   );
-}
-
-export async function loadInventoryOverview(
-  base: string,
-  callbacks: InventoryOverviewCallbacks = {},
-): Promise<InventoryResult<InventoryStockEntry[]>> {
-  const isCurrent = callbacks.isCurrent ?? (() => true);
-  const catalogResult = await listCatalogProducts(base);
-  if (!isCurrent()) {
-    return { ok: true, data: [] };
-  }
-  if (!catalogResult.ok) {
-    return { ok: false, failure: mapCatalogFailure(catalogResult.failure) };
-  }
-  const rows: {
-    product: CatalogProductResponse;
-    variant: CatalogVariantResponse;
-    presentation: CatalogPresentationResponse;
-  }[] = [];
-  for (const product of catalogResult.data) {
-    for (const variant of product.variants) {
-      for (const presentation of variant.presentations) {
-        rows.push({ product, variant, presentation });
-      }
-    }
-  }
-  callbacks.onCatalog?.(rows.map((row) => ({ ...row, stock: null })));
-  if (rows.length === 0) {
-    return { ok: true, data: [] };
-  }
-  const stockResults: (InventoryResult<InventoryStockResponse> | null)[] = rows.map(() => null);
-  let cursor = 0;
-  let blockedFailure: InventoryFailure | null = null;
-  async function stockWorker() {
-    while (blockedFailure === null && isCurrent()) {
-      const index = cursor;
-      cursor += 1;
-      if (index >= rows.length) {
-        return;
-      }
-      const row = rows[index];
-      if (!row) {
-        return;
-      }
-      const result = await getInventoryStock(base, row.presentation.id);
-      if (!isCurrent()) {
-        return;
-      }
-      if (
-        !result.ok &&
-        (result.failure.kind === "unauthenticated" || result.failure.kind === "forbidden")
-      ) {
-        if (blockedFailure === null) {
-          blockedFailure = result.failure;
-        }
-        return;
-      }
-      stockResults[index] = result;
-      callbacks.onStock?.({ ...row, stock: result });
-    }
-  }
-  const workerCount = Math.min(STOCK_CONCURRENCY_LIMIT, rows.length);
-  await Promise.all(Array.from({ length: workerCount }, () => stockWorker()));
-  if (!isCurrent()) {
-    return { ok: true, data: [] };
-  }
-  if (blockedFailure !== null) {
-    return { ok: false, failure: blockedFailure };
-  }
-  const data: InventoryStockEntry[] = rows.map((row, index) => ({
-    ...row,
-    stock: stockResults[index] ?? null,
-  }));
-  return { ok: true, data };
-}
-
-export function findPresentationContext(
-  products: CatalogProductResponse[],
-  presentationId: string,
-): InventoryPresentationContext | null {
-  for (const product of products) {
-    for (const variant of product.variants) {
-      const presentation = variant.presentations.find((item) => item.id === presentationId);
-      if (presentation) {
-        return { productName: product.name, variant, presentation };
-      }
-    }
-  }
-  return null;
 }
 
 export function parseQuantityInput(value: string): number | null {
@@ -310,6 +256,6 @@ export function variantLabel(variant: {
   return attributes.length > 0 ? attributes.join(" · ") : "Variante sin atributos";
 }
 
-export function packagingTypeLabel(packagingType: "closed_packaging" | "loose_units"): string {
+export function packagingTypeLabel(packagingType: InventoryPackagingType): string {
   return packagingType === "closed_packaging" ? "Empaque cerrado" : "Unidades sueltas";
 }

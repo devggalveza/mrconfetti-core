@@ -5,14 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import { InventoryMovementForm } from "@/components/inventory-movement-form";
+import { InventoryMovementHistory } from "@/components/inventory-movement-history";
 import { useStaffProfile } from "@/components/manager-access-guard";
-import { formatQuetzales, listCatalogProducts, presentationCost } from "@/lib/catalog-api";
+import { formatQuetzales, getCatalogProduct, presentationCost } from "@/lib/catalog-api";
 import {
-  findPresentationContext,
   getInventoryStock,
   packagingTypeLabel,
   variantLabel,
-  type InventoryPresentationContext,
   type InventoryStockResponse,
 } from "@/lib/inventory-api";
 import { API_BASE } from "@/lib/server-api";
@@ -30,14 +29,33 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
   const router = useRouter();
   const profile = useStaffProfile();
   const canReadCosts = profile.capabilities.includes("costs:read");
+  const canReadCatalog = profile.capabilities.includes("catalog:read");
   const canManage = profile.capabilities.includes("stock:manage");
   const [stockState, setStockState] = useState<StockState>({ phase: "loading" });
-  const [context, setContext] = useState<InventoryPresentationContext | null>(null);
+  const [cost, setCost] = useState<number | null | undefined>(undefined);
   const [refreshState, setRefreshState] = useState<RefreshState>("idle");
   const [attempt, setAttempt] = useState(0);
+  const [historyNonce, setHistoryNonce] = useState(0);
   const startedRef = useRef<string | null>(null);
   const stockRequestIdRef = useRef(0);
-  const catalogRequestIdRef = useRef(0);
+  const costRequestIdRef = useRef(0);
+
+  async function loadCost(productId: string, requestId: number) {
+    if (!API_BASE) {
+      return;
+    }
+    const result = await getCatalogProduct(API_BASE, productId);
+    if (costRequestIdRef.current !== requestId || !result.ok) {
+      return;
+    }
+    for (const variant of result.data.variants) {
+      const found = variant.presentations.find((item) => item.id === presentationId);
+      if (found) {
+        setCost(presentationCost(found, true));
+        return;
+      }
+    }
+  }
 
   useEffect(() => {
     const loadKey = `${presentationId}:${attempt}`;
@@ -46,22 +64,25 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
     }
     startedRef.current = loadKey;
     setRefreshState("idle");
-    setContext(null);
+    setCost(undefined);
+    setStockState({ phase: "loading" });
+    const costRequestId = costRequestIdRef.current + 1;
+    costRequestIdRef.current = costRequestId;
     if (!API_BASE) {
       setStockState({ phase: "error" });
       return;
     }
     const stockRequestId = stockRequestIdRef.current + 1;
     stockRequestIdRef.current = stockRequestId;
-    const catalogRequestId = catalogRequestIdRef.current + 1;
-    catalogRequestIdRef.current = catalogRequestId;
-    setStockState({ phase: "loading" });
     void getInventoryStock(API_BASE, presentationId).then((result) => {
       if (stockRequestIdRef.current !== stockRequestId) {
         return;
       }
       if (result.ok) {
         setStockState({ phase: "ready", stock: result.data });
+        if (canReadCosts && canReadCatalog) {
+          void loadCost(result.data.productId, costRequestId);
+        }
         return;
       }
       if (result.failure.kind === "unauthenticated") {
@@ -78,22 +99,7 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
       }
       setStockState({ phase: "error" });
     });
-    void listCatalogProducts(API_BASE).then((catalogResult) => {
-      if (catalogRequestIdRef.current !== catalogRequestId) {
-        return;
-      }
-      if (!catalogResult.ok) {
-        if (catalogResult.failure.kind === "unauthenticated") {
-          router.replace("/login");
-        }
-        return;
-      }
-      const found = findPresentationContext(catalogResult.data, presentationId);
-      if (found !== null) {
-        setContext(found);
-      }
-    });
-  }, [attempt, presentationId, router]);
+  }, [attempt, presentationId, router, canReadCosts, canReadCatalog]);
 
   async function refreshStock(reportFailure: boolean): Promise<boolean> {
     if (!API_BASE) {
@@ -142,8 +148,12 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
     return refreshStock(true);
   }
 
-  function checkStock() {
-    return refreshStock(false);
+  async function checkStock() {
+    const ok = await refreshStock(false);
+    if (ok) {
+      setHistoryNonce((value) => value + 1);
+    }
+    return ok;
   }
 
   function handleRetry() {
@@ -156,7 +166,16 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
     setRefreshState("idle");
   }
 
-  const cost = context ? presentationCost(context.presentation, canReadCosts) : undefined;
+  function handleRecorded() {
+    void reloadStock();
+    setHistoryNonce((value) => value + 1);
+  }
+
+  const archived =
+    stockState.phase === "ready" &&
+    (stockState.stock.archivedAt !== null ||
+      stockState.stock.variantArchivedAt !== null ||
+      stockState.stock.productArchivedAt !== null);
 
   return (
     <section aria-labelledby="inventory-presentation-title" className="space-y-6">
@@ -211,18 +230,21 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
       {stockState.phase === "ready" ? (
         <>
           <div>
-            <h1 id="inventory-presentation-title" className="text-2xl font-semibold tracking-tight">
-              {context ? context.productName : "Stock de la presentación"}
-            </h1>
-            {context ? (
-              <p className="mt-1 text-sm text-muted-foreground">
-                {variantLabel(context.variant)} ·{" "}
-                {packagingTypeLabel(context.presentation.packagingType)} ·{" "}
-                {context.presentation.unitsPerPresentation} unidades
-              </p>
-            ) : (
-              <p className="mt-1 text-sm text-muted-foreground">Presentación {presentationId}</p>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 id="inventory-presentation-title" className="text-2xl font-semibold tracking-tight">
+                {stockState.stock.productName}
+              </h1>
+              {archived ? (
+                <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+                  Archivado
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {variantLabel(stockState.stock)} ·{" "}
+              {packagingTypeLabel(stockState.stock.packagingType)} ·{" "}
+              {stockState.stock.unitsPerPresentation} unidades
+            </p>
             {cost !== undefined ? (
               <p className="mt-1 text-sm text-muted-foreground">
                 {cost === null ? "Sin costo" : `Costo: ${formatQuetzales(cost)}`}
@@ -232,18 +254,22 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
           <div className="rounded-xl border bg-card p-4 text-card-foreground">
             <h2 className="font-semibold">Stock</h2>
             <p className="mt-2 text-sm">
-              Existencia: {stockState.stock.onHand} · Reservado: {stockState.stock.reserved} ·
+              Existencia: {stockState.stock.onHand} · Reservado: {stockState.stock.reserved} ·{" "}
               Disponible: {stockState.stock.available}
             </p>
           </div>
-          {canManage ? (
+          {canManage && !archived ? (
             <InventoryMovementForm
               presentationId={presentationId}
-              onRecorded={reloadStock}
+              onRecorded={handleRecorded}
               onNotFound={handleNotFound}
               onCheckStock={checkStock}
             />
           ) : null}
+          <InventoryMovementHistory
+            presentationId={presentationId}
+            refreshKey={historyNonce}
+          />
         </>
       ) : null}
     </section>

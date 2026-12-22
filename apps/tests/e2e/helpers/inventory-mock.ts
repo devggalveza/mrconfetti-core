@@ -46,14 +46,14 @@ type MockStockState = {
   reserved: number;
 };
 
-type MockMovement = {
+export type MockMovement = {
   id: string;
   presentationId: string;
   kind: "receipt" | "adjustment" | "reservation" | "reservation_release";
   direction: "increase" | "decrease" | null;
   quantity: number;
   reason: string | null;
-  actorId: string | null;
+  actorId?: string | null;
   createdAt: number;
 };
 
@@ -66,17 +66,22 @@ export type MockInventoryOptions = {
   profile: MockProfile;
   products?: MockProduct[];
   stock?: Record<string, MockStockState>;
+  initialMovements?: MockMovement[];
   failures?: {
-    catalogFailures?: MockInventoryFailure[];
+    inventoryListFailures?: MockInventoryFailure[];
     stockFailures?: MockInventoryFailure[];
     movementFailures?: MockInventoryFailure[];
+    movementHistoryFailures?: MockInventoryFailure[];
+    catalogFailures?: MockInventoryFailure[];
   };
   stockFailuresByPresentation?: Record<string, MockInventoryFailure[]>;
   staffFailures?: number[];
   sessionGate?: Promise<void>;
   catalogGates?: (Promise<void> | undefined)[];
+  inventoryListGates?: (Promise<void> | undefined)[];
   stockGates?: (Promise<void> | undefined)[];
   stockGatesByPresentation?: Record<string, (Promise<void> | undefined)[]>;
+  movementHistoryGates?: (Promise<void> | undefined)[];
   stallMovement?: boolean;
 };
 
@@ -208,8 +213,15 @@ function projectProduct(product: MockProduct, includeCost: boolean) {
   };
 }
 
-function projectActiveProduct(product: MockProduct, includeCost: boolean) {
+function projectProductForListing(
+  product: MockProduct,
+  includeCost: boolean,
+  includeArchived: boolean,
+) {
   const projected = projectProduct(product, includeCost);
+  if (includeArchived) {
+    return projected;
+  }
   return {
     ...projected,
     variants: projected.variants
@@ -233,6 +245,9 @@ function nextFailure(sequence: MockInventoryFailure[] | undefined): MockInventor
 function defaultErrorMessage(status: number): string {
   if (status === 400) {
     return "Invalid request";
+  }
+  if (status === 401) {
+    return "Authentication required";
   }
   if (status === 403) {
     return "Permission denied";
@@ -332,9 +347,11 @@ function movementSignature(
 export async function openInventoryApi(page: Page, options: MockInventoryOptions) {
   const products = options.products ?? createSeedInventory();
   const failures = {
-    catalogFailures: [...(options.failures?.catalogFailures ?? [])],
+    inventoryListFailures: [...(options.failures?.inventoryListFailures ?? [])],
     stockFailures: [...(options.failures?.stockFailures ?? [])],
     movementFailures: [...(options.failures?.movementFailures ?? [])],
+    movementHistoryFailures: [...(options.failures?.movementHistoryFailures ?? [])],
+    catalogFailures: [...(options.failures?.catalogFailures ?? [])],
   };
   const stockFailuresByPresentation = new Map<string, MockInventoryFailure[]>();
   for (const [presentationId, sequence] of Object.entries(
@@ -350,6 +367,7 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
   const includeCost = profile.capabilities.includes("costs:read");
   const staffFailures = [...(options.staffFailures ?? [])];
   const catalogGates = [...(options.catalogGates ?? [])];
+  const inventoryListGates = [...(options.inventoryListGates ?? [])];
   const stockGates = [...(options.stockGates ?? [])];
   const stockGatesByPresentation = new Map<string, (Promise<void> | undefined)[]>();
   for (const [presentationId, gates] of Object.entries(
@@ -357,6 +375,7 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
   )) {
     stockGatesByPresentation.set(presentationId, [...gates]);
   }
+  const movementHistoryGates = [...(options.movementHistoryGates ?? [])];
   let inFlightStock = 0;
   let maxInFlightStock = 0;
   const stocks = new Map<string, MockStockState>();
@@ -364,14 +383,12 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
   for (const [presentationId, state] of Object.entries(defaultStock)) {
     stocks.set(presentationId, { ...state });
   }
-  const movements: MockMovement[] = [];
+  const movements: MockMovement[] = (options.initialMovements ?? []).map((movement) => ({
+    ...movement,
+    actorId: movement.actorId ?? null,
+  }));
   const idempotency = new Map<string, { signature: string; movement: MockMovement }>();
-  let movementSequence = 0;
-
-  function findPresentation(presentationId: string): MockPresentation | null {
-    const record = findPresentationRecord(presentationId);
-    return record?.presentation ?? null;
-  }
+  let movementSequence = movements.length;
 
   function findPresentationRecord(presentationId: string) {
     for (const product of products) {
@@ -386,13 +403,31 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
     return null;
   }
 
-  function stockView(presentationId: string) {
-    const state = stocks.get(presentationId) ?? { onHand: 0, reserved: 0 };
+  function stockRow(record: {
+    product: MockProduct;
+    variant: MockVariant;
+    presentation: MockPresentation;
+  }) {
+    const { product, variant, presentation } = record;
+    const state = stocks.get(presentation.id) ?? { onHand: 0, reserved: 0 };
     return {
-      presentationId,
+      presentationId: presentation.id,
       onHand: state.onHand,
       reserved: state.reserved,
       available: state.onHand - state.reserved,
+      productId: product.id,
+      productName: product.name,
+      variantId: variant.id,
+      size: variant.size,
+      color: variant.color,
+      design: variant.design,
+      material: variant.material,
+      packagingType: presentation.packagingType,
+      unitsPerPresentation: presentation.unitsPerPresentation,
+      soldOnlyComplete: presentation.soldOnlyComplete,
+      archivedAt: presentation.archivedAt ?? null,
+      variantArchivedAt: variant.archivedAt ?? null,
+      productArchivedAt: product.archivedAt ?? null,
     };
   }
 
@@ -578,31 +613,200 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
       return;
     }
 
-    if (path === "/api/catalog/products" && method === "GET") {
+    if (path.startsWith("/api/catalog/")) {
+      if (method !== "GET") {
+        await fulfillJson(route, 404, { message: "Not found" });
+        return;
+      }
       if (!profile.capabilities.includes("catalog:read")) {
         await fulfillJson(route, 403, { message: "Permission denied" });
         return;
       }
-      const failure = nextFailure(failures.catalogFailures);
-      if (failure !== null) {
-        await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+      if (path === "/api/catalog/products") {
+        const rawQuery = url.searchParams.get("query") ?? "";
+        const query = rawQuery.trim();
+        const includeArchivedRaw = url.searchParams.get("includeArchived");
+        const limitRaw = url.searchParams.get("limit");
+        const after = url.searchParams.get("after");
+        if (
+          query.length > 100 ||
+          (includeArchivedRaw !== null &&
+            includeArchivedRaw !== "true" &&
+            includeArchivedRaw !== "false") ||
+          (after !== null && after.length === 0)
+        ) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        let limit: number | null = null;
+        if (limitRaw !== null) {
+          if (!/^\d+$/.test(limitRaw)) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          limit = Number(limitRaw);
+          if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+        }
+        const includeArchived = includeArchivedRaw === "true";
+        const sorted = [...products].sort((first, second) => {
+          if (first.createdAt !== second.createdAt) {
+            return first.createdAt - second.createdAt;
+          }
+          return first.id.localeCompare(second.id);
+        });
+        let candidates = sorted;
+        if (after !== null) {
+          const anchorIndex = sorted.findIndex((item) => item.id === after);
+          if (anchorIndex === -1) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          candidates = sorted.slice(anchorIndex + 1);
+        }
+        const needle = query.toLowerCase();
+        const filtered = candidates.filter((item) => {
+          if (!includeArchived && (item.archivedAt ?? null) !== null) {
+            return false;
+          }
+          return needle.length === 0 || item.name.toLowerCase().includes(needle);
+        });
+        const page = limit === null ? filtered : filtered.slice(0, limit);
+        await fulfillJson(
+          route,
+          200,
+          page.map((item) => projectProductForListing(item, includeCost, includeArchived)),
+        );
         return;
       }
-      const gate = catalogGates.shift();
-      if (gate) {
-        await gate;
+      const productMatch = /^\/api\/catalog\/products\/([^/]+)$/.exec(path);
+      if (productMatch) {
+        const failure = nextFailure(failures.catalogFailures);
+        if (failure !== null) {
+          await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+          return;
+        }
+        const product = products.find(
+          (item) => item.id === decodeURIComponent(productMatch[1] ?? ""),
+        );
+        if (!product) {
+          await fulfillJson(route, 404, { message: "Catalog product not found" });
+          return;
+        }
+        const payload = projectProduct(product, includeCost);
+        const gate = catalogGates.shift();
+        if (gate) {
+          await gate;
+        }
+        await fulfillJson(route, 200, payload);
+        return;
       }
-      await fulfillJson(
-        route,
-        200,
-        products
-          .filter((item) => (item.archivedAt ?? null) === null)
-          .map((item) => projectActiveProduct(item, includeCost)),
-      );
+      await fulfillJson(route, 404, { message: "Not found" });
       return;
     }
 
     if (path.startsWith("/api/inventory/")) {
+      if (path === "/api/inventory/presentations" && method === "GET") {
+        if (!profile.capabilities.includes("stock:read")) {
+          await fulfillJson(route, 403, { message: "Permission denied" });
+          return;
+        }
+        const failure = nextFailure(failures.inventoryListFailures);
+        if (failure !== null) {
+          await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+          return;
+        }
+        const queryRaw = url.searchParams.get("query");
+        let foldedQuery: string | undefined;
+        if (queryRaw !== null) {
+          const trimmed = queryRaw.trim();
+          if (trimmed.length > 100) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          if (trimmed.length > 0) {
+            foldedQuery = trimmed.toLowerCase();
+          }
+        }
+        const includeArchivedRaw = url.searchParams.get("includeArchived");
+        if (
+          includeArchivedRaw !== null &&
+          includeArchivedRaw !== "true" &&
+          includeArchivedRaw !== "false"
+        ) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        const includeArchived = includeArchivedRaw === "true";
+        const limitRaw = url.searchParams.get("limit");
+        let limit = 50;
+        if (limitRaw !== null) {
+          if (!/^\d+$/.test(limitRaw)) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          limit = Number(limitRaw);
+          if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+        }
+        const after = url.searchParams.get("after");
+        if (after !== null && after.length === 0) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        const allRows = products.flatMap((product) =>
+          product.variants.flatMap((variant) =>
+            variant.presentations.map((presentation) => ({
+              product,
+              variant,
+              presentation,
+            })),
+          ),
+        );
+        const sorted = [...allRows].sort((first, second) => {
+          if (first.presentation.createdAt !== second.presentation.createdAt) {
+            return first.presentation.createdAt - second.presentation.createdAt;
+          }
+          return first.presentation.id.localeCompare(second.presentation.id);
+        });
+        let candidates = sorted;
+        if (after !== null) {
+          const anchorIndex = sorted.findIndex(
+            (item) => item.presentation.id === after,
+          );
+          if (anchorIndex === -1) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          candidates = sorted.slice(anchorIndex + 1);
+        }
+        const filtered = candidates.filter(({ product, variant, presentation }) => {
+          if (
+            !includeArchived &&
+            ((presentation.archivedAt ?? null) !== null ||
+              (variant.archivedAt ?? null) !== null ||
+              (product.archivedAt ?? null) !== null)
+          ) {
+            return false;
+          }
+          return (
+            foldedQuery === undefined ||
+            product.name.toLowerCase().includes(foldedQuery)
+          );
+        });
+        const payload = filtered.slice(0, limit).map(stockRow);
+        const gate = inventoryListGates.shift();
+        if (gate) {
+          await gate;
+        }
+        await fulfillJson(route, 200, payload);
+        return;
+      }
+
       const stockMatch = /^\/api\/inventory\/presentations\/([^/]+)\/stock$/.exec(path);
       if (stockMatch && method === "GET") {
         inFlightStock += 1;
@@ -621,25 +825,97 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
             await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
             return;
           }
-          if (findPresentation(presentationId) === null) {
+          const record = findPresentationRecord(presentationId);
+          if (record === null) {
             await fulfillJson(route, 404, { message: "Catalog presentation not found" });
             return;
           }
-          const view = stockView(presentationId);
+          const payload = stockRow(record);
           const scopedGate = stockGatesByPresentation.get(presentationId)?.shift();
           const gate = scopedGate ?? stockGates.shift();
           if (gate) {
             await gate;
           }
-          await fulfillJson(route, 200, view);
+          await fulfillJson(route, 200, payload);
           return;
         } finally {
           inFlightStock -= 1;
         }
       }
 
-      const movementMatch = /^\/api\/inventory\/presentations\/([^/]+)\/movements$/.exec(path);
-      if (movementMatch && method === "POST") {
+      const movementsMatch = /^\/api\/inventory\/presentations\/([^/]+)\/movements$/.exec(path);
+      if (movementsMatch && method === "GET") {
+        if (!profile.capabilities.includes("stock:read")) {
+          await fulfillJson(route, 403, { message: "Permission denied" });
+          return;
+        }
+        const failure = nextFailure(failures.movementHistoryFailures);
+        if (failure !== null) {
+          await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+          return;
+        }
+        const limitRaw = url.searchParams.get("limit");
+        let limit = 50;
+        if (limitRaw !== null) {
+          if (!/^\d+$/.test(limitRaw)) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          limit = Number(limitRaw);
+          if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+        }
+        const after = url.searchParams.get("after");
+        if (after !== null && after.length === 0) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        const presentationId = decodeURIComponent(movementsMatch[1] ?? "");
+        if (findPresentationRecord(presentationId) === null) {
+          await fulfillJson(route, 404, { message: "Catalog presentation not found" });
+          return;
+        }
+        let rows = movements.filter((movement) => movement.presentationId === presentationId);
+        if (after !== null) {
+          const anchor = rows.find((movement) => movement.id === after);
+          if (!anchor) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          rows = rows.filter(
+            (movement) =>
+              movement.createdAt < anchor.createdAt ||
+              (movement.createdAt === anchor.createdAt && movement.id < anchor.id),
+          );
+        }
+        const page = rows
+          .sort((first, second) => {
+            if (first.createdAt !== second.createdAt) {
+              return second.createdAt - first.createdAt;
+            }
+            return second.id.localeCompare(first.id);
+          })
+          .slice(0, limit)
+          .map((movement) => ({
+            id: movement.id,
+            presentationId: movement.presentationId,
+            kind: movement.kind,
+            direction: movement.direction,
+            quantity: movement.quantity,
+            reason: movement.reason,
+            createdAt: movement.createdAt,
+          }));
+        const gate = movementHistoryGates.shift();
+        if (gate) {
+          await gate;
+        }
+        await fulfillJson(route, 200, page);
+        return;
+      }
+
+      if (movementsMatch && method === "POST") {
         if (!profile.capabilities.includes("stock:manage")) {
           await fulfillJson(route, 403, { message: "Permission denied" });
           return;
@@ -654,7 +930,7 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
           await fulfillJson(route, 400, { message: "Invalid request" });
           return;
         }
-        const presentationId = decodeURIComponent(movementMatch[1] ?? "");
+        const presentationId = decodeURIComponent(movementsMatch[1] ?? "");
         const key = rawKey.toLowerCase();
         const failure = nextFailure(failures.movementFailures);
         if (failure !== null) {
