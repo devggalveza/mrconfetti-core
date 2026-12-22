@@ -11,6 +11,7 @@ import {
   addCustomerAddress,
   archiveCustomerAddress,
   customerConflictMessage,
+  unarchiveCustomerAddress,
   updateCustomerAddress,
   type CustomerAddressResponse,
 } from "@/lib/customers-api";
@@ -23,6 +24,28 @@ const LABEL_CLASS = "text-sm font-medium";
 
 const UNCERTAIN_ADDRESS_ARCHIVE_MESSAGE =
   "No pudimos confirmar si la dirección quedó archivada. Reintentá; la operación es segura de repetir.";
+
+const ADDRESS_ACTION_COPY = {
+  archive: {
+    trigger: "Archivar dirección",
+    question: "¿Archivar esta dirección?",
+    confirm: "Confirmar archivo",
+    pending: "Archivando…",
+    forbidden: "No tenés permiso para modificar direcciones.",
+    unavailable: "No pudimos archivar la dirección. Intentá nuevamente.",
+    uncertain: UNCERTAIN_ADDRESS_ARCHIVE_MESSAGE,
+  },
+  unarchive: {
+    trigger: "Desarchivar dirección",
+    question: "¿Desarchivar esta dirección?",
+    confirm: "Confirmar desarchivo",
+    pending: "Desarchivando…",
+    forbidden: "No tenés permiso para desarchivar direcciones.",
+    unavailable: "No pudimos desarchivar la dirección. Intentá nuevamente.",
+    uncertain:
+      "No pudimos confirmar si la dirección quedó desarchivada. Reintentá; la operación es segura de repetir.",
+  },
+};
 
 type AddressValues = {
   addressLine: string;
@@ -262,12 +285,14 @@ function AddressCard({
   const [errors, setErrors] = useState<{ addressLine?: string; form?: string }>({});
   const [submitting, setSubmitting] = useState(false);
   const locked = submitting || disabled;
-  const [confirmArchive, setConfirmArchive] = useState(false);
-  const [archiving, setArchiving] = useState(false);
-  const [archiveError, setArchiveError] = useState<string | null>(null);
-  const [archiveUncertain, setArchiveUncertain] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(false);
+  const [acting, setActing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionUncertain, setActionUncertain] = useState(false);
   const location = addressLocation(address);
   const active = address.archivedAt === null;
+  const actionCopy = active ? ADDRESS_ACTION_COPY.archive : ADDRESS_ACTION_COPY.unarchive;
+  const actionLocked = acting || disabled;
 
   function openEditor() {
     setValues(valuesFromAddress(address));
@@ -326,22 +351,24 @@ function AddressCard({
     setErrors({ form: "No pudimos guardar los cambios. Intentá nuevamente." });
   }
 
-  async function handleArchive() {
-    if (archiving) {
+  async function handleAction() {
+    if (acting || disabled) {
       return;
     }
     if (!API_BASE) {
-      setArchiveUncertain(false);
-      setArchiveError("No pudimos archivar la dirección. Intentá nuevamente.");
+      setActionUncertain(false);
+      setActionError(actionCopy.unavailable);
       return;
     }
-    setArchiveError(null);
-    setArchiving(true);
-    const result = await archiveCustomerAddress(API_BASE, customerId, address.id);
-    setArchiving(false);
+    setActionError(null);
+    setActionUncertain(false);
+    setActing(true);
+    const result = active
+      ? await archiveCustomerAddress(API_BASE, customerId, address.id)
+      : await unarchiveCustomerAddress(API_BASE, customerId, address.id);
+    setActing(false);
     if (result.ok) {
-      setArchiveUncertain(false);
-      setConfirmArchive(false);
+      setConfirmAction(false);
       onChanged();
       return;
     }
@@ -350,8 +377,7 @@ function AddressCard({
       return;
     }
     if (result.failure.kind === "forbidden") {
-      setArchiveUncertain(false);
-      setArchiveError("No tenés permiso para modificar direcciones.");
+      setActionError(actionCopy.forbidden);
       return;
     }
     if (result.failure.kind === "not-found") {
@@ -359,16 +385,14 @@ function AddressCard({
       return;
     }
     if (result.failure.kind === "invalid") {
-      setArchiveUncertain(false);
-      setArchiveError("Revisá los datos de la dirección.");
+      setActionError("Revisá los datos de la dirección.");
       return;
     }
     if (result.failure.kind === "conflict") {
-      setArchiveUncertain(false);
-      setArchiveError(customerConflictMessage(result.failure.message));
+      setActionError(customerConflictMessage(result.failure.message));
       return;
     }
-    setArchiveUncertain(true);
+    setActionUncertain(true);
   }
 
   return (
@@ -388,29 +412,31 @@ function AddressCard({
             <p className="text-sm text-muted-foreground">Referencia: {address.reference}</p>
           ) : null}
         </div>
-        {editable && active && !editing ? (
+        {editable && !editing ? (
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={disabled}
-              onClick={openEditor}
-            >
-              Editar dirección
-            </Button>
+            {active ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={openEditor}
+              >
+                Editar dirección
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="outline"
               size="sm"
               disabled={disabled}
               onClick={() => {
-                setArchiveError(null);
-                setArchiveUncertain(false);
-                setConfirmArchive(true);
+                setActionError(null);
+                setActionUncertain(false);
+                setConfirmAction(true);
               }}
             >
-              Archivar dirección
+              {actionCopy.trigger}
             </Button>
           </div>
         ) : null}
@@ -519,36 +545,40 @@ function AddressCard({
         </form>
       ) : null}
 
-      {editable && active && confirmArchive ? (
-        <div className="space-y-3 rounded-lg border px-3 py-3" role="group" aria-label="Archivar dirección">
-          <p className="text-sm">¿Archivar esta dirección?</p>
-          {archiveUncertain ? (
-            <CatalogFormAlert message={UNCERTAIN_ADDRESS_ARCHIVE_MESSAGE} />
-          ) : archiveError ? (
-            <CatalogFormAlert message={archiveError} />
+      {editable && confirmAction ? (
+        <div
+          className="space-y-3 rounded-lg border px-3 py-3"
+          role="group"
+          aria-label={actionCopy.trigger}
+        >
+          <p className="text-sm">{actionCopy.question}</p>
+          {actionUncertain ? (
+            <CatalogFormAlert message={actionCopy.uncertain} />
+          ) : actionError ? (
+            <CatalogFormAlert message={actionError} />
           ) : null}
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              variant="destructive"
+              variant={active ? "destructive" : "default"}
               size="sm"
-              disabled={archiving || disabled}
+              disabled={actionLocked}
               onClick={() => {
-                void handleArchive();
+                void handleAction();
               }}
             >
-              {archiving ? "Archivando…" : archiveUncertain ? "Reintentar" : "Confirmar archivo"}
+              {acting ? actionCopy.pending : actionUncertain ? "Reintentar" : actionCopy.confirm}
             </Button>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              disabled={archiving}
+              disabled={acting}
               onClick={() => {
-                const wasUncertain = archiveUncertain;
-                setConfirmArchive(false);
-                setArchiveError(null);
-                setArchiveUncertain(false);
+                const wasUncertain = actionUncertain;
+                setConfirmAction(false);
+                setActionError(null);
+                setActionUncertain(false);
                 if (wasUncertain) {
                   onChanged();
                 }

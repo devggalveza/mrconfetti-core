@@ -148,10 +148,12 @@ const ArchiveAddressSchema = z.object({
 export type CreateCustomerInput = z.infer<typeof CreateCustomerSchema>;
 export type UpdateCustomerInput = z.infer<typeof UpdateCustomerSchema>;
 export type ArchiveCustomerInput = z.infer<typeof ArchiveCustomerSchema>;
+export type UnarchiveCustomerInput = ArchiveCustomerInput;
 export type ListCustomersInput = z.infer<typeof ListCustomersSchema>;
 export type AddAddressInput = z.infer<typeof AddAddressSchema>;
 export type UpdateAddressInput = z.infer<typeof UpdateAddressSchema>;
 export type ArchiveAddressInput = z.infer<typeof ArchiveAddressSchema>;
+export type UnarchiveAddressInput = ArchiveAddressInput;
 
 export interface CustomerView {
   id: string;
@@ -342,6 +344,7 @@ export const updateCustomer = async (
     const existingRow = existingResult.rows[0];
     if (!existingRow) throw new CustomerError("CUSTOMER_NOT_FOUND");
     const existing = readCustomer(existingRow);
+    if (existing.archivedAt !== null) throw new CustomerError("CUSTOMER_ARCHIVED");
     const taxIdType = data.taxIdType ?? existing.taxIdType;
     const taxId = data.taxId !== undefined ? data.taxId : existing.taxId;
     const taxIdPair = parseInput(TaxIdPairSchema, { taxIdType, taxId });
@@ -395,6 +398,31 @@ export const archiveCustomer = async (
     });
     if (update.rowsAffected !== 1) throw new CustomerError("PERSISTENCE_FAILED");
     return archived;
+  });
+};
+
+export const unarchiveCustomer = async (
+  client: CustomersClient,
+  input: UnarchiveCustomerInput,
+): Promise<CustomerView> => {
+  const data = parseInput(ArchiveCustomerSchema, input);
+  const requestedNow = data.now ?? Date.now();
+  return withCustomersWriteTransaction(client, async (transaction) => {
+    const existingResult = await transaction.execute({
+      sql: `SELECT ${CUSTOMER_COLUMNS} FROM customer WHERE id = ?`,
+      args: [data.customerId],
+    });
+    const existingRow = existingResult.rows[0];
+    if (!existingRow) throw new CustomerError("CUSTOMER_NOT_FOUND");
+    const existing = readCustomer(existingRow);
+    if (existing.archivedAt === null) return existing;
+    const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
+    const update = await transaction.execute({
+      sql: "UPDATE customer SET archived_at = NULL, updated_at = ? WHERE id = ?",
+      args: [updatedAt, existing.id],
+    });
+    if (update.rowsAffected !== 1) throw new CustomerError("PERSISTENCE_FAILED");
+    return { ...existing, archivedAt: null, updatedAt };
   });
 };
 
@@ -572,5 +600,39 @@ export const archiveCustomerAddress = async (
     });
     if (update.rowsAffected !== 1) throw new CustomerError("PERSISTENCE_FAILED");
     return archived;
+  });
+};
+
+export const unarchiveCustomerAddress = async (
+  client: CustomersClient,
+  input: UnarchiveAddressInput,
+): Promise<DeliveryAddressView> => {
+  const data = parseInput(ArchiveAddressSchema, input);
+  const requestedNow = data.now ?? Date.now();
+  return withCustomersWriteTransaction(client, async (transaction) => {
+    const existingResult = await transaction.execute({
+      sql: `SELECT ${ADDRESS_COLUMNS} FROM customer_delivery_address WHERE id = ? AND customer_id = ?`,
+      args: [data.addressId, data.customerId],
+    });
+    const existingRow = existingResult.rows[0];
+    if (!existingRow) throw new CustomerError("ADDRESS_NOT_FOUND");
+    const customerResult = await transaction.execute({
+      sql: "SELECT archived_at FROM customer WHERE id = ?",
+      args: [data.customerId],
+    });
+    const customerRow = customerResult.rows[0];
+    if (!customerRow) throw new CustomerError("CUSTOMER_NOT_FOUND");
+    if (nullableNumber(customerRow.archived_at) !== null) {
+      throw new CustomerError("CUSTOMER_ARCHIVED");
+    }
+    const existing = readAddress(existingRow);
+    if (existing.archivedAt === null) return existing;
+    const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
+    const update = await transaction.execute({
+      sql: "UPDATE customer_delivery_address SET archived_at = NULL, updated_at = ? WHERE id = ?",
+      args: [updatedAt, existing.id],
+    });
+    if (update.rowsAffected !== 1) throw new CustomerError("PERSISTENCE_FAILED");
+    return { ...existing, archivedAt: null, updatedAt };
   });
 };

@@ -9,6 +9,8 @@ import {
   createCustomer,
   getCustomer,
   listCustomers,
+  unarchiveCustomer,
+  unarchiveCustomerAddress,
   updateCustomer,
   updateCustomerAddress,
 } from "../../../../packages/db/src/customers/customers";
@@ -39,8 +41,10 @@ export function createCustomersApp(
     createCustomer: (input) => createCustomer(client, input),
     updateCustomer: (input) => updateCustomer(client, input),
     archiveCustomer: (customerId) => archiveCustomer(client, { customerId }),
+    unarchiveCustomer: (customerId) => unarchiveCustomer(client, { customerId }),
     addCustomerAddress: (input) => addCustomerAddress(client, input),
     updateCustomerAddress: (input) => updateCustomerAddress(client, input),
     archiveCustomerAddress: (input) => archiveCustomerAddress(client, input),
+    unarchiveCustomerAddress: (input) => unarchiveCustomerAddress(client, input),
   });
 }

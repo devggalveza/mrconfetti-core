@@ -290,6 +290,25 @@ export const archiveCustomerRoute = {
 
 export type ArchiveCustomerRoute = typeof archiveCustomerRoute;
 
+export const unarchiveCustomerRoute = {
+  method: "post" as const,
+  path: "/api/customers/{customerId}/unarchive" as const,
+  tags: ["Customers"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CustomerParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Customer unarchived",
+      ...jsonContent(CustomerDetailResponseSchema),
+    },
+    ...customerResponses,
+  },
+} satisfies RouteConfig;
+
+export type UnarchiveCustomerRoute = typeof unarchiveCustomerRoute;
+
 export const addCustomerAddressRoute = {
   method: "post" as const,
   path: "/api/customers/{customerId}/addresses" as const,
@@ -354,3 +373,22 @@ export const archiveCustomerAddressRoute = {
 } satisfies RouteConfig;
 
 export type ArchiveCustomerAddressRoute = typeof archiveCustomerAddressRoute;
+
+export const unarchiveCustomerAddressRoute = {
+  method: "post" as const,
+  path: "/api/customers/{customerId}/addresses/{addressId}/unarchive" as const,
+  tags: ["Customers"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CustomerAddressParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Customer delivery address unarchived",
+      ...jsonContent(CustomerAddressResponseSchema),
+    },
+    ...customerResponses,
+  },
+} satisfies RouteConfig;
+
+export type UnarchiveCustomerAddressRoute = typeof unarchiveCustomerAddressRoute;

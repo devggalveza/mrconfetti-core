@@ -20,11 +20,14 @@ const OTHER_MISSING_ID = "88888888-8888-4888-8888-888888888888";
 const LIST_PATH = "/api/customers";
 const customerPath = (id: string) => `/api/customers/${id}`;
 const archiveCustomerPath = (id: string) => `/api/customers/${id}/archive`;
+const unarchiveCustomerPath = (id: string) => `/api/customers/${id}/unarchive`;
 const addressesPath = (id: string) => `/api/customers/${id}/addresses`;
 const addressPath = (customerId: string, addressId: string) =>
   `/api/customers/${customerId}/addresses/${addressId}`;
 const archiveAddressPath = (customerId: string, addressId: string) =>
   `/api/customers/${customerId}/addresses/${addressId}/archive`;
+const unarchiveAddressPath = (customerId: string, addressId: string) =>
+  `/api/customers/${customerId}/addresses/${addressId}/unarchive`;
 const headers = { "content-type": "application/json" };
 
 const databases: CustomersTestDatabase[] = [];
@@ -96,6 +99,7 @@ function allRouteRequests(
       body: JSON.stringify({ name: "Ana María" }),
     }),
     app.request(archiveCustomerPath(seeded.customerId), { method: "POST" }),
+    app.request(unarchiveCustomerPath(seeded.customerId), { method: "POST" }),
     app.request(addressesPath(seeded.customerId), {
       method: "POST",
       headers,
@@ -107,6 +111,7 @@ function allRouteRequests(
       body: JSON.stringify({ reference: "Oficina" }),
     }),
     app.request(archiveAddressPath(seeded.customerId, seeded.addressId), { method: "POST" }),
+    app.request(unarchiveAddressPath(seeded.customerId, seeded.addressId), { method: "POST" }),
   ];
 }
 
@@ -223,6 +228,16 @@ describe("customers API authorization", () => {
         archivedAt: expect.any(Number),
       });
 
+      const unarchivedAddress = await app.request(
+        unarchiveAddressPath(createdBody.id, addressBody.id),
+        { method: "POST" },
+      );
+      expect(unarchivedAddress.status).toBe(200);
+      await expect(unarchivedAddress.json()).resolves.toMatchObject({
+        id: addressBody.id,
+        archivedAt: null,
+      });
+
       const archivedCustomer = await app.request(archiveCustomerPath(createdBody.id), {
         method: "POST",
       });
@@ -230,6 +245,15 @@ describe("customers API authorization", () => {
       await expect(archivedCustomer.json()).resolves.toMatchObject({
         id: createdBody.id,
         archivedAt: expect.any(Number),
+      });
+
+      const unarchivedCustomer = await app.request(unarchiveCustomerPath(createdBody.id), {
+        method: "POST",
+      });
+      expect(unarchivedCustomer.status).toBe(200);
+      await expect(unarchivedCustomer.json()).resolves.toMatchObject({
+        id: createdBody.id,
+        archivedAt: null,
       });
     },
   );
@@ -556,6 +580,173 @@ describe("customers API lifecycle", () => {
       archivedAt: archivedBody.archivedAt,
     });
     expect(await countCustomers(seeded.database)).toBe(2);
+  });
+
+  it("unarchives customers and delivery addresses idempotently without deleting data", async () => {
+    const seeded = await seedCustomer();
+    const app = createCustomersApp(seeded.database, {
+      session: sessionFor("sales-1"),
+      lookup: membershipFor(["sales"]),
+    });
+
+    const archivedAddress = await app.request(
+      archiveAddressPath(seeded.customerId, seeded.addressId),
+      { method: "POST" },
+    );
+    expect(archivedAddress.status).toBe(200);
+    const archivedAddressBody = (await archivedAddress.json()) as {
+      archivedAt: number;
+      updatedAt: number;
+    };
+    const unarchivedAddress = await app.request(
+      unarchiveAddressPath(seeded.customerId, seeded.addressId),
+      { method: "POST" },
+    );
+    expect(unarchivedAddress.status).toBe(200);
+    const unarchivedAddressBody = (await unarchivedAddress.json()) as {
+      addressLine: string;
+      archivedAt: number | null;
+      updatedAt: number;
+    };
+    expect(unarchivedAddressBody).toMatchObject({
+      addressLine: "5a avenida 10-20 zona 1",
+      archivedAt: null,
+    });
+    expect(unarchivedAddressBody.updatedAt).toBeGreaterThan(archivedAddressBody.updatedAt);
+    const unarchivedAddressAgain = await app.request(
+      unarchiveAddressPath(seeded.customerId, seeded.addressId),
+      { method: "POST" },
+    );
+    expect(unarchivedAddressAgain.status).toBe(200);
+    await expect(unarchivedAddressAgain.json()).resolves.toMatchObject({
+      archivedAt: null,
+      updatedAt: unarchivedAddressBody.updatedAt,
+    });
+    expect(await countAddresses(seeded.database)).toBe(1);
+
+    const archivedCustomer = await app.request(archiveCustomerPath(seeded.customerId), {
+      method: "POST",
+    });
+    expect(archivedCustomer.status).toBe(200);
+    const archivedCustomerBody = (await archivedCustomer.json()) as {
+      archivedAt: number;
+      updatedAt: number;
+    };
+    const unarchivedCustomer = await app.request(unarchiveCustomerPath(seeded.customerId), {
+      method: "POST",
+    });
+    expect(unarchivedCustomer.status).toBe(200);
+    const unarchivedCustomerBody = (await unarchivedCustomer.json()) as {
+      name: string;
+      archivedAt: number | null;
+      updatedAt: number;
+      addresses: Array<{ id: string; archivedAt: number | null }>;
+    };
+    expect(unarchivedCustomerBody).toMatchObject({
+      name: "Ana Pérez",
+      archivedAt: null,
+    });
+    expect(unarchivedCustomerBody.updatedAt).toBeGreaterThan(archivedCustomerBody.updatedAt);
+    expect(unarchivedCustomerBody.addresses).toEqual([
+      expect.objectContaining({ id: seeded.addressId, archivedAt: null }),
+    ]);
+    const unarchivedCustomerAgain = await app.request(unarchiveCustomerPath(seeded.customerId), {
+      method: "POST",
+    });
+    expect(unarchivedCustomerAgain.status).toBe(200);
+    await expect(unarchivedCustomerAgain.json()).resolves.toMatchObject({
+      archivedAt: null,
+      updatedAt: unarchivedCustomerBody.updatedAt,
+    });
+    expect(await countCustomers(seeded.database)).toBe(1);
+
+    const listing = await app.request(LIST_PATH);
+    expect(listing.status).toBe(200);
+    await expect(listing.json()).resolves.toMatchObject([{ id: seeded.customerId }]);
+
+    const updated = await app.request(customerPath(seeded.customerId), {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ name: "Ana María" }),
+    });
+    expect(updated.status).toBe(200);
+    await expect(updated.json()).resolves.toMatchObject({ name: "Ana María", archivedAt: null });
+  });
+
+  it("rejects customer updates and address unarchives on an archived customer without changing data", async () => {
+    const seeded = await seedCustomer();
+    const app = createCustomersApp(seeded.database, {
+      session: sessionFor("administration-1"),
+      lookup: membershipFor(["administration"]),
+    });
+    await app.request(archiveCustomerPath(seeded.customerId), { method: "POST" });
+    await app.request(archiveAddressPath(seeded.customerId, seeded.addressId), { method: "POST" });
+    const before = await getCustomer(seeded.database.client, seeded.customerId);
+
+    const updated = await app.request(customerPath(seeded.customerId), {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ name: "Nombre rechazado", phone: null }),
+    });
+    expect(updated.status).toBe(409);
+    await expect(updated.json()).resolves.toEqual({ message: "Customer is archived" });
+
+    const unarchivedAddress = await app.request(
+      unarchiveAddressPath(seeded.customerId, seeded.addressId),
+      { method: "POST" },
+    );
+    expect(unarchivedAddress.status).toBe(409);
+    await expect(unarchivedAddress.json()).resolves.toEqual({ message: "Customer is archived" });
+
+    await expect(getCustomer(seeded.database.client, seeded.customerId)).resolves.toEqual(before);
+    expect(await countCustomers(seeded.database)).toBe(1);
+    expect(await countAddresses(seeded.database)).toBe(1);
+  });
+
+  it("rejects unarchiving unknown or foreign records without changing data", async () => {
+    const seeded = await seedCustomer();
+    const other = await createCustomer(seeded.database.client, {
+      type: "individual",
+      name: "Luis Gómez",
+      phone: "7777-8888",
+      taxIdType: "consumidor_final",
+      now: 2000,
+    });
+    const before = await getCustomer(seeded.database.client, seeded.customerId);
+    const otherBefore = await getCustomer(seeded.database.client, other.id);
+    const app = createCustomersApp(seeded.database, {
+      session: sessionFor("admin-1"),
+      lookup: membershipFor(["administration"]),
+    });
+
+    const missingCustomer = await app.request(unarchiveCustomerPath(MISSING_ID), {
+      method: "POST",
+    });
+    expect(missingCustomer.status).toBe(404);
+    await expect(missingCustomer.json()).resolves.toEqual({ message: "Customer not found" });
+
+    const missingAddress = await app.request(
+      unarchiveAddressPath(seeded.customerId, OTHER_MISSING_ID),
+      { method: "POST" },
+    );
+    expect(missingAddress.status).toBe(404);
+    await expect(missingAddress.json()).resolves.toEqual({
+      message: "Customer delivery address not found",
+    });
+
+    const foreignAddress = await app.request(
+      unarchiveAddressPath(other.id, seeded.addressId),
+      { method: "POST" },
+    );
+    expect(foreignAddress.status).toBe(404);
+    await expect(foreignAddress.json()).resolves.toEqual({
+      message: "Customer delivery address not found",
+    });
+
+    await expect(getCustomer(seeded.database.client, seeded.customerId)).resolves.toEqual(before);
+    await expect(getCustomer(seeded.database.client, other.id)).resolves.toEqual(otherBefore);
+    expect(await countCustomers(seeded.database)).toBe(2);
+    expect(await countAddresses(seeded.database)).toBe(1);
   });
 
   it("searches by name, phone and NIT with bounded deterministic results", async () => {
