@@ -49,6 +49,8 @@ import {
   CustomerResponseSchema,
   getCustomerRoute,
   listCustomersRoute,
+  unarchiveCustomerAddressRoute,
+  unarchiveCustomerRoute,
   UpdateCustomerAddressBodySchema,
   updateCustomerAddressRoute,
   UpdateCustomerBodySchema,
@@ -1220,6 +1222,11 @@ export function createOpenApiDocument() {
           "customerId",
         ]),
       },
+      [unarchiveCustomerRoute.path]: {
+        [unarchiveCustomerRoute.method]: createContractOperation(unarchiveCustomerRoute, [
+          "customerId",
+        ]),
+      },
       [addCustomerAddressRoute.path]: {
         [addCustomerAddressRoute.method]: createContractOperation(addCustomerAddressRoute, [
           "customerId",
@@ -1236,6 +1243,12 @@ export function createOpenApiDocument() {
           "customerId",
           "addressId",
         ]),
+      },
+      [unarchiveCustomerAddressRoute.path]: {
+        [unarchiveCustomerAddressRoute.method]: createContractOperation(
+          unarchiveCustomerAddressRoute,
+          ["customerId", "addressId"],
+        ),
       },
     },
     components: createComponents(),

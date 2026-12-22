@@ -6,6 +6,8 @@ import {
   createCustomerRoute,
   getCustomerRoute,
   listCustomersRoute,
+  unarchiveCustomerAddressRoute,
+  unarchiveCustomerRoute,
   updateCustomerAddressRoute,
   updateCustomerRoute,
 } from "@mrconfetti-core/api";
@@ -19,6 +21,7 @@ import {
   type CustomerView,
   type DeliveryAddressView,
   type ListCustomersInput,
+  type UnarchiveAddressInput,
   type UpdateAddressInput,
   type UpdateCustomerInput,
 } from "@mrconfetti-core/db/customers/customers";
@@ -31,9 +34,13 @@ export type CustomerReader = (customerId: string) => Promise<CustomerDetailView 
 export type CustomerCreator = (input: CreateCustomerInput) => Promise<CustomerView>;
 export type CustomerUpdater = (input: UpdateCustomerInput) => Promise<CustomerView>;
 export type CustomerArchiver = (customerId: string) => Promise<CustomerView>;
+export type CustomerUnarchiver = (customerId: string) => Promise<CustomerView>;
 export type CustomerAddressCreator = (input: AddAddressInput) => Promise<DeliveryAddressView>;
 export type CustomerAddressUpdater = (input: UpdateAddressInput) => Promise<DeliveryAddressView>;
 export type CustomerAddressArchiver = (input: ArchiveAddressInput) => Promise<DeliveryAddressView>;
+export type CustomerAddressUnarchiver = (
+  input: UnarchiveAddressInput,
+) => Promise<DeliveryAddressView>;
 
 export type CustomersRouteDependencies = {
   getSession: SessionLookup;
@@ -43,9 +50,11 @@ export type CustomersRouteDependencies = {
   createCustomer: CustomerCreator;
   updateCustomer: CustomerUpdater;
   archiveCustomer: CustomerArchiver;
+  unarchiveCustomer: CustomerUnarchiver;
   addCustomerAddress: CustomerAddressCreator;
   updateCustomerAddress: CustomerAddressUpdater;
   archiveCustomerAddress: CustomerAddressArchiver;
+  unarchiveCustomerAddress: CustomerAddressUnarchiver;
 };
 
 type MappedCustomerError = {
@@ -86,9 +95,11 @@ export function registerCustomersRoutes(
     createCustomer,
     updateCustomer,
     archiveCustomer,
+    unarchiveCustomer,
     addCustomerAddress,
     updateCustomerAddress,
     archiveCustomerAddress,
+    unarchiveCustomerAddress,
   } = dependencies;
 
   const guard = createStaffGuard({ getSession, getStaffMembership });
@@ -211,6 +222,30 @@ export function registerCustomersRoutes(
   );
 
   app.openapi(
+    createRoute({ ...unarchiveCustomerRoute, middleware: manageGuard }),
+    async (c) => {
+      const { customerId } = c.req.valid("param");
+      try {
+        await unarchiveCustomer(customerId);
+        const customer = await getCustomer(customerId);
+        if (customer === null) {
+          return c.json({ message: "Customer not found" }, 404);
+        }
+        return c.json(customer, 200);
+      } catch (error) {
+        const mapped = mapCustomerError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      return undefined;
+    },
+  );
+
+  app.openapi(
     createRoute({ ...addCustomerAddressRoute, middleware: manageGuard }),
     async (c) => {
       const { customerId } = c.req.valid("param");
@@ -258,6 +293,26 @@ export function registerCustomersRoutes(
       const { customerId, addressId } = c.req.valid("param");
       try {
         const address = await archiveCustomerAddress({ customerId, addressId });
+        return c.json(address, 200);
+      } catch (error) {
+        const mapped = mapCustomerError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      return undefined;
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...unarchiveCustomerAddressRoute, middleware: manageGuard }),
+    async (c) => {
+      const { customerId, addressId } = c.req.valid("param");
+      try {
+        const address = await unarchiveCustomerAddress({ customerId, addressId });
         return c.json(address, 200);
       } catch (error) {
         const mapped = mapCustomerError(error);

@@ -31,6 +31,8 @@ import {
   createCustomer,
   getCustomer,
   listCustomers,
+  unarchiveCustomer,
+  unarchiveCustomerAddress,
   updateCustomer,
   updateCustomerAddress,
 } from "@mrconfetti-core/db/customers/customers";
@@ -84,9 +86,11 @@ const app = createApp({
   createCustomer: (input) => createCustomer(customersClient, input),
   updateCustomer: (input) => updateCustomer(customersClient, input),
   archiveCustomer: (customerId) => archiveCustomer(customersClient, { customerId }),
+  unarchiveCustomer: (customerId) => unarchiveCustomer(customersClient, { customerId }),
   addCustomerAddress: (input) => addCustomerAddress(customersClient, input),
   updateCustomerAddress: (input) => updateCustomerAddress(customersClient, input),
   archiveCustomerAddress: (input) => archiveCustomerAddress(customersClient, input),
+  unarchiveCustomerAddress: (input) => unarchiveCustomerAddress(customersClient, input),
 });
 
 export default app;

@@ -26,11 +26,13 @@ import {
   registerCustomersRoutes,
   type CustomerAddressArchiver,
   type CustomerAddressCreator,
+  type CustomerAddressUnarchiver,
   type CustomerAddressUpdater,
   type CustomerArchiver,
   type CustomerCreator,
   type CustomerLister,
   type CustomerReader,
+  type CustomerUnarchiver,
   type CustomerUpdater,
 } from "./modules/customers";
 import {
@@ -82,9 +84,11 @@ export type CreateAppDependencies = {
   createCustomer?: CustomerCreator;
   updateCustomer?: CustomerUpdater;
   archiveCustomer?: CustomerArchiver;
+  unarchiveCustomer?: CustomerUnarchiver;
   addCustomerAddress?: CustomerAddressCreator;
   updateCustomerAddress?: CustomerAddressUpdater;
   archiveCustomerAddress?: CustomerAddressArchiver;
+  unarchiveCustomerAddress?: CustomerAddressUnarchiver;
 };
 
 const denyAllStaffLookup: StaffLookup = async () => null;
@@ -164,9 +168,11 @@ export function createApp({
   createCustomer = unavailableCustomerOperation,
   updateCustomer = unavailableCustomerOperation,
   archiveCustomer = unavailableCustomerOperation,
+  unarchiveCustomer = unavailableCustomerOperation,
   addCustomerAddress = unavailableCustomerOperation,
   updateCustomerAddress = unavailableCustomerOperation,
   archiveCustomerAddress = unavailableCustomerOperation,
+  unarchiveCustomerAddress = unavailableCustomerOperation,
 }: CreateAppDependencies) {
   const resolvedCorsOrigin = normalizeOrigin(corsOrigin, "Invalid CORS origin");
   const resolvedManagerOrigin = normalizeOrigin(managerOrigin, "Invalid manager origin");
@@ -230,9 +236,11 @@ export function createApp({
     createCustomer,
     updateCustomer,
     archiveCustomer,
+    unarchiveCustomer,
     addCustomerAddress,
     updateCustomerAddress,
     archiveCustomerAddress,
+    unarchiveCustomerAddress,
   });
   registerSystemDocumentation(openApiApp);
   app.route("/", openApiApp);

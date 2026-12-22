@@ -9,6 +9,8 @@ import {
   getCustomer,
   isCustomerError,
   listCustomers,
+  unarchiveCustomer,
+  unarchiveCustomerAddress,
   updateCustomer,
   updateCustomerAddress,
   type CustomerErrorCode,
@@ -275,6 +277,156 @@ describe("customer persistence lifecycle", () => {
     await expect(
       listCustomers(database.client, { includeArchived: true }),
     ).resolves.toMatchObject([{ id: first.id }, { id: second.id }]);
+  });
+
+  it("unarchives customers and addresses idempotently clearing only each record mark", async () => {
+    const database = await openDatabase();
+    const customer = await seedCustomer(database.client, { now: 1_000 });
+    const home = await addCustomerAddress(database.client, {
+      customerId: customer.id,
+      addressLine: "5a avenida 10-20 zona 1",
+      now: 1_100,
+    });
+    const office = await addCustomerAddress(database.client, {
+      customerId: customer.id,
+      addressLine: "Calzada Roosevelt 12-34 zona 7",
+      now: 1_200,
+    });
+    await archiveCustomerAddress(database.client, {
+      customerId: customer.id,
+      addressId: office.id,
+      now: 1_300,
+    });
+    await archiveCustomer(database.client, { customerId: customer.id, now: 1_400 });
+
+    const unarchivedCustomer = await unarchiveCustomer(database.client, {
+      customerId: customer.id,
+      now: 1_500,
+    });
+    expect(unarchivedCustomer).toMatchObject({
+      id: customer.id,
+      archivedAt: null,
+      updatedAt: 1_500,
+    });
+    const unarchivedCustomerAgain = await unarchiveCustomer(database.client, {
+      customerId: customer.id,
+      now: 2_000,
+    });
+    expect(unarchivedCustomerAgain).toMatchObject({ archivedAt: null, updatedAt: 1_500 });
+
+    const afterCustomerUnarchive = await getCustomer(database.client, customer.id);
+    expect(afterCustomerUnarchive?.addresses.find((address) => address.id === home.id)).toMatchObject(
+      { archivedAt: null },
+    );
+    expect(
+      afterCustomerUnarchive?.addresses.find((address) => address.id === office.id),
+    ).toMatchObject({ archivedAt: 1_300 });
+
+    const unarchivedAddress = await unarchiveCustomerAddress(database.client, {
+      customerId: customer.id,
+      addressId: office.id,
+      now: 1_600,
+    });
+    expect(unarchivedAddress).toMatchObject({
+      id: office.id,
+      archivedAt: null,
+      updatedAt: 1_600,
+      addressLine: "Calzada Roosevelt 12-34 zona 7",
+    });
+    const unarchivedAddressAgain = await unarchiveCustomerAddress(database.client, {
+      customerId: customer.id,
+      addressId: office.id,
+      now: 2_000,
+    });
+    expect(unarchivedAddressAgain).toMatchObject({ archivedAt: null, updatedAt: 1_600 });
+    const loaded = await getCustomer(database.client, customer.id);
+    expect(loaded?.addresses).toHaveLength(2);
+    expect(loaded?.addresses.every((address) => address.archivedAt === null)).toBe(true);
+  });
+
+  it("rejects archived customer updates and address unarchives without changing data", async () => {
+    const database = await openDatabase();
+    const customer = await seedCustomer(database.client, { now: 1_000 });
+    const address = await addCustomerAddress(database.client, {
+      customerId: customer.id,
+      addressLine: "5a avenida 10-20 zona 1",
+      now: 1_100,
+    });
+    await archiveCustomer(database.client, { customerId: customer.id, now: 1_200 });
+    await archiveCustomerAddress(database.client, {
+      customerId: customer.id,
+      addressId: address.id,
+      now: 1_300,
+    });
+    const before = await getCustomer(database.client, customer.id);
+
+    await expectCode(
+      updateCustomer(database.client, {
+        customerId: customer.id,
+        name: "Nombre rechazado",
+        now: 1_400,
+      }),
+      "CUSTOMER_ARCHIVED",
+    );
+    await expectCode(
+      unarchiveCustomerAddress(database.client, {
+        customerId: customer.id,
+        addressId: address.id,
+        now: 1_400,
+      }),
+      "CUSTOMER_ARCHIVED",
+    );
+    await expect(getCustomer(database.client, customer.id)).resolves.toEqual(before);
+  });
+
+  it("rejects unarchive of unknown, invalid or foreign records without changing data", async () => {
+    const database = await openDatabase();
+    const owner = await seedCustomer(database.client, { name: "Ana", now: 1_000 });
+    const other = await seedCustomer(database.client, { name: "Luis", now: 1_100 });
+    const address = await addCustomerAddress(database.client, {
+      customerId: owner.id,
+      addressLine: "5a avenida 10-20 zona 1",
+      now: 1_200,
+    });
+    await archiveCustomerAddress(database.client, {
+      customerId: owner.id,
+      addressId: address.id,
+      now: 1_300,
+    });
+    const ownerBefore = await getCustomer(database.client, owner.id);
+    const otherBefore = await getCustomer(database.client, other.id);
+
+    await expectCode(
+      unarchiveCustomer(database.client, { customerId: MISSING_ID }),
+      "CUSTOMER_NOT_FOUND",
+    );
+    await expectCode(
+      unarchiveCustomer(database.client, { customerId: "not-a-uuid" }),
+      "INVALID_INPUT",
+    );
+    await expectCode(
+      unarchiveCustomerAddress(database.client, {
+        customerId: owner.id,
+        addressId: MISSING_ID,
+      }),
+      "ADDRESS_NOT_FOUND",
+    );
+    await expectCode(
+      unarchiveCustomerAddress(database.client, {
+        customerId: other.id,
+        addressId: address.id,
+      }),
+      "ADDRESS_NOT_FOUND",
+    );
+    await expectCode(
+      unarchiveCustomerAddress(database.client, {
+        customerId: owner.id,
+        addressId: "not-a-uuid",
+      }),
+      "INVALID_INPUT",
+    );
+    await expect(getCustomer(database.client, owner.id)).resolves.toEqual(ownerBefore);
+    await expect(getCustomer(database.client, other.id)).resolves.toEqual(otherBefore);
   });
 
   it("updates customer fields and keeps tax id pair consistent", async () => {

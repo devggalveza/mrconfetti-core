@@ -21,6 +21,8 @@ import {
   getCustomerRoute,
   listCustomersRoute,
   openApiDocument,
+  unarchiveCustomerAddressRoute,
+  unarchiveCustomerRoute,
   updateCustomerAddressRoute,
   updateCustomerRoute,
 } from "@mrconfetti-core/api";
@@ -261,6 +263,7 @@ describe("customer route contracts", () => {
     [getCustomerRoute, "get", "/api/customers/{customerId}", 200],
     [updateCustomerRoute, "patch", "/api/customers/{customerId}", 200],
     [archiveCustomerRoute, "post", "/api/customers/{customerId}/archive", 200],
+    [unarchiveCustomerRoute, "post", "/api/customers/{customerId}/unarchive", 200],
     [addCustomerAddressRoute, "post", "/api/customers/{customerId}/addresses", 201],
     [
       updateCustomerAddressRoute,
@@ -272,6 +275,12 @@ describe("customer route contracts", () => {
       archiveCustomerAddressRoute,
       "post",
       "/api/customers/{customerId}/addresses/{addressId}/archive",
+      200,
+    ],
+    [
+      unarchiveCustomerAddressRoute,
+      "post",
+      "/api/customers/{customerId}/addresses/{addressId}/unarchive",
       200,
     ],
   ] as const;
