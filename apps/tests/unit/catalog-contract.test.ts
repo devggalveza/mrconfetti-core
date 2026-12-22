@@ -22,6 +22,7 @@ import {
   createOpenApiDocument,
   getCatalogProductRoute,
   listCatalogRoute,
+  ListCatalogQuerySchema,
   openApiDocument,
   unarchiveCatalogPresentationRoute,
   unarchiveCatalogProductRoute,
@@ -139,6 +140,38 @@ describe("catalog request schemas", () => {
     ).toBe(false);
   });
 
+  it("validates catalog listing query parameters", () => {
+    expect(ListCatalogQuerySchema.parse({})).toEqual({});
+    expect(
+      ListCatalogQuerySchema.parse({
+        query: "  Globo  ",
+        includeArchived: "true",
+        limit: "25",
+        after: "11111111-1111-4111-8111-111111111111",
+      }),
+    ).toEqual({
+      query: "Globo",
+      includeArchived: true,
+      limit: 25,
+      after: "11111111-1111-4111-8111-111111111111",
+    });
+    expect(ListCatalogQuerySchema.parse({ includeArchived: "false", limit: "100" })).toEqual({
+      includeArchived: false,
+      limit: 100,
+    });
+    for (const invalid of [
+      { query: "q".repeat(101) },
+      { limit: "0" },
+      { limit: "101" },
+      { limit: "1.5" },
+      { limit: "abc" },
+      { includeArchived: "maybe" },
+      { after: "" },
+    ]) {
+      expect(ListCatalogQuerySchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
   it("validates product, variant and presentation edit bodies", () => {
     expect(UpdateCatalogProductBodySchema.safeParse({ name: "   " }).success).toBe(false);
     expect(UpdateCatalogProductBodySchema.safeParse({}).success).toBe(false);
@@ -200,10 +233,11 @@ describe("catalog route contracts", () => {
   });
 
   it("publishes catalog operations and capabilities in the shared OpenAPI document", () => {
+    expect(listCatalogRoute.request.query).toBe(ListCatalogQuerySchema);
     const document = createOpenApiDocument();
     const paths = document.paths as unknown as Record<
       string,
-      Record<string, { tags: string[]; security: unknown }>
+      Record<string, { tags: string[]; security: unknown; parameters?: unknown[] }>
     >;
     for (const [route, method, path] of routes) {
       const operation = paths[path]?.[method];
@@ -214,6 +248,36 @@ describe("catalog route contracts", () => {
     expect(document.components.schemas.CatalogVariantResponse).toBeDefined();
     expect(document.components.schemas.CatalogPresentationResponse).toBeDefined();
     expect(document.components.schemas.CatalogErrorResponse).toBeDefined();
+    expect(paths["/api/catalog/products"]?.get?.parameters).toEqual([
+      {
+        name: "query",
+        in: "query",
+        required: false,
+        schema: { type: "string", maxLength: 100 },
+        description: "Case-insensitive match on the product name",
+      },
+      {
+        name: "includeArchived",
+        in: "query",
+        required: false,
+        schema: { type: "boolean" },
+        description: "Include archived products, variants and presentations",
+      },
+      {
+        name: "limit",
+        in: "query",
+        required: false,
+        schema: { type: "integer", minimum: 1, maximum: 100 },
+        description: "Maximum number of products to return",
+      },
+      {
+        name: "after",
+        in: "query",
+        required: false,
+        schema: { type: "string", minLength: 1 },
+        description: "Return products after this product id in listing order",
+      },
+    ]);
     expect(document.components.schemas.StaffProfileResponse.properties.capabilities.items.enum).toEqual(
       expect.arrayContaining(["catalog:manage", "stock:manage"]),
     );

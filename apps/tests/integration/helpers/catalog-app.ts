@@ -43,10 +43,10 @@ export function createCatalogApp(
       getSession: options.session ?? sessionFor(null),
     },
     getStaffMembership: options.lookup ?? membershipFor([]),
-    listCatalog: (projection) =>
+    listCatalog: (projection, input) =>
       projection === "administration"
-        ? listCatalogForAdministration(client)
-        : listCatalogForSales(client),
+        ? listCatalogForAdministration(client, input)
+        : listCatalogForSales(client, input),
     getProduct: (productId, projection) =>
       projection === "administration"
         ? getProductForAdministration(client, productId)

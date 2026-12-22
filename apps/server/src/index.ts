@@ -56,10 +56,10 @@ const app = createApp({
   deactivateStaffMember: (input) => deactivateStaffMember(staffClient, input),
   createStaffInvitation: (input) => createStaffInvitation(staffClient, input),
   acceptStaffInvitation: (input) => acceptStaffInvitation(staffClient, input),
-  listCatalog: (projection) =>
+  listCatalog: (projection, input) =>
     projection === "administration"
-      ? listCatalogForAdministration(catalogClient)
-      : listCatalogForSales(catalogClient),
+      ? listCatalogForAdministration(catalogClient, input)
+      : listCatalogForSales(catalogClient, input),
   getProduct: (productId, projection) =>
     projection === "administration"
       ? getProductForAdministration(catalogClient, productId)
