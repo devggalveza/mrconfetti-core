@@ -4,7 +4,6 @@ import {
   StaffLifecycleError,
   bootstrapFirstAdministrator,
   deactivateStaffMember,
-  type StaffClient,
   type StaffErrorCode,
   type StaffMembershipSnapshot,
 } from "../../../packages/db/src/staff/lifecycle";
@@ -87,6 +86,7 @@ function createFakeApp(options: FakeAppOptions = {}) {
   });
 }
 
+type RawClient = TestDatabase["client"];
 const databases: TestDatabase[] = [];
 const roots: string[] = [];
 
@@ -101,12 +101,12 @@ async function openDatabase(): Promise<TestDatabase> {
   return database;
 }
 
-async function count(client: StaffClient, table: string, where = ""): Promise<number> {
+async function count(client: RawClient, table: string, where = ""): Promise<number> {
   const result = await client.execute(`SELECT COUNT(*) AS total FROM ${table} ${where}`);
   return Number(result.rows[0]?.total ?? 0);
 }
 
-async function snapshotCounts(client: StaffClient) {
+async function snapshotCounts(client: RawClient) {
   return {
     memberships: await count(client, "staff_membership"),
     roles: await count(client, "staff_membership_role"),
@@ -122,14 +122,14 @@ async function createDatabaseApp(database: TestDatabase, userId: string | null) 
       handler: async () => new Response("unexpected"),
       getSession: sessionFor(userId),
     },
-    getStaffMembership: createStaffLookup(database.client),
-    deactivateStaffMember: (input) => deactivateStaffMember(database.client, input),
+    getStaffMembership: createStaffLookup(database.db),
+    deactivateStaffMember: (input) => deactivateStaffMember(database.db, input),
   });
 }
 
 async function seedBootstrapAdmin(database: TestDatabase) {
   await seedUser(database.client, "admin-1", "admin1@example.test", true);
-  await bootstrapFirstAdministrator(database.client, { userId: "admin-1", now: 1_000 });
+  await bootstrapFirstAdministrator(database.db, { userId: "admin-1", now: 1_000 });
 }
 
 async function seedStaffDirectory(database: TestDatabase) {

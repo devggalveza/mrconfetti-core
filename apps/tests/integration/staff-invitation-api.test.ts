@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   bootstrapFirstAdministrator,
-  type StaffClient,
   type StaffMembershipSnapshot,
 } from "../../../packages/db/src/staff/lifecycle";
 import {
@@ -51,6 +50,7 @@ const membership = (
   roles,
 });
 
+type RawClient = TestDatabase["client"];
 const databases: TestDatabase[] = [];
 const roots: string[] = [];
 
@@ -65,12 +65,12 @@ async function openDatabase(): Promise<TestDatabase> {
   return database;
 }
 
-const count = async (client: StaffClient, table: string, where = ""): Promise<number> => {
+const count = async (client: RawClient, table: string, where = ""): Promise<number> => {
   const result = await client.execute(`SELECT COUNT(*) AS total FROM ${table} ${where}`);
   return Number(result.rows[0]?.total ?? 0);
 };
 
-const snapshotCounts = async (client: StaffClient) => ({
+const snapshotCounts = async (client: RawClient) => ({
   invitations: await count(client, "staff_invitation"),
   invitationRoles: await count(client, "staff_invitation_role"),
   memberships: await count(client, "staff_membership"),
@@ -82,7 +82,7 @@ const digestOf = (token: string): string => createHash("sha256").update(token).d
 
 async function seedAdmin(database: TestDatabase): Promise<void> {
   await seedUser(database.client, "admin-1", "admin1@example.test", true);
-  await bootstrapFirstAdministrator(database.client, { userId: "admin-1", now: 1_000 });
+  await bootstrapFirstAdministrator(database.db, { userId: "admin-1", now: 1_000 });
 }
 
 function createFakeApp(options: {
@@ -125,16 +125,16 @@ async function createDatabaseApp(database: TestDatabase, userId: string | null, 
       handler: async () => new Response("unexpected"),
       getSession: sessionFor(userId, email),
     },
-    getStaffMembership: createStaffLookup(database.client),
+    getStaffMembership: createStaffLookup(database.db),
     deactivateStaffMember: async (input: {
       actorUserId: string;
       targetUserId: string;
     }): Promise<StaffMembershipSnapshot> => {
       const { deactivateStaffMember } = await import("../../../packages/db/src/staff/lifecycle");
-      return deactivateStaffMember(database.client, input);
+      return deactivateStaffMember(database.db, input);
     },
-    createStaffInvitation: (input) => createStaffInvitation(database.client, input),
-    acceptStaffInvitation: (input) => acceptStaffInvitation(database.client, input),
+    createStaffInvitation: (input) => createStaffInvitation(database.db, input),
+    acceptStaffInvitation: (input) => acceptStaffInvitation(database.db, input),
   });
 }
 

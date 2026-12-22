@@ -107,7 +107,7 @@ describe("local operator bootstrap cli", () => {
     const success = await runCli(["--db", database.dbPath, "--user-id", "admin-1"]);
     expect(success.code).toBe(0);
     expect(success.stdout).toContain("First administrator bootstrapped.");
-    await expect(getActiveVerifiedStaff(database.client, "admin-1")).resolves.not.toBeNull();
+    await expect(getActiveVerifiedStaff(database.db, "admin-1")).resolves.not.toBeNull();
 
     const repeated = await runCli(["--db", database.dbPath, "--user-id", "admin-1"]);
     expect(repeated.code).toBe(1);
@@ -115,5 +115,23 @@ describe("local operator bootstrap cli", () => {
     await expect(historyCount(database.client)).resolves.toBe(1);
     const memberships = await database.client.execute("SELECT COUNT(*) AS total FROM staff_membership");
     expect(Number(memberships.rows[0]?.total ?? 0)).toBe(1);
+  });
+
+  it("reports persistence failures without leaking database parameters or sql", async () => {
+    const database = await openDatabase();
+    await seedUser(database.client, "secret-admin-id", "secret.admin@example.test", true);
+    await database.client.execute(
+      "CREATE TRIGGER synthetic_cli_failure BEFORE INSERT ON staff_membership BEGIN SELECT RAISE(ABORT, 'synthetic cli failure'); END",
+    );
+
+    const result = await runCli(["--db", database.dbPath, "--user-id", "secret-admin-id"]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("PERSISTENCE_FAILED");
+    expect(result.stderr).not.toContain("secret-admin-id");
+    expect(result.stderr).not.toContain("secret.admin@example.test");
+    expect(result.stderr).not.toContain("INSERT");
+    expect(result.stderr).not.toContain("params");
+    await expect(historyCount(database.client)).resolves.toBe(0);
   });
 });

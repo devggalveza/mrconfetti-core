@@ -8,7 +8,6 @@ import {
   deactivateStaffMember,
   getActiveVerifiedStaff,
   isStaffLifecycleError,
-  type StaffClient,
   type StaffRole,
 } from "../../../packages/db/src/staff/lifecycle";
 import {
@@ -26,6 +25,7 @@ import {
 } from "./helpers/staff";
 
 const DAY_MS = 86_400_000;
+type RawClient = TestDatabase["client"];
 const databases: TestDatabase[] = [];
 const roots: string[] = [];
 
@@ -54,13 +54,13 @@ const expectCode = async (action: Promise<unknown>, code: StaffInvitationErrorCo
   expect((caught as Error).message).not.toContain("digest");
 };
 
-const count = async (client: StaffClient, table: string, where = ""): Promise<number> => {
+const count = async (client: RawClient, table: string, where = ""): Promise<number> => {
   const result = await client.execute(`SELECT COUNT(*) AS total FROM ${table} ${where}`);
   return Number(result.rows[0]?.total ?? 0);
 };
 
 const row = async (
-  client: StaffClient,
+  client: RawClient,
   sql: string,
   args: Array<string | number> = [],
 ): Promise<Record<string, unknown> | undefined> => {
@@ -70,7 +70,7 @@ const row = async (
 };
 
 const expectRow = async (
-  client: StaffClient,
+  client: RawClient,
   sql: string,
   args: Array<string | number>,
   expected: Record<string, unknown>,
@@ -79,7 +79,7 @@ const expectRow = async (
 };
 
 const expectCount = async (
-  client: StaffClient,
+  client: RawClient,
   table: string,
   expected: number,
   where = "",
@@ -87,7 +87,7 @@ const expectCount = async (
   await expect(count(client, table, where)).resolves.toBe(expected);
 };
 
-const tableCounts = (client: StaffClient): Promise<number[]> =>
+const tableCounts = (client: RawClient): Promise<number[]> =>
   Promise.all([
     count(client, "staff_invitation"),
     count(client, "staff_invitation_role"),
@@ -100,7 +100,7 @@ const digestOf = (token: string): string => createHash("sha256").update(token).d
 
 const seedAdmin = async (database: TestDatabase): Promise<void> => {
   await seedUser(database.client, "admin-1", "admin1@example.test", true);
-  await bootstrapFirstAdministrator(database.client, { userId: "admin-1", now: 1_000 });
+  await bootstrapFirstAdministrator(database.db, { userId: "admin-1", now: 1_000 });
 };
 
 const create = (
@@ -112,7 +112,7 @@ const create = (
     now?: number;
   },
 ) =>
-  createStaffInvitation(database.client, {
+  createStaffInvitation(database.db, {
     actorUserId: input.actorUserId ?? "admin-1",
     email: input.email ?? "staff1@example.test",
     roles: (input.roles ?? ["sales"]) as readonly StaffRole[],
@@ -123,13 +123,13 @@ const accept = (
   database: TestDatabase,
   input: { token: string; userId: string; now?: number },
 ) =>
-  acceptStaffInvitation(database.client, {
+  acceptStaffInvitation(database.db, {
     token: input.token,
     userId: input.userId,
     now: input.now ?? 20_000,
   });
 
-const listRoles = async (client: StaffClient, userId: string): Promise<string[]> => {
+const listRoles = async (client: RawClient, userId: string): Promise<string[]> => {
   const result = await client.execute({
     sql: "SELECT role FROM staff_membership_role WHERE user_id = ? ORDER BY role",
     args: [userId],
@@ -289,7 +289,7 @@ describe("staff invitation acceptance", () => {
       [created.invitationId],
       { accepted_by_user_id: "staff-1", accepted_at: 20_000, revoked_at: null },
     );
-    await expect(getActiveVerifiedStaff(database.client, "staff-1")).resolves.toEqual({
+    await expect(getActiveVerifiedStaff(database.db, "staff-1")).resolves.toEqual({
       userId: "staff-1",
       active: true,
       roles: ["fulfillment", "sales"],
@@ -407,12 +407,12 @@ describe("staff invitation acceptance", () => {
       roles: ["sales"],
       now: 10_000,
     });
-    const clientA = database.open();
-    const clientB = database.open();
+    const dbA = database.openDb();
+    const dbB = database.openDb();
 
     const outcomes = await Promise.allSettled([
-      acceptStaffInvitation(clientA, { token: created.token, userId: "staff-1", now: 20_000 }),
-      acceptStaffInvitation(clientB, { token: created.token, userId: "staff-1", now: 20_001 }),
+      acceptStaffInvitation(dbA, { token: created.token, userId: "staff-1", now: 20_000 }),
+      acceptStaffInvitation(dbB, { token: created.token, userId: "staff-1", now: 20_001 }),
     ]);
 
     const fulfilled = outcomes.filter((outcome) => outcome.status === "fulfilled");
@@ -445,7 +445,7 @@ describe("staff invitation acceptance", () => {
       roles: ["administration"],
       now: 4_000,
     });
-    await deactivateStaffMember(database.client, {
+    await deactivateStaffMember(database.db, {
       actorUserId: "admin-1",
       targetUserId: "sales-1",
       now: 5_000,
@@ -563,7 +563,7 @@ describe("staff invitation acceptance", () => {
       roles: ["administration"],
       createdAt: 2_000,
     });
-    await deactivateStaffMember(database.client, { actorUserId: "admin-1", targetUserId: "admin-2", now: 5_000 });
+    await deactivateStaffMember(database.db, { actorUserId: "admin-1", targetUserId: "admin-2", now: 5_000 });
     const created = await create(database, { email: "admin2@example.test", roles: ["sales"], now: 7_000 });
     const accepted = await accept(database, { token: created.token, userId: "admin-2", now: 8_000 });
 
@@ -588,7 +588,7 @@ describe("staff invitation acceptance", () => {
       roles: ["administration"],
       createdAt: 2_000,
     });
-    await deactivateStaffMember(database.client, { actorUserId: "admin-1", targetUserId: "admin-2", now: 5_000 });
+    await deactivateStaffMember(database.db, { actorUserId: "admin-1", targetUserId: "admin-2", now: 5_000 });
     const created = await create(database, { email: "admin2@example.test", roles: ["sales"], now: 7_000 });
     await database.client.execute("DROP TRIGGER staff_membership_reactivation_roles");
     const baseline = await tableCounts(database.client);
@@ -600,6 +600,60 @@ describe("staff invitation acceptance", () => {
     await expect(tableCounts(database.client)).resolves.toEqual(baseline);
     await expect(listRoles(database.client, "admin-2")).resolves.toEqual(["administration"]);
     await expectRow(database.client, "SELECT active FROM staff_membership WHERE user_id = ?", ["admin-2"], { active: 0 });
+    await expectRow(
+      database.client,
+      "SELECT accepted_by_user_id, accepted_at FROM staff_invitation WHERE id = ?",
+      [created.invitationId],
+      { accepted_by_user_id: null, accepted_at: null },
+    );
+  });
+
+  it("maps trigger failures without exposing invitation parameters", async () => {
+    const database = await openDatabase();
+    await seedAdmin(database);
+    await seedUser(database.client, "staff-1", "secret.staff@example.test", true);
+    await database.client.execute(
+      "CREATE TRIGGER synthetic_invitation_failure BEFORE INSERT ON staff_invitation BEGIN SELECT RAISE(ABORT, 'synthetic invitation failure'); END",
+    );
+    let createError: unknown;
+    try {
+      await create(database, { email: "secret.staff@example.test", roles: ["sales"], now: 10_000 });
+    } catch (error) {
+      createError = error;
+    }
+    expect(createError).toBeInstanceOf(StaffLifecycleError);
+    expect(String((createError as { code?: unknown }).code)).toBe("PERSISTENCE_FAILED");
+    expect((createError as { cause?: unknown }).cause).toBeUndefined();
+    const createdRendered = `${String(createError)} ${JSON.stringify(createError)}`;
+    expect(createdRendered).not.toContain("secret.staff@example.test");
+    expect(createdRendered).not.toContain("token_digest");
+    expect(createdRendered).not.toContain("INSERT");
+    await database.client.execute("DROP TRIGGER synthetic_invitation_failure");
+
+    const created = await create(database, {
+      email: "secret.staff@example.test",
+      roles: ["sales"],
+      now: 10_000,
+    });
+    await database.client.execute(
+      "CREATE TRIGGER synthetic_accept_failure BEFORE UPDATE ON staff_invitation BEGIN SELECT RAISE(ABORT, 'synthetic acceptance failure'); END",
+    );
+    let acceptError: unknown;
+    try {
+      await accept(database, { token: created.token, userId: "staff-1", now: 20_000 });
+    } catch (error) {
+      acceptError = error;
+    }
+    expect(acceptError).toBeInstanceOf(StaffLifecycleError);
+    expect(String((acceptError as { code?: unknown }).code)).toBe("PERSISTENCE_FAILED");
+    expect((acceptError as { cause?: unknown }).cause).toBeUndefined();
+    const acceptedRendered = `${String(acceptError)} ${JSON.stringify(acceptError)}`;
+    expect(acceptedRendered).not.toContain(created.token);
+    expect(acceptedRendered).not.toContain(digestOf(created.token));
+    expect(acceptedRendered).not.toContain("secret.staff@example.test");
+    expect(acceptedRendered).not.toContain("staff-1");
+    expect(acceptedRendered).not.toContain("UPDATE");
+    await expectCount(database.client, "staff_membership", 0, "WHERE user_id = 'staff-1'");
     await expectRow(
       database.client,
       "SELECT accepted_by_user_id, accepted_at FROM staff_invitation WHERE id = ?",
