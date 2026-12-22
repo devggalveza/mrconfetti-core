@@ -128,6 +128,32 @@ export const CatalogProductListResponseSchema = z.array(CatalogProductResponseSc
 
 export type CatalogProductListResponse = z.infer<typeof CatalogProductListResponseSchema>;
 
+export const ListCatalogQuerySchema = z.object({
+  query: z
+    .string()
+    .trim()
+    .max(100)
+    .describe("Case-insensitive match on the product name")
+    .optional(),
+  includeArchived: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .describe("Include archived products, variants and presentations")
+    .optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .describe("Maximum number of products to return")
+    .optional(),
+  after: CatalogIdSchema.describe(
+    "Return products after this product id in listing order",
+  ).optional(),
+});
+
+export type ListCatalogQuery = z.infer<typeof ListCatalogQuerySchema>;
+
 export const CatalogErrorResponseSchema = z
   .object({
     message: z.string(),
@@ -251,6 +277,9 @@ export const listCatalogRoute = {
   path: "/api/catalog/products" as const,
   tags: ["Catalog"],
   security: [{ bearerAuth: [] }],
+  request: {
+    query: ListCatalogQuerySchema,
+  },
   responses: {
     200: {
       description: "Catalog products for the caller projection",

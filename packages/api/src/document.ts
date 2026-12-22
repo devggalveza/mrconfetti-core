@@ -231,12 +231,14 @@ type ContractParameter = {
   in: "path" | "query" | "header";
   required: boolean;
   schema: Record<string, unknown>;
+  description?: string;
 };
 
 type QueryParameterDefinition = {
   name: string;
   required?: boolean;
   schema: Record<string, unknown>;
+  description?: string;
 };
 
 type ContractOperation = {
@@ -394,12 +396,18 @@ function createContractOperation(
       required: true,
       schema: { type: "string", minLength: 1 },
     })),
-    ...queryParameters.map((parameter) => ({
-      name: parameter.name,
-      in: "query" as const,
-      required: parameter.required ?? false,
-      schema: parameter.schema,
-    })),
+    ...queryParameters.map((parameter) => {
+      const resolved: ContractParameter = {
+        name: parameter.name,
+        in: "query" as const,
+        required: parameter.required ?? false,
+        schema: parameter.schema,
+      };
+      if (parameter.description !== undefined) {
+        resolved.description = parameter.description;
+      }
+      return resolved;
+    }),
     ...headers.map((header) => ({
       name: header.name,
       in: "header" as const,
@@ -1090,7 +1098,28 @@ export function createOpenApiDocument() {
         [acceptStaffInvitationRoute.method]: createAcceptStaffInvitationOperation(),
       },
       [listCatalogRoute.path]: {
-        [listCatalogRoute.method]: createContractOperation(listCatalogRoute),
+        [listCatalogRoute.method]: createContractOperation(listCatalogRoute, [], [
+          {
+            name: "query",
+            schema: { type: "string", maxLength: 100 },
+            description: "Case-insensitive match on the product name",
+          },
+          {
+            name: "includeArchived",
+            schema: { type: "boolean" },
+            description: "Include archived products, variants and presentations",
+          },
+          {
+            name: "limit",
+            schema: { type: "integer", minimum: 1, maximum: 100 },
+            description: "Maximum number of products to return",
+          },
+          {
+            name: "after",
+            schema: { type: "string", minLength: 1 },
+            description: "Return products after this product id in listing order",
+          },
+        ]),
         [createCatalogProductRoute.method]: createContractOperation(createCatalogProductRoute),
       },
       [getCatalogProductRoute.path]: {

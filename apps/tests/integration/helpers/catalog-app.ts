@@ -20,6 +20,7 @@ import {
   updatePresentationPrices,
   updateProduct,
   updateVariant,
+  type CatalogClient,
 } from "../../../../packages/db/src/catalog/catalog";
 
 export const sessionFor = (userId: string | null): SessionLookup => async () =>
@@ -33,9 +34,9 @@ export const membershipFor = (roles: readonly StaffRole[]): StaffLookup => async
 
 export function createCatalogApp(
   database: CatalogTestDatabase,
-  options: { session?: SessionLookup; lookup?: StaffLookup } = {},
+  options: { client?: CatalogClient; session?: SessionLookup; lookup?: StaffLookup } = {},
 ) {
-  const client = database.client;
+  const client = options.client ?? database.client;
   return createApp({
     corsOrigin: "http://localhost:3001",
     auth: {
@@ -43,10 +44,10 @@ export function createCatalogApp(
       getSession: options.session ?? sessionFor(null),
     },
     getStaffMembership: options.lookup ?? membershipFor([]),
-    listCatalog: (projection) =>
+    listCatalog: (projection, input) =>
       projection === "administration"
-        ? listCatalogForAdministration(client)
-        : listCatalogForSales(client),
+        ? listCatalogForAdministration(client, input)
+        : listCatalogForSales(client, input),
     getProduct: (productId, projection) =>
       projection === "administration"
         ? getProductForAdministration(client, productId)

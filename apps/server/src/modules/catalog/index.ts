@@ -27,6 +27,7 @@ import {
   type CatalogErrorCode,
   type CatalogProjection,
   type CreateProductInput,
+  type ListCatalogInput,
   type ProductFor,
   type ProductView,
   type UnarchivePresentationInput,
@@ -48,6 +49,7 @@ import type { SessionLookup } from "../private";
 
 export type CatalogLister = (
   projection: CatalogProjection,
+  input?: ListCatalogInput,
 ) => Promise<Array<ProductFor<CatalogProjection>>>;
 
 export type CatalogProductReader = (
@@ -196,13 +198,25 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
       if (projection === null) {
         return c.json({ message: "Permission denied" }, 403);
       }
+      const query = c.req.valid("query");
       try {
-        const products = await listCatalog(projection);
+        const products = await listCatalog(projection, {
+          query: query.query,
+          includeArchived: query.includeArchived,
+          limit: query.limit,
+          after: query.after,
+        });
         return c.json(products, 200);
       } catch (error) {
         const mapped = mapCatalogError(error);
         return c.json({ message: mapped.message }, mapped.status);
       }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      return undefined;
     },
   );
 

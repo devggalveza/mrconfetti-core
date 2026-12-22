@@ -106,6 +106,14 @@ const ArchivePresentationSchema = z.object({
   presentationId: OpaqueIdSchema,
   now: TimestampSchema.optional(),
 });
+const ListCatalogSchema = z
+  .object({
+    query: z.string().trim().max(100).optional(),
+    includeArchived: z.boolean().optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    after: OpaqueIdSchema.optional(),
+  })
+  .optional();
 
 export type CreateProductInput = z.infer<typeof CreateProductSchema>;
 export type AddVariantInput = z.infer<typeof AddVariantSchema>;
@@ -120,6 +128,7 @@ export type ArchiveVariantInput = z.infer<typeof ArchiveVariantSchema>;
 export type UnarchiveVariantInput = ArchiveVariantInput;
 export type ArchivePresentationInput = z.infer<typeof ArchivePresentationSchema>;
 export type UnarchivePresentationInput = ArchivePresentationInput;
+export type ListCatalogInput = z.infer<typeof ListCatalogSchema>;
 
 export interface ProductView {
   id: string;
@@ -289,61 +298,180 @@ const ADMINISTRATION_PRESENTATION_COLUMNS =
 const SALES_PRESENTATION_COLUMNS =
   "p.id, p.variant_id, p.packaging_type, p.units_per_presentation, p.sold_only_complete, p.selling_price_centavos, p.archived_at, p.created_at, p.updated_at";
 
-const loadCatalog = async <P extends CatalogProjection>(
+const assembleCatalog = <P extends CatalogProjection>(
+  productRows: Row[],
+  variantRows: Row[],
+  presentationRows: Row[],
+  projection: P,
+): ProductFor<P>[] => {
+  const presentationsByVariant = new Map<string, SalesPresentationView[]>();
+  for (const row of presentationRows) {
+    const full = readPresentation(row);
+    const presentation = projection === "administration" ? full : withoutCost(full);
+    const list = presentationsByVariant.get(full.variantId) ?? [];
+    list.push(presentation);
+    presentationsByVariant.set(full.variantId, list);
+  }
+  const variantsByProduct = new Map<string, VariantView[]>();
+  for (const row of variantRows) {
+    const variant = readVariant(row);
+    const list = variantsByProduct.get(variant.productId) ?? [];
+    list.push(variant);
+    variantsByProduct.set(variant.productId, list);
+  }
+  const products = productRows.map((row) => {
+    const product = readProduct(row);
+    return {
+      ...product,
+      variants: (variantsByProduct.get(product.id) ?? []).map((variant) => ({
+        ...variant,
+        presentations: presentationsByVariant.get(variant.id) ?? [],
+      })),
+    };
+  });
+  return products as ProductFor<P>[];
+};
+
+const loadCatalogDetail = async <P extends CatalogProjection>(
   client: CatalogClient,
   projection: P,
-  productId?: string,
+  productId: string,
 ): Promise<ProductFor<P>[]> => {
   ensureReadable(client);
   try {
-    const args = productId ? [productId] : [];
     const productRows = await client.execute({
-      sql: productId
-        ? `SELECT ${PRODUCT_COLUMNS} FROM catalog_product WHERE id = ? ORDER BY created_at, id`
-        : `SELECT ${PRODUCT_COLUMNS} FROM catalog_product WHERE archived_at IS NULL ORDER BY created_at, id`,
-      args,
+      sql: `SELECT ${PRODUCT_COLUMNS} FROM catalog_product WHERE id = ? ORDER BY created_at, id`,
+      args: [productId],
     });
     const variantRows = await client.execute({
-      sql: productId
-        ? `SELECT ${VARIANT_COLUMNS} FROM catalog_variant WHERE product_id = ? ORDER BY created_at, id`
-        : `SELECT v.id, v.product_id, v.size, v.color, v.design, v.material, v.archived_at, v.created_at, v.updated_at FROM catalog_variant AS v JOIN catalog_product AS product ON product.id = v.product_id WHERE v.archived_at IS NULL AND product.archived_at IS NULL ORDER BY v.created_at, v.id`,
-      args,
+      sql: `SELECT ${VARIANT_COLUMNS} FROM catalog_variant WHERE product_id = ? ORDER BY created_at, id`,
+      args: [productId],
     });
     const presentationColumns = projection === "administration"
       ? ADMINISTRATION_PRESENTATION_COLUMNS
       : SALES_PRESENTATION_COLUMNS;
     const presentationRows = await client.execute({
-      sql: productId
-        ? `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id WHERE v.product_id = ? ORDER BY p.created_at, p.id`
-        : `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id JOIN catalog_product AS product ON product.id = v.product_id WHERE p.archived_at IS NULL AND v.archived_at IS NULL AND product.archived_at IS NULL ORDER BY p.created_at, p.id`,
-      args,
+      sql: `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id WHERE v.product_id = ? ORDER BY p.created_at, p.id`,
+      args: [productId],
     });
-    const presentationsByVariant = new Map<string, SalesPresentationView[]>();
-    for (const row of presentationRows.rows) {
-      const full = readPresentation(row);
-      const presentation = projection === "administration" ? full : withoutCost(full);
-      const list = presentationsByVariant.get(full.variantId) ?? [];
-      list.push(presentation);
-      presentationsByVariant.set(full.variantId, list);
+    return assembleCatalog(
+      productRows.rows,
+      variantRows.rows,
+      presentationRows.rows,
+      projection,
+    );
+  } catch (error) {
+    throw mapError(error);
+  }
+};
+
+const readListingPage = async <P extends CatalogProjection>(
+  client: CatalogClient,
+  projection: P,
+  includeArchived: boolean,
+  whereClause: string,
+  args: Array<string | number>,
+  limit: number | undefined,
+): Promise<ProductFor<P>[]> => {
+  const limitClause = limit !== undefined ? " LIMIT ?" : "";
+  const statementArgs = limit !== undefined ? [...args, limit] : args;
+  const pageSql = `SELECT id FROM catalog_product${whereClause} ORDER BY created_at, id${limitClause}`;
+  const productSql = `SELECT ${PRODUCT_COLUMNS} FROM catalog_product${whereClause} ORDER BY created_at, id${limitClause}`;
+  const variantSql = includeArchived
+    ? `SELECT ${VARIANT_COLUMNS} FROM catalog_variant WHERE product_id IN (${pageSql}) ORDER BY created_at, id`
+    : `SELECT v.id, v.product_id, v.size, v.color, v.design, v.material, v.archived_at, v.created_at, v.updated_at FROM catalog_variant AS v JOIN (${pageSql}) AS page ON page.id = v.product_id WHERE v.archived_at IS NULL ORDER BY v.created_at, v.id`;
+  const presentationColumns = projection === "administration"
+    ? ADMINISTRATION_PRESENTATION_COLUMNS
+    : SALES_PRESENTATION_COLUMNS;
+  const presentationSql = includeArchived
+    ? `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id WHERE v.product_id IN (${pageSql}) ORDER BY p.created_at, p.id`
+    : `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id JOIN (${pageSql}) AS page ON page.id = v.product_id WHERE p.archived_at IS NULL AND v.archived_at IS NULL ORDER BY p.created_at, p.id`;
+  const resultSets = await client.batch(
+    [
+      { sql: productSql, args: statementArgs },
+      { sql: variantSql, args: statementArgs },
+      { sql: presentationSql, args: statementArgs },
+    ],
+    "read",
+  );
+  return assembleCatalog(
+    resultSets[0]?.rows ?? [],
+    resultSets[1]?.rows ?? [],
+    resultSets[2]?.rows ?? [],
+    projection,
+  );
+};
+
+const loadCatalogListing = async <P extends CatalogProjection>(
+  client: CatalogClient,
+  projection: P,
+  input?: ListCatalogInput,
+): Promise<ProductFor<P>[]> => {
+  const data = parseInput(ListCatalogSchema, input);
+  const query = data?.query !== undefined && data.query.length > 0 ? data.query : undefined;
+  const includeArchived = data?.includeArchived ?? false;
+  const limit = data?.limit;
+  const after = data?.after;
+  ensureReadable(client);
+  try {
+    let anchor: { createdAt: number; id: string } | null = null;
+    if (after !== undefined) {
+      const anchorResult = await client.execute({
+        sql: "SELECT id, created_at FROM catalog_product WHERE id = ?",
+        args: [after],
+      });
+      const anchorRow = anchorResult.rows[0];
+      if (!anchorRow) throw new CatalogError("INVALID_INPUT");
+      anchor = { createdAt: Number(anchorRow.created_at), id: String(anchorRow.id) };
     }
-    const variantsByProduct = new Map<string, VariantView[]>();
-    for (const row of variantRows.rows) {
-      const variant = readVariant(row);
-      const list = variantsByProduct.get(variant.productId) ?? [];
-      list.push(variant);
-      variantsByProduct.set(variant.productId, list);
+    const productWhere: string[] = [];
+    const productArgs: Array<string | number> = [];
+    if (!includeArchived) productWhere.push("archived_at IS NULL");
+    if (anchor !== null) {
+      productWhere.push("(created_at > ? OR (created_at = ? AND id > ?))");
+      productArgs.push(anchor.createdAt, anchor.createdAt, anchor.id);
     }
-    const products = productRows.rows.map((row) => {
-      const product = readProduct(row);
-      return {
-        ...product,
-        variants: (variantsByProduct.get(product.id) ?? []).map((variant) => ({
-          ...variant,
-          presentations: presentationsByVariant.get(variant.id) ?? [],
-        })),
-      };
-    });
-    return products as ProductFor<P>[];
+    const whereClause = productWhere.length > 0 ? ` WHERE ${productWhere.join(" AND ")}` : "";
+    const foldedQuery = query?.toLowerCase();
+    if (foldedQuery === undefined) {
+      return readListingPage(
+        client,
+        projection,
+        includeArchived,
+        whereClause,
+        productArgs,
+        limit,
+      );
+    }
+    const archivePrefix = includeArchived ? "" : "archived_at IS NULL AND ";
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const candidates = await client.execute({
+        sql: `SELECT id, name FROM catalog_product${whereClause} ORDER BY created_at, id`,
+        args: productArgs,
+      });
+      const matchingIds = candidates.rows
+        .filter((row) => String(row.name).toLowerCase().includes(foldedQuery))
+        .map((row) => String(row.id));
+      const pageIds = limit === undefined ? matchingIds : matchingIds.slice(0, limit);
+      if (pageIds.length === 0) return assembleCatalog([], [], [], projection);
+      const placeholders = pageIds.map(() => "?").join(", ");
+      const pageWhereClause = ` WHERE ${archivePrefix}id IN (${placeholders})`;
+      const page = await readListingPage(
+        client,
+        projection,
+        includeArchived,
+        pageWhereClause,
+        pageIds,
+        undefined,
+      );
+      const stable =
+        page.length === pageIds.length &&
+        page.every((product) => product.name.toLowerCase().includes(foldedQuery));
+      if (stable) return page;
+      if (attempt < 2) continue;
+      throw new CatalogError("CONCURRENCY_CONFLICT");
+    }
+    return [];
   } catch (error) {
     throw mapError(error);
   }
@@ -760,19 +888,22 @@ export const unarchivePresentation = async (
   });
 };
 
-export const listCatalogForSales = (client: CatalogClient): Promise<ProductFor<"sales">[]> =>
-  loadCatalog(client, "sales");
+export const listCatalogForSales = (
+  client: CatalogClient,
+  input?: ListCatalogInput,
+): Promise<ProductFor<"sales">[]> => loadCatalogListing(client, "sales", input);
 
 export const listCatalogForAdministration = (
   client: CatalogClient,
-): Promise<ProductFor<"administration">[]> => loadCatalog(client, "administration");
+  input?: ListCatalogInput,
+): Promise<ProductFor<"administration">[]> => loadCatalogListing(client, "administration", input);
 
 export const getProductForSales = async (
   client: CatalogClient,
   productId: string,
 ): Promise<ProductFor<"sales"> | null> => {
   const id = parseInput(OpaqueIdSchema, productId);
-  const [product] = await loadCatalog(client, "sales", id);
+  const [product] = await loadCatalogDetail(client, "sales", id);
   return product ?? null;
 };
 
@@ -781,6 +912,6 @@ export const getProductForAdministration = async (
   productId: string,
 ): Promise<ProductFor<"administration"> | null> => {
   const id = parseInput(OpaqueIdSchema, productId);
-  const [product] = await loadCatalog(client, "administration", id);
+  const [product] = await loadCatalogDetail(client, "administration", id);
   return product ?? null;
 };
