@@ -95,7 +95,7 @@ Tablas: `inventory_stock_movement` (libro de movimientos de solo agregado con re
 | `packages/db/src/customers/schema.ts` | Esquema Drizzle tipado de las tablas de clientes. |
 | `packages/db/src/customers/customers.ts` | Operaciones de dominio con validación Zod, transacciones explícitas, `PRAGMA foreign_keys` y códigos de error tipados. |
 
-Tablas: `customer` (tipo `individual` o `business`, nombre, teléfono opcional, identificación fiscal y archivo lógico) y `customer_delivery_address` (varias direcciones de entrega por cliente, con `departamento` y `municipio` como texto libre). La identificación fiscal es un NIT en texto recortado o `consumidor_final` sin NIT; no se valida el dígito verificador ni se impone unicidad sobre nombre, teléfono o NIT. Las referencias usan `ON DELETE RESTRICT`. Los clientes y direcciones se archivan con marca de tiempo en lugar de borrarse; el archivo es una decisión técnica, no una política de retención confirmada. Las listas se limitan a un máximo de 100 filas y se ordenan por creación e identificador. No hay vínculo con cuentas de la tienda ni con `user`. Los datos obligatorios y la asociación de direcciones a invitados siguen pendientes.
+Tablas: `customer` (tipo `individual` o `business`, nombre, teléfono opcional, identificación fiscal y archivo lógico) y `customer_delivery_address` (varias direcciones de entrega por cliente, con `departamento` y `municipio` como texto libre). La identificación fiscal es un NIT en texto recortado o `consumidor_final` sin NIT; no se valida el dígito verificador ni se impone unicidad sobre nombre, teléfono o NIT. Las referencias usan `ON DELETE RESTRICT`. Los clientes y direcciones se archivan con marca de tiempo en lugar de borrarse; el archivo es reversible —desarchivar limpia solo la marca propia ([P108](07-historial-preguntas.md#p108))— y es una decisión técnica, no una política de retención confirmada. Actualizar un cliente archivado, agregar o actualizar direcciones de un cliente archivado y desarchivar una dirección de un cliente archivado se rechazan con 409; archivar una dirección de un cliente archivado sigue permitido como limpieza idempotente. Las listas se limitan a un máximo de 100 filas y se ordenan por creación e identificador. No hay vínculo con cuentas de la tienda ni con `user`. Los datos obligatorios y la asociación de direcciones a invitados siguen pendientes.
 
 ## Mapeo a SQLite (estado actual)
 
@@ -155,7 +155,7 @@ Reglas técnicas acordadas en el ejemplo:
 | Políticas comerciales | La persistencia de catálogo, inventario y clientes está implementada como desarrollo aislado; pedidos, compras, precios y ventas siguen pendientes; estas convenciones no fijan reglas de negocio. |
 | Redondeo | **Pendiente.** `decimalStringToCentavos` no redondea: rechaza más de dos decimales. Las fórmulas y el redondeo de precios siguen abiertos ([Compras y precios](06-compras-precios.md)). |
 | Zona horaria | **Pendiente.** Se guardan instantes UTC y fechas de calendario sin zona; no hay regla confirmada sobre la zona horaria de negocio (vencimientos, cortes diarios ni reservas). |
-| Reglas de borrado | **Pendiente en general.** El catálogo tiene archivo reversible que no borra datos ([P107](07-historial-preguntas.md#p107)); no hay política confirmada de borrado lógico, retención o histórico para el resto de los datos comerciales. `ON DELETE RESTRICT` es solo el comportamiento del ejemplo aislado. |
+| Reglas de borrado | **Pendiente en general.** El catálogo y los clientes y direcciones tienen archivo reversible que no borra datos ([P107](07-historial-preguntas.md#p107), [P108](07-historial-preguntas.md#p108)); no hay política confirmada de borrado lógico, retención o histórico para el resto de los datos comerciales. `ON DELETE RESTRICT` es solo el comportamiento del ejemplo aislado. |
 
 ## Pruebas que sostienen estas reglas
 
@@ -170,7 +170,7 @@ Reglas técnicas acordadas en el ejemplo:
 | `apps/tests/integration/inventory-schema.test.ts` | Migración aislada del inventario: preservación, paridad Drizzle/SQL, restricciones `check`, clave de idempotencia única y claves foráneas `RESTRICT` en SQLite `:memory:` |
 | `apps/tests/integration/inventory-movements.test.ts` | Dominio del inventario sobre SQLite temporal: libro de movimientos, existencias derivadas, invariantes, idempotencia por clave y reintentos concurrentes |
 | `apps/tests/integration/customers-schema.test.ts` | Migración aislada de clientes: preservación, paridad Drizzle/SQL, `check`, reglas de NIT o consumidor final, referencias `RESTRICT` y ausencia de unicidad no confirmada en SQLite `:memory:` |
-| `apps/tests/integration/customers-records.test.ts` | Dominio de clientes sobre SQLite temporal: personas y empresas, consumidor final y NIT, varias direcciones, archivo, búsqueda acotada por nombre, teléfono o NIT, validación Zod y límites |
+| `apps/tests/integration/customers-records.test.ts` | Dominio de clientes sobre SQLite temporal: personas y empresas, consumidor final y NIT, varias direcciones, archivo reversible, rechazo de ediciones y desarchivos sobre clientes archivados, búsqueda acotada por nombre, teléfono o NIT, validación Zod y límites |
 
 Se ejecutan con `bun run --cwd apps/tests test` (Vitest).
 
