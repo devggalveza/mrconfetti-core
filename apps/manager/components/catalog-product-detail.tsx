@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { ProductNameForm } from "@/components/catalog-edit-forms";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import {
   AddCatalogVariantForm,
@@ -109,6 +110,11 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
     setAttempt((value) => value + 1);
   }
 
+  function handleNotFound() {
+    setState({ phase: "not-found" });
+    setRefreshState("idle");
+  }
+
   return (
     <section aria-labelledby="product-title" className="space-y-6">
       <Link href="/catalogo" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
@@ -157,6 +163,14 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
             {state.product.name}
           </h1>
           {canManage ? (
+            <ProductNameForm
+              product={state.product}
+              disabled={refreshState !== "idle"}
+              onChanged={reloadProduct}
+              onNotFound={handleNotFound}
+            />
+          ) : null}
+          {canManage ? (
             <AddCatalogVariantForm productId={state.product.id} onChanged={reloadProduct} />
           ) : null}
           {state.product.variants.length === 0 ? (
@@ -171,7 +185,9 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
                   variant={variant}
                   canManage={canManage}
                   canReadCosts={canReadCosts}
+                  disabled={refreshState !== "idle"}
                   onChanged={reloadProduct}
+                  onNotFound={handleNotFound}
                 />
               ))}
             </div>

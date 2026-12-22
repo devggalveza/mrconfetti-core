@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { PresentationEditForm, VariantAttributesForm } from "@/components/catalog-edit-forms";
 import { CatalogFormAlert, CatalogUncertainResult } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import {
@@ -318,7 +319,7 @@ function AddCatalogPresentationForm({
           className="size-4 rounded border border-input accent-primary"
         />
         <label htmlFor={soldOnlyId} className={LABEL_CLASS}>
-          Solo venta completa
+          Se vende completo
         </label>
       </div>
       <Button type="submit" variant="outline" size="sm" disabled={submitting}>
@@ -331,10 +332,12 @@ function AddCatalogPresentationForm({
 function PresentationPriceEditor({
   presentation,
   canReadCosts,
+  disabled,
   onChanged,
 }: {
   presentation: CatalogPresentationResponse;
   canReadCosts: boolean;
+  disabled: boolean;
   onChanged: () => void;
 }) {
   const router = useRouter();
@@ -345,6 +348,7 @@ function PresentationPriceEditor({
   const [costInput, setCostInput] = useState("");
   const [errors, setErrors] = useState<{ selling?: string; cost?: string; form?: string }>({});
   const [submitting, setSubmitting] = useState(false);
+  const locked = submitting || disabled;
 
   const currentCost = presentationCost(presentation, canReadCosts);
 
@@ -359,7 +363,7 @@ function PresentationPriceEditor({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) {
+    if (locked || submitting) {
       return;
     }
     const nextErrors: { selling?: string; cost?: string; form?: string } = {};
@@ -427,7 +431,7 @@ function PresentationPriceEditor({
 
   if (!editing) {
     return (
-      <Button type="button" variant="outline" size="sm" onClick={openEditor}>
+      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={openEditor}>
         Editar precios
       </Button>
     );
@@ -448,7 +452,7 @@ function PresentationPriceEditor({
             inputMode="decimal"
             autoComplete="off"
             value={sellingInput}
-            disabled={submitting}
+            disabled={locked}
             aria-invalid={errors.selling ? "true" : undefined}
             aria-describedby={errors.selling ? `selling-${presentation.id}-error` : undefined}
             onChange={(event) => setSellingInput(event.target.value)}
@@ -472,7 +476,7 @@ function PresentationPriceEditor({
               inputMode="decimal"
               autoComplete="off"
               value={costInput}
-              disabled={submitting}
+              disabled={locked}
               aria-invalid={errors.cost ? "true" : undefined}
               aria-describedby={errors.cost ? `cost-${presentation.id}-error` : undefined}
               onChange={(event) => setCostInput(event.target.value)}
@@ -487,7 +491,7 @@ function PresentationPriceEditor({
         ) : null}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={submitting}>
+        <Button type="submit" size="sm" disabled={locked}>
           {submitting ? "Guardando…" : "Guardar precios"}
         </Button>
         <Button
@@ -508,12 +512,16 @@ export function CatalogVariantCard({
   variant,
   canManage,
   canReadCosts,
+  disabled,
   onChanged,
+  onNotFound,
 }: {
   variant: CatalogVariantResponse;
   canManage: boolean;
   canReadCosts: boolean;
+  disabled: boolean;
   onChanged: () => void;
+  onNotFound: () => void;
 }) {
   const attributes = [
     variant.size ? `Talla: ${variant.size}` : null,
@@ -527,6 +535,14 @@ export function CatalogVariantCard({
       <h2 id={`variant-${variant.id}-title`} className="font-semibold">
         {attributes.length > 0 ? attributes.join(" · ") : "Variante sin atributos"}
       </h2>
+      {canManage ? (
+        <VariantAttributesForm
+          variant={variant}
+          disabled={disabled}
+          onChanged={onChanged}
+          onNotFound={onNotFound}
+        />
+      ) : null}
       {variant.presentations.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           Esta variante todavía no tiene presentaciones.
@@ -545,7 +561,7 @@ export function CatalogVariantCard({
                   {packagingLabel} · {presentation.unitsPerPresentation} unidades
                 </p>
                 <p className="mt-1 text-muted-foreground">
-                  Venta solo completa: {presentation.soldOnlyComplete ? "Sí" : "No"}
+                  Se vende completo: {presentation.soldOnlyComplete ? "Sí" : "No"}
                 </p>
                 <p className="mt-1">
                   {presentation.sellingPriceCentavos === null
@@ -558,9 +574,18 @@ export function CatalogVariantCard({
                   </p>
                 ) : null}
                 {canManage ? (
+                  <PresentationEditForm
+                    presentation={presentation}
+                    disabled={disabled}
+                    onChanged={onChanged}
+                    onNotFound={onNotFound}
+                  />
+                ) : null}
+                {canManage ? (
                   <PresentationPriceEditor
                     presentation={presentation}
                     canReadCosts={canReadCosts}
+                    disabled={disabled}
                     onChanged={onChanged}
                   />
                 ) : null}

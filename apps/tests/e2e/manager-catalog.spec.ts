@@ -38,6 +38,31 @@ function deferred() {
   return { promise, resolve };
 }
 
+async function openProductEditor(page: Page) {
+  await page.getByRole("button", { name: "Editar producto" }).click();
+  return page.getByRole("form", { name: "Editar producto" });
+}
+
+function seedVariantCard(page: Page) {
+  return page.locator("article", { hasText: "Talla: #5" });
+}
+
+async function openVariantEditor(page: Page) {
+  const card = seedVariantCard(page);
+  await card.getByRole("button", { name: "Editar variante" }).click();
+  return card.getByRole("form", { name: "Editar variante" });
+}
+
+function seedPresentationItem(page: Page) {
+  return page.locator("li", { hasText: "Empaque cerrado" });
+}
+
+async function openPresentationEditor(page: Page) {
+  const item = seedPresentationItem(page);
+  await item.getByRole("button", { name: "Editar presentación" }).click();
+  return item.getByRole("form", { name: "Editar presentación" });
+}
+
 async function patchBodies(page: Page): Promise<unknown[]> {
   const log = await page.evaluate(() => window.__catalogFetchLog ?? []);
   return log
@@ -193,6 +218,441 @@ test("manages variants, presentations and prices with duplicate and validation f
   expect(api.products[0]?.variants).toHaveLength(2);
 });
 
+test("edits product name, variant attributes and presentation packaging with absolute PATCH bodies", async ({ page }) => {
+  const api = await openCatalogApi(page, { profile: ADMIN });
+
+  await page.goto("/catalogo/product-1");
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+
+  const productForm = await openProductEditor(page);
+  await productForm.getByLabel("Nombre del producto").fill("Globo premium");
+  await productForm.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(page.getByRole("heading", { name: "Globo premium" })).toBeVisible();
+  expect(api.products[0]?.name).toBe("Globo premium");
+
+  const variantForm = await openVariantEditor(page);
+  await variantForm.getByLabel("Talla").fill("");
+  await variantForm.getByLabel("Color").fill("Azul");
+  await variantForm.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(page.locator("article", { hasText: "Color: Azul" })).toBeVisible();
+  expect(api.products[0]?.variants[0]).toMatchObject({
+    size: null,
+    color: "Azul",
+    design: "Liso",
+    material: "Látex",
+  });
+
+  const presentationForm = await openPresentationEditor(page);
+  await presentationForm.getByLabel("Tipo de presentación").selectOption("loose_units");
+  await presentationForm.getByLabel("Unidades por presentación").fill("50");
+  await presentationForm.getByLabel("Se vende completo").check();
+  await presentationForm.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(page.getByText("Unidades sueltas · 50 unidades")).toBeVisible();
+  await expect(page.getByText("Se vende completo: Sí")).toBeVisible();
+  expect(api.products[0]?.variants[0]?.presentations[0]).toMatchObject({
+    packagingType: "loose_units",
+    unitsPerPresentation: 50,
+    soldOnlyComplete: true,
+  });
+
+  const log = await api.fetchLog();
+  const patches = log
+    .filter((entry) => entry.method === "PATCH")
+    .map((entry) => ({
+      url: entry.url,
+      body: entry.body ? JSON.parse(entry.body) : null,
+    }));
+  expect(patches).toContainEqual({
+    url: expect.stringContaining("/api/catalog/products/product-1"),
+    body: { name: "Globo premium" },
+  });
+  expect(patches).toContainEqual({
+    url: expect.stringContaining("/api/catalog/variants/variant-1"),
+    body: { size: null, color: "Azul", design: "Liso", material: "Látex" },
+  });
+  expect(patches).toContainEqual({
+    url: expect.stringContaining("/api/catalog/presentations/presentation-1"),
+    body: {
+      packagingType: "loose_units",
+      unitsPerPresentation: 50,
+      soldOnlyComplete: true,
+    },
+  });
+});
+
+test("validates product edit and retries the same body after ambiguous and invalid failures", async ({ page }) => {
+  const api = await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { productUpdateFailures: [503, 400] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const form = await openProductEditor(page);
+  await form.getByLabel("Nombre del producto").fill("");
+  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(form.getByText("Ingresá un nombre para el producto.")).toBeVisible();
+
+  await form.getByLabel("Nombre del producto").fill("Globo nuevo");
+  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "No pudimos guardar el nombre del producto. Intentá nuevamente." }),
+  ).toBeVisible();
+  await expect(page.getByText(/No pudimos confirmar si se guardó/)).toHaveCount(0);
+
+  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "Revisá el nombre del producto." }),
+  ).toBeVisible();
+
+  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(page.getByRole("heading", { name: "Globo nuevo" })).toBeVisible();
+  const bodies = (await api.fetchLog())
+    .filter((entry) => entry.method === "PATCH" && entry.url.includes("/api/catalog/products/product-1"))
+    .map((entry) => entry.body);
+  expect(bodies).toEqual([
+    JSON.stringify({ name: "Globo nuevo" }),
+    JSON.stringify({ name: "Globo nuevo" }),
+    JSON.stringify({ name: "Globo nuevo" }),
+  ]);
+});
+
+test("maps product edit denial and neutral conflict feedback then allows retry", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { productUpdateFailures: [403, 409] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const form = await openProductEditor(page);
+  await form.getByLabel("Nombre del producto").fill("Globo nuevo");
+  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "No tenés permiso para editar productos." }),
+  ).toBeVisible();
+
+  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
+  ).toBeVisible();
+
+  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(page.getByRole("heading", { name: "Globo nuevo" })).toBeVisible();
+});
+
+test("maps product edit 404 to the not found state", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { productUpdateFailures: [404] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const form = await openProductEditor(page);
+  await form.getByLabel("Nombre del producto").fill("Globo nuevo");
+  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(page.getByText("No encontramos el producto solicitado.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toHaveCount(0);
+});
+
+test("redirects to login on a product edit 401", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { productUpdateFailures: [401] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const form = await openProductEditor(page);
+  await form.getByLabel("Nombre del producto").fill("Globo nuevo");
+  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+});
+
+test("validates and maps variant edit failures with ambiguous retry", async ({ page }) => {
+  const api = await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { variantUpdateFailures: [503, 400, 403, { status: 409, message: "Conflict" }] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const form = await openVariantEditor(page);
+  const color = form.getByLabel("Color");
+  await color.fill("Azul");
+  await form.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "No pudimos guardar la variante. Intentá nuevamente." }),
+  ).toBeVisible();
+  await expect(page.getByText(/No pudimos confirmar si se guardó/)).toHaveCount(0);
+
+  await form.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "Revisá los datos de la variante." }),
+  ).toBeVisible();
+
+  await form.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "No tenés permiso para editar variantes." }),
+  ).toBeVisible();
+
+  await form.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
+  ).toBeVisible();
+
+  await form.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(page.locator("article", { hasText: "Color: Azul" })).toBeVisible();
+  const bodies = (await api.fetchLog())
+    .filter((entry) => entry.method === "PATCH" && entry.url.includes("/api/catalog/variants/variant-1"))
+    .map((entry) => entry.body);
+  expect(new Set(bodies).size).toBe(1);
+  expect(bodies[0]).toBe(
+    JSON.stringify({ size: "#5", color: "Azul", design: "Liso", material: "Látex" }),
+  );
+});
+
+test("keeps duplicate variant and presentation conflicts on their specific copy", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    products: [
+      {
+        id: "product-1",
+        name: "Globo metálico",
+        archivedAt: null,
+        createdAt: 1000,
+        updatedAt: 1000,
+        variants: [
+          {
+            id: "variant-1",
+            productId: "product-1",
+            size: "#5",
+            color: "Rojo",
+            design: "Liso",
+            material: "Látex",
+            archivedAt: null,
+            createdAt: 1100,
+            updatedAt: 1100,
+            presentations: [
+              {
+                id: "presentation-1",
+                variantId: "variant-1",
+                packagingType: "closed_packaging",
+                unitsPerPresentation: 100,
+                soldOnlyComplete: false,
+                sellingPriceCentavos: 500,
+                costCentavos: 300,
+                archivedAt: null,
+                createdAt: 1200,
+                updatedAt: 1300,
+              },
+            ],
+          },
+          {
+            id: "variant-2",
+            productId: "product-1",
+            size: "#7",
+            color: "Azul",
+            design: "Liso",
+            material: "Látex",
+            archivedAt: null,
+            createdAt: 1400,
+            updatedAt: 1400,
+            presentations: [],
+          },
+        ],
+      },
+    ],
+    failures: {
+      variantUpdateFailures: [
+        { status: 409, message: "Catalog variant combination already exists for product" },
+      ],
+      presentationUpdateFailures: [
+        { status: 409, message: "Catalog presentation combination already exists for variant" },
+      ],
+    },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const variantForm = await openVariantEditor(page);
+  await variantForm.getByLabel("Talla").fill("#7");
+  await variantForm.getByLabel("Color").fill("Azul");
+  await variantForm.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(
+    variantForm
+      .getByRole("alert")
+      .filter({ hasText: "Ya existe una variante con esa combinación para este producto." }),
+  ).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+  const presentationForm = await openPresentationEditor(page);
+  await presentationForm.getByLabel("Unidades por presentación").fill("200");
+  await presentationForm.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(
+    presentationForm
+      .getByRole("alert")
+      .filter({ hasText: "Ya existe una presentación con esa combinación para esta variante." }),
+  ).toBeVisible();
+});
+
+test("validates presentation packaging edit and maps ambiguous and invalid failures", async ({ page }) => {
+  const api = await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { presentationUpdateFailures: [503, 400] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const form = await openPresentationEditor(page);
+  await form.getByLabel("Unidades por presentación").fill("0");
+  await form.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(form.getByText("Ingresá una cantidad de unidades mayor a 0.")).toBeVisible();
+  expect((await api.fetchLog()).filter((entry) => entry.method === "PATCH")).toHaveLength(0);
+
+  await form.getByLabel("Unidades por presentación").fill("50");
+  await form.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "No pudimos guardar la presentación. Intentá nuevamente." }),
+  ).toBeVisible();
+  await expect(page.getByText(/No pudimos confirmar si se guardó/)).toHaveCount(0);
+
+  await form.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "Revisá los datos de la presentación." }),
+  ).toBeVisible();
+
+  await form.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(page.getByText("Empaque cerrado · 50 unidades")).toBeVisible();
+  const bodies = (await api.fetchLog())
+    .filter((entry) => entry.method === "PATCH" && entry.url.includes("/api/catalog/presentations/presentation-1"))
+    .map((entry) => entry.body);
+  expect(new Set(bodies).size).toBe(1);
+  expect(bodies[0]).toBe(
+    JSON.stringify({
+      packagingType: "closed_packaging",
+      unitsPerPresentation: 50,
+      soldOnlyComplete: false,
+    }),
+  );
+});
+
+test("maps presentation edit stock movement conflict and other failures", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    presentationsWithStockMovements: ["presentation-1"],
+    failures: {
+      presentationUpdateFailures: [403, { status: 409, message: "Conflict" }],
+    },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const form = await openPresentationEditor(page);
+  await form.getByLabel("Tipo de presentación").selectOption("loose_units");
+  await form.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "No tenés permiso para editar presentaciones." }),
+  ).toBeVisible();
+
+  await form.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
+  ).toBeVisible();
+
+  await form.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(
+    form
+      .getByRole("alert")
+      .filter({
+        hasText:
+          "La presentación ya tiene movimientos de stock; para cambiar el empaque o las unidades creá una nueva presentación.",
+      }),
+  ).toBeVisible();
+});
+
+test("maps variant and presentation edit 404 to the not found state", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { variantUpdateFailures: [404], presentationUpdateFailures: [404] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const variantForm = await openVariantEditor(page);
+  await variantForm.getByLabel("Color").fill("Azul");
+  await variantForm.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(page.getByText("No encontramos el producto solicitado.")).toBeVisible();
+
+  await page.goto("/catalogo/product-1");
+  const presentationForm = await openPresentationEditor(page);
+  await presentationForm.getByLabel("Unidades por presentación").fill("50");
+  await presentationForm.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(page.getByText("No encontramos el producto solicitado.")).toBeVisible();
+});
+
+test("redirects to login on variant edit 401", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { variantUpdateFailures: [401] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const form = await openVariantEditor(page);
+  await form.getByLabel("Color").fill("Azul");
+  await form.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+});
+
+test("redirects to login on presentation edit 401", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { presentationUpdateFailures: [401] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  const form = await openPresentationEditor(page);
+  await form.getByLabel("Unidades por presentación").fill("50");
+  await form.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+});
+
+test("locks catalog edit actions while the post-mutation reload is pending", async ({ page }) => {
+  const productGate = deferred();
+  const variantGate = deferred();
+  const presentationGate = deferred();
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    productGetGates: [undefined, productGate.promise, variantGate.promise, presentationGate.promise],
+  });
+
+  await page.goto("/catalogo/product-1");
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+
+  const productForm = await openProductEditor(page);
+  await productForm.getByLabel("Nombre del producto").fill("Globo premium");
+  await productForm.getByRole("button", { name: "Guardar nombre" }).click();
+  await expect(page.getByRole("button", { name: "Editar producto" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Editar variante" })).toBeDisabled();
+  productGate.resolve();
+  await expect(page.getByRole("heading", { name: "Globo premium" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar producto" })).toBeEnabled();
+
+  const variantForm = await openVariantEditor(page);
+  await variantForm.getByLabel("Color").fill("Azul");
+  await variantForm.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(page.getByRole("button", { name: "Editar variante" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Editar presentación" })).toBeDisabled();
+  variantGate.resolve();
+  await expect(page.locator("article", { hasText: "Color: Azul" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar variante" })).toBeEnabled();
+
+  const presentationForm = await openPresentationEditor(page);
+  await presentationForm.getByLabel("Unidades por presentación").fill("50");
+  await presentationForm.getByRole("button", { name: "Guardar presentación" }).click();
+  await expect(page.getByRole("button", { name: "Editar presentación" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Editar variante" })).toBeDisabled();
+  presentationGate.resolve();
+  await expect(page.getByText("Empaque cerrado · 50 unidades")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar presentación" })).toBeEnabled();
+});
+
 test("views detail read-only for sales without sending or showing costs", async ({ page }) => {
   await openCatalogApi(page, { profile: SALES });
 
@@ -201,6 +661,9 @@ test("views detail read-only for sales without sending or showing costs", async 
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
   await expect(page.getByText("Precio de venta: Q 5.00")).toBeVisible();
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar producto" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Agregar presentación" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);

@@ -41,15 +41,21 @@ type MockProduct = {
   variants: MockVariant[];
 };
 
-type MockFailure = number | null;
+export type MockCatalogFailure =
+  | number
+  | null
+  | { status: number; message?: string; apply?: boolean };
 
 export type MockCatalogSequence = {
-  listFailures?: MockFailure[];
-  getFailures?: MockFailure[];
-  createFailures?: MockFailure[];
-  variantFailures?: MockFailure[];
-  presentationFailures?: MockFailure[];
-  pricesFailures?: MockFailure[];
+  listFailures?: MockCatalogFailure[];
+  getFailures?: MockCatalogFailure[];
+  createFailures?: MockCatalogFailure[];
+  variantFailures?: MockCatalogFailure[];
+  presentationFailures?: MockCatalogFailure[];
+  pricesFailures?: MockCatalogFailure[];
+  productUpdateFailures?: MockCatalogFailure[];
+  variantUpdateFailures?: MockCatalogFailure[];
+  presentationUpdateFailures?: MockCatalogFailure[];
 };
 
 export type MockCatalogOptions = {
@@ -61,6 +67,7 @@ export type MockCatalogOptions = {
   sessionGate?: Promise<void>;
   stallCreate?: boolean;
   productGetGates?: (Promise<void> | undefined)[];
+  presentationsWithStockMovements?: string[];
 };
 
 export type CatalogFetchLogEntry = {
@@ -194,19 +201,48 @@ function projectProduct(product: MockProduct, includeCost: boolean) {
   };
 }
 
-function nextFailure(sequence: MockFailure[] | undefined): number | null {
+function nextFailure(sequence: MockCatalogFailure[] | undefined): MockCatalogFailure {
   if (!sequence || sequence.length === 0) {
     return null;
   }
   return sequence.shift() ?? null;
 }
 
-async function fulfillFailure(route: Route, status: number) {
-  await fulfillJson(
-    route,
-    status,
-    status === 403 ? { message: "Permission denied" } : { message: "Temporary failure" },
-  );
+function defaultErrorMessage(status: number): string {
+  if (status === 400) {
+    return "Invalid request";
+  }
+  if (status === 401) {
+    return "Authentication required";
+  }
+  if (status === 403) {
+    return "Permission denied";
+  }
+  if (status === 404) {
+    return "Catalog record not found";
+  }
+  if (status === 409) {
+    return "Conflict";
+  }
+  return "Temporary failure";
+}
+
+function statusOf(failure: Exclude<MockCatalogFailure, null>): number {
+  return typeof failure === "number" ? failure : failure.status;
+}
+
+function failureMessage(failure: Exclude<MockCatalogFailure, null>): string {
+  return typeof failure === "number"
+    ? defaultErrorMessage(failure)
+    : (failure.message ?? defaultErrorMessage(failure.status));
+}
+
+function appliesOnFailure(failure: Exclude<MockCatalogFailure, null>): boolean {
+  return typeof failure === "object" && failure.apply === true;
+}
+
+async function fulfillFailure(route: Route, failure: Exclude<MockCatalogFailure, null>) {
+  await fulfillJson(route, statusOf(failure), { message: failureMessage(failure) });
 }
 
 export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
@@ -218,7 +254,13 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
     variantFailures: [...(options.failures?.variantFailures ?? [])],
     presentationFailures: [...(options.failures?.presentationFailures ?? [])],
     pricesFailures: [...(options.failures?.pricesFailures ?? [])],
+    productUpdateFailures: [...(options.failures?.productUpdateFailures ?? [])],
+    variantUpdateFailures: [...(options.failures?.variantUpdateFailures ?? [])],
+    presentationUpdateFailures: [...(options.failures?.presentationUpdateFailures ?? [])],
   };
+  const presentationsWithStockMovements = new Set(
+    options.presentationsWithStockMovements ?? [],
+  );
   const profile = {
     userId: options.profile.userId ?? "user-1",
     roles: options.profile.roles,
@@ -362,6 +404,37 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
       return;
     }
 
+    if (productMatch && method === "PATCH") {
+      const failure = nextFailure(failures.productUpdateFailures);
+      if (failure !== null && !appliesOnFailure(failure)) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      const product = products.find((item) => item.id === decodeURIComponent(productMatch[1] ?? ""));
+      if (!product) {
+        await fulfillJson(route, 404, { message: "Catalog product not found" });
+        return;
+      }
+      if ((product.archivedAt ?? null) !== null) {
+        await fulfillJson(route, 409, { message: "Catalog product is archived" });
+        return;
+      }
+      const body = readBody(route);
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      if (name.length === 0) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      product.name = name;
+      product.updatedAt = 2400;
+      if (failure !== null) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      await fulfillJson(route, 200, projectProduct(product, includeCost));
+      return;
+    }
+
     const variantMatch = /^\/api\/catalog\/products\/([^/]+)\/variants$/.exec(path);
     if (variantMatch && method === "POST") {
       const failure = nextFailure(failures.variantFailures);
@@ -467,6 +540,172 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
       };
       variant.presentations.push(presentation);
       await fulfillJson(route, 201, projectPresentation(presentation, includeCost));
+      return;
+    }
+
+    const variantUpdateMatch = /^\/api\/catalog\/variants\/([^/]+)$/.exec(path);
+    if (variantUpdateMatch && method === "PATCH") {
+      const failure = nextFailure(failures.variantUpdateFailures);
+      if (failure !== null && !appliesOnFailure(failure)) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      const variantId = decodeURIComponent(variantUpdateMatch[1] ?? "");
+      const product = products.find((item) =>
+        item.variants.some((variant) => variant.id === variantId),
+      );
+      const variant = product?.variants.find((item) => item.id === variantId);
+      if (!product || !variant) {
+        await fulfillJson(route, 404, { message: "Catalog variant not found" });
+        return;
+      }
+      if ((variant.archivedAt ?? null) !== null || (product.archivedAt ?? null) !== null) {
+        await fulfillJson(route, 409, { message: "Catalog variant is archived" });
+        return;
+      }
+      const body = readBody(route);
+      const keys = ["size", "color", "design", "material"] as const;
+      if (!keys.some((key) => body[key] !== undefined)) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      for (const key of keys) {
+        const value = body[key];
+        if (
+          value !== undefined &&
+          value !== null &&
+          (typeof value !== "string" || value.trim().length === 0)
+        ) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+      }
+      const next = {
+        size: body.size !== undefined ? (body.size as string | null) : variant.size,
+        color: body.color !== undefined ? (body.color as string | null) : variant.color,
+        design: body.design !== undefined ? (body.design as string | null) : variant.design,
+        material:
+          body.material !== undefined ? (body.material as string | null) : variant.material,
+      };
+      const duplicate = product.variants.some(
+        (item) =>
+          item.id !== variant.id &&
+          item.size === next.size &&
+          item.color === next.color &&
+          item.design === next.design &&
+          item.material === next.material,
+      );
+      if (duplicate) {
+        await fulfillJson(route, 409, {
+          message: "Catalog variant combination already exists for product",
+        });
+        return;
+      }
+      variant.size = next.size;
+      variant.color = next.color;
+      variant.design = next.design;
+      variant.material = next.material;
+      variant.updatedAt = 2500;
+      if (failure !== null) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      await fulfillJson(route, 200, projectVariant(variant, includeCost));
+      return;
+    }
+
+    const presentationUpdateMatch = /^\/api\/catalog\/presentations\/([^/]+)$/.exec(path);
+    if (presentationUpdateMatch && method === "PATCH") {
+      const failure = nextFailure(failures.presentationUpdateFailures);
+      if (failure !== null && !appliesOnFailure(failure)) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      const presentationId = decodeURIComponent(presentationUpdateMatch[1] ?? "");
+      const product = products.find((item) =>
+        item.variants.some((variant) =>
+          variant.presentations.some((presentation) => presentation.id === presentationId),
+        ),
+      );
+      const variant = product?.variants.find((item) =>
+        item.presentations.some((presentation) => presentation.id === presentationId),
+      );
+      const presentation = variant?.presentations.find(
+        (item) => item.id === presentationId,
+      );
+      if (!product || !variant || !presentation) {
+        await fulfillJson(route, 404, { message: "Catalog presentation not found" });
+        return;
+      }
+      if (
+        (presentation.archivedAt ?? null) !== null ||
+        (variant.archivedAt ?? null) !== null ||
+        (product.archivedAt ?? null) !== null
+      ) {
+        await fulfillJson(route, 409, { message: "Catalog presentation is archived" });
+        return;
+      }
+      const body = readBody(route);
+      const hasPackaging = body.packagingType !== undefined;
+      const hasUnits = body.unitsPerPresentation !== undefined;
+      const hasSoldOnly = body.soldOnlyComplete !== undefined;
+      if (!hasPackaging && !hasUnits && !hasSoldOnly) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      if (
+        (hasPackaging && body.packagingType !== "closed_packaging" && body.packagingType !== "loose_units") ||
+        (hasUnits &&
+          (typeof body.unitsPerPresentation !== "number" ||
+            !Number.isInteger(body.unitsPerPresentation) ||
+            body.unitsPerPresentation < 1)) ||
+        (hasSoldOnly && typeof body.soldOnlyComplete !== "boolean")
+      ) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      const next = {
+        packagingType: hasPackaging
+          ? (body.packagingType as MockPresentation["packagingType"])
+          : presentation.packagingType,
+        unitsPerPresentation: hasUnits
+          ? (body.unitsPerPresentation as number)
+          : presentation.unitsPerPresentation,
+        soldOnlyComplete: hasSoldOnly
+          ? (body.soldOnlyComplete as boolean)
+          : presentation.soldOnlyComplete,
+      };
+      const changesPackaging =
+        next.packagingType !== presentation.packagingType ||
+        next.unitsPerPresentation !== presentation.unitsPerPresentation;
+      if (changesPackaging && presentationsWithStockMovements.has(presentation.id)) {
+        await fulfillJson(route, 409, {
+          message: "Catalog presentation with stock movements cannot change packaging or units",
+        });
+        return;
+      }
+      const duplicate = variant.presentations.some(
+        (item) =>
+          item.id !== presentation.id &&
+          item.packagingType === next.packagingType &&
+          item.unitsPerPresentation === next.unitsPerPresentation &&
+          item.soldOnlyComplete === next.soldOnlyComplete,
+      );
+      if (duplicate) {
+        await fulfillJson(route, 409, {
+          message: "Catalog presentation combination already exists for variant",
+        });
+        return;
+      }
+      presentation.packagingType = next.packagingType;
+      presentation.unitsPerPresentation = next.unitsPerPresentation;
+      presentation.soldOnlyComplete = next.soldOnlyComplete;
+      presentation.updatedAt = 2600;
+      if (failure !== null) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      await fulfillJson(route, 200, projectPresentation(presentation, includeCost));
       return;
     }
 
