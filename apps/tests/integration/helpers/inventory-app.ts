@@ -56,7 +56,7 @@ export function createInventoryApp(
   database: InventoryTestDatabase,
   options: { session?: SessionLookup; lookup?: StaffLookup } = {},
 ) {
-  const client = database.client;
+  const db = database.db;
   return createApp({
     corsOrigin: "http://localhost:3001",
     auth: {
@@ -64,11 +64,11 @@ export function createInventoryApp(
       getSession: options.session ?? sessionFor(null),
     },
     getStaffMembership: options.lookup ?? membershipFor([]),
-    getPresentationStock: (presentationId) => getInventoryStock(client, presentationId),
-    listInventoryStock: (input) => listInventoryStock(client, input),
+    getPresentationStock: (presentationId) => getInventoryStock(db, presentationId),
+    listInventoryStock: (input) => listInventoryStock(db, input),
     listInventoryMovements: (presentationId, input) =>
-      listInventoryMovements(client, presentationId, input),
-    recordStockMovement: (input) => recordStockMovement(client, input),
+      listInventoryMovements(db, presentationId, input),
+    recordStockMovement: (input) => recordStockMovement(db, input),
   });
 }
 

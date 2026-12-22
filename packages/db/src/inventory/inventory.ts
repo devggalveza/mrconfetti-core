@@ -1,9 +1,19 @@
 import { randomUUID } from "node:crypto";
 
-import type { Client, Row, Transaction } from "@libsql/client";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
+import { catalogPresentation, catalogProduct, catalogVariant } from "../catalog/schema";
 import { OpaqueIdSchema, UtcEpochMsSchema } from "../conventions";
+import {
+  ensureLocalDatabase,
+  isDatabaseConcurrencyConflict,
+  withWriteTransaction,
+  type Database,
+  type DatabaseTransaction,
+} from "../database";
+import { inventoryMovementIdempotency, inventoryStockMovement } from "./schema";
 
 export const INVENTORY_MOVEMENT_KINDS = [
   "receipt",
@@ -14,7 +24,6 @@ export const INVENTORY_MOVEMENT_KINDS = [
 export type InventoryMovementKind = (typeof INVENTORY_MOVEMENT_KINDS)[number];
 export const ADJUSTMENT_DIRECTIONS = ["increase", "decrease"] as const;
 export type AdjustmentDirection = (typeof ADJUSTMENT_DIRECTIONS)[number];
-export type InventoryClient = Client;
 
 export const INVENTORY_ERROR_CODES = [
   "INVALID_INPUT", "INVALID_DATABASE_PATH", "PRESENTATION_NOT_FOUND", "PRESENTATION_ARCHIVED",
@@ -155,24 +164,9 @@ const ListInventoryMovementsSchema = z
 export type ListInventoryInput = z.infer<typeof ListInventorySchema>;
 export type ListInventoryMovementsInput = z.infer<typeof ListInventoryMovementsSchema>;
 
-const writeQueues = new WeakMap<Client, Promise<void>>();
-
-const acquireWriteSlot = async (client: InventoryClient): Promise<() => void> => {
-  const previous = writeQueues.get(client) ?? Promise.resolve();
-  let release = (): void => {};
-  const current = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const tail = previous.then(() => current);
-  writeQueues.set(client, tail);
-  await previous;
-  return () => {
-    release();
-    if (writeQueues.get(client) === tail) {
-      writeQueues.delete(client);
-    }
-  };
-};
+type ReadExecutor<TSchema extends Record<string, unknown>> =
+  | Database<TSchema>
+  | DatabaseTransaction<TSchema>;
 
 const parseInput = <S extends z.ZodType>(schema: S, input: unknown): z.infer<S> => {
   const result = schema.safeParse(input);
@@ -182,189 +176,192 @@ const parseInput = <S extends z.ZodType>(schema: S, input: unknown): z.infer<S> 
 
 const mapError = (error: unknown): InventoryError => {
   if (isInventoryError(error)) return error;
-  const text = error instanceof Error
-    ? `${String((error as { code?: unknown }).code ?? "")} ${error.message}`.toLowerCase()
-    : typeof error === "string" ? error.toLowerCase() : "";
-  const concurrency = [
-    "sqlite_busy",
-    "sqlite_locked",
-    "database is locked",
-    "database table is locked",
-    "transaction_closed",
-  ];
-  if (concurrency.some((marker) => text.includes(marker))) {
-    return new InventoryError("CONCURRENCY_CONFLICT");
-  }
+  if (isDatabaseConcurrencyConflict(error)) return new InventoryError("CONCURRENCY_CONFLICT");
   return new InventoryError("PERSISTENCE_FAILED");
 };
 
-const rollbackQuietly = async (transaction: Transaction): Promise<void> => {
-  try {
-    if (!transaction.closed) await transaction.rollback();
-  } catch {
-    return;
-  }
+const withInventoryWriteTransaction = <
+  TSchema extends Record<string, unknown>,
+  TResult,
+>(
+  db: Database<TSchema>,
+  work: (transaction: DatabaseTransaction<TSchema>) => Promise<TResult>,
+): Promise<TResult> =>
+  withWriteTransaction(
+    db,
+    {
+      createError: (code) => new InventoryError(code),
+      mapError,
+      serialization: "queue",
+    },
+    work,
+  );
+
+const ensureReadable = <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+): void => {
+  ensureLocalDatabase(db, (code) => new InventoryError(code));
 };
 
-const closeQuietly = (transaction: Transaction): void => {
-  try {
-    transaction.close();
-  } catch {
-    return;
-  }
+const onHandSum = sql<number>`coalesce(sum(case
+  when ${inventoryStockMovement.kind} = 'receipt' then ${inventoryStockMovement.quantity}
+  when ${inventoryStockMovement.kind} = 'adjustment' and ${inventoryStockMovement.direction} = 'increase' then ${inventoryStockMovement.quantity}
+  when ${inventoryStockMovement.kind} = 'adjustment' and ${inventoryStockMovement.direction} = 'decrease' then 0 - ${inventoryStockMovement.quantity}
+  else 0
+end), 0)`;
+
+const reservedSum = sql<number>`coalesce(sum(case
+  when ${inventoryStockMovement.kind} = 'reservation' then ${inventoryStockMovement.quantity}
+  when ${inventoryStockMovement.kind} = 'reservation_release' then 0 - ${inventoryStockMovement.quantity}
+  else 0
+end), 0)`;
+
+const stockRowSelection = {
+  presentationId: catalogPresentation.id,
+  packagingType: catalogPresentation.packagingType,
+  unitsPerPresentation: catalogPresentation.unitsPerPresentation,
+  soldOnlyComplete: catalogPresentation.soldOnlyComplete,
+  presentationArchivedAt: catalogPresentation.archivedAt,
+  productId: catalogProduct.id,
+  productName: catalogProduct.name,
+  productArchivedAt: catalogProduct.archivedAt,
+  variantId: catalogVariant.id,
+  size: catalogVariant.size,
+  color: catalogVariant.color,
+  design: catalogVariant.design,
+  material: catalogVariant.material,
+  variantArchivedAt: catalogVariant.archivedAt,
 };
 
-const withInventoryWriteTransaction = async <T>(
-  client: InventoryClient,
-  work: (transaction: Transaction) => Promise<T>,
-): Promise<T> => {
-  if (client.protocol !== "file") throw new InventoryError("INVALID_DATABASE_PATH");
-  const release = await acquireWriteSlot(client);
-  try {
-    let transaction: Transaction;
-    try {
-      transaction = await client.transaction("write");
-    } catch (error) {
-      throw mapError(error);
-    }
-    try {
-      const foreignKeys = await transaction.execute("PRAGMA foreign_keys");
-      const flag = foreignKeys.rows[0];
-      if (Number(flag?.foreign_keys ?? flag?.[0] ?? 0) !== 1) {
-        throw new InventoryError("FOREIGN_KEYS_DISABLED");
-      }
-      const result = await work(transaction);
-      await transaction.commit();
-      return result;
-    } catch (error) {
-      await rollbackQuietly(transaction);
-      throw mapError(error);
-    } finally {
-      closeQuietly(transaction);
-    }
-  } finally {
-    release();
-  }
+const movementHistorySelection = {
+  id: inventoryStockMovement.id,
+  presentationId: inventoryStockMovement.presentationId,
+  kind: inventoryStockMovement.kind,
+  direction: inventoryStockMovement.direction,
+  quantity: inventoryStockMovement.quantity,
+  reason: inventoryStockMovement.reason,
+  createdAt: inventoryStockMovement.createdAt,
 };
 
-const ensurePresentationExists = async (
-  executor: Client | Transaction,
+const movementWithActorSelection = {
+  id: inventoryStockMovement.id,
+  presentationId: inventoryStockMovement.presentationId,
+  kind: inventoryStockMovement.kind,
+  direction: inventoryStockMovement.direction,
+  quantity: inventoryStockMovement.quantity,
+  reason: inventoryStockMovement.reason,
+  actorId: inventoryStockMovement.actorId,
+  createdAt: inventoryStockMovement.createdAt,
+};
+
+type StockRow = {
+  presentationId: string;
+  packagingType: string;
+  unitsPerPresentation: number;
+  soldOnlyComplete: boolean;
+  presentationArchivedAt: Date | null;
+  productId: string;
+  productName: string;
+  productArchivedAt: Date | null;
+  variantId: string;
+  size: string | null;
+  color: string | null;
+  design: string | null;
+  material: string | null;
+  variantArchivedAt: Date | null;
+};
+
+const readStockMetadata = (
+  row: StockRow,
+): Omit<InventoryStockView, "onHand" | "reserved" | "available"> => ({
+  presentationId: row.presentationId,
+  productId: row.productId,
+  productName: row.productName,
+  variantId: row.variantId,
+  size: row.size,
+  color: row.color,
+  design: row.design,
+  material: row.material,
+  packagingType: row.packagingType as InventoryStockView["packagingType"],
+  unitsPerPresentation: row.unitsPerPresentation,
+  soldOnlyComplete: row.soldOnlyComplete,
+  archivedAt: row.presentationArchivedAt === null ? null : row.presentationArchivedAt.getTime(),
+  variantArchivedAt: row.variantArchivedAt === null ? null : row.variantArchivedAt.getTime(),
+  productArchivedAt: row.productArchivedAt === null ? null : row.productArchivedAt.getTime(),
+});
+
+const ensurePresentationExists = async <TSchema extends Record<string, unknown>>(
+  executor: ReadExecutor<TSchema>,
   presentationId: string,
 ): Promise<void> => {
-  const result = await executor.execute({
-    sql: "SELECT id FROM catalog_presentation WHERE id = ?",
-    args: [presentationId],
-  });
-  if (result.rows.length === 0) throw new InventoryError("PRESENTATION_NOT_FOUND");
+  const rows = await executor
+    .select({ id: catalogPresentation.id })
+    .from(catalogPresentation)
+    .where(eq(catalogPresentation.id, presentationId));
+  if (rows.length === 0) throw new InventoryError("PRESENTATION_NOT_FOUND");
 };
 
-const ensurePresentationMovable = async (
-  transaction: Transaction,
+const ensurePresentationMovable = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
   presentationId: string,
 ): Promise<void> => {
-  const result = await transaction.execute({
-    sql: "SELECT p.id, p.archived_at AS presentation_archived_at, v.archived_at AS variant_archived_at, product.archived_at AS product_archived_at FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id JOIN catalog_product AS product ON product.id = v.product_id WHERE p.id = ?",
-    args: [presentationId],
-  });
-  const row = result.rows[0];
+  const [row] = await transaction
+    .select({
+      id: catalogPresentation.id,
+      presentationArchivedAt: catalogPresentation.archivedAt,
+      variantArchivedAt: catalogVariant.archivedAt,
+      productArchivedAt: catalogProduct.archivedAt,
+    })
+    .from(catalogPresentation)
+    .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
+    .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId))
+    .where(eq(catalogPresentation.id, presentationId));
   if (!row) throw new InventoryError("PRESENTATION_NOT_FOUND");
   if (
-    row.presentation_archived_at !== null ||
-    row.variant_archived_at !== null ||
-    row.product_archived_at !== null
+    row.presentationArchivedAt !== null ||
+    row.variantArchivedAt !== null ||
+    row.productArchivedAt !== null
   ) {
     throw new InventoryError("PRESENTATION_ARCHIVED");
   }
 };
 
-const onHandSumSql = (prefix = ""): string => `COALESCE(SUM(CASE
-  WHEN ${prefix}kind = 'receipt' THEN ${prefix}quantity
-  WHEN ${prefix}kind = 'adjustment' AND ${prefix}direction = 'increase' THEN ${prefix}quantity
-  WHEN ${prefix}kind = 'adjustment' AND ${prefix}direction = 'decrease' THEN -${prefix}quantity
-  ELSE 0
-END), 0)`;
-
-const reservedSumSql = (prefix = ""): string => `COALESCE(SUM(CASE
-  WHEN ${prefix}kind = 'reservation' THEN ${prefix}quantity
-  WHEN ${prefix}kind = 'reservation_release' THEN -${prefix}quantity
-  ELSE 0
-END), 0)`;
-
-const nullableNumber = (value: unknown): number | null =>
-  value === null || value === undefined ? null : Number(value);
-
-const STOCK_ROW_COLUMNS = `p.id AS presentation_id,
-  p.packaging_type, p.units_per_presentation, p.sold_only_complete,
-  p.archived_at AS presentation_archived_at,
-  product.id AS product_id, product.name AS product_name,
-  product.archived_at AS product_archived_at,
-  v.id AS variant_id, v.size, v.color, v.design, v.material,
-  v.archived_at AS variant_archived_at`;
-
-const STOCK_ROW_FROM = `FROM catalog_presentation AS p
-  JOIN catalog_variant AS v ON v.id = p.variant_id
-  JOIN catalog_product AS product ON product.id = v.product_id`;
-
-const readStockMetadata = (
-  row: Row,
-): Omit<InventoryStockView, "onHand" | "reserved" | "available"> => ({
-  presentationId: String(row.presentation_id),
-  productId: String(row.product_id),
-  productName: String(row.product_name),
-  variantId: String(row.variant_id),
-  size: row.size === null ? null : String(row.size),
-  color: row.color === null ? null : String(row.color),
-  design: row.design === null ? null : String(row.design),
-  material: row.material === null ? null : String(row.material),
-  packagingType: String(row.packaging_type) as InventoryStockView["packagingType"],
-  unitsPerPresentation: Number(row.units_per_presentation),
-  soldOnlyComplete: Number(row.sold_only_complete) === 1,
-  archivedAt: nullableNumber(row.presentation_archived_at),
-  variantArchivedAt: nullableNumber(row.variant_archived_at),
-  productArchivedAt: nullableNumber(row.product_archived_at),
-});
-
-const readTotals = async (
-  executor: Client | Transaction,
+const readTotals = async <TSchema extends Record<string, unknown>>(
+  executor: ReadExecutor<TSchema>,
   presentationId: string,
 ): Promise<{ onHand: number; reserved: number }> => {
-  const result = await executor.execute({
-    sql: `SELECT
-      ${onHandSumSql()} AS on_hand,
-      ${reservedSumSql()} AS reserved
-      FROM inventory_stock_movement WHERE presentation_id = ?`,
-    args: [presentationId],
-  });
-  const row: Row | undefined = result.rows[0];
+  const [row] = await executor
+    .select({ onHand: onHandSum, reserved: reservedSum })
+    .from(inventoryStockMovement)
+    .where(eq(inventoryStockMovement.presentationId, presentationId));
   return {
-    onHand: Number(row?.on_hand ?? 0),
+    onHand: Number(row?.onHand ?? 0),
     reserved: Number(row?.reserved ?? 0),
   };
 };
 
-const readMovementByIdempotencyKey = async (
-  executor: Transaction,
+const readMovementByIdempotencyKey = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
   idempotencyKey: string,
 ): Promise<StockMovementView | null> => {
-  const result = await executor.execute({
-    sql: `SELECT movement.id, movement.presentation_id, movement.kind, movement.direction,
-      movement.quantity, movement.reason, movement.actor_id, movement.created_at
-      FROM inventory_movement_idempotency AS idempotency
-      JOIN inventory_stock_movement AS movement ON movement.id = idempotency.movement_id
-      WHERE idempotency.idempotency_key = ?`,
-    args: [idempotencyKey],
-  });
-  const row = result.rows[0];
+  const [row] = await transaction
+    .select(movementWithActorSelection)
+    .from(inventoryMovementIdempotency)
+    .innerJoin(
+      inventoryStockMovement,
+      eq(inventoryStockMovement.id, inventoryMovementIdempotency.movementId),
+    )
+    .where(eq(inventoryMovementIdempotency.idempotencyKey, idempotencyKey));
   if (row === undefined) return null;
   return {
-    id: String(row.id),
-    presentationId: String(row.presentation_id),
-    kind: String(row.kind) as InventoryMovementKind,
-    direction: row.direction === null ? null : (String(row.direction) as AdjustmentDirection),
-    quantity: Number(row.quantity),
-    reason: row.reason === null ? null : String(row.reason),
-    actorId: row.actor_id === null ? null : String(row.actor_id),
-    createdAt: Number(row.created_at),
+    id: row.id,
+    presentationId: row.presentationId,
+    kind: row.kind as InventoryMovementKind,
+    direction: row.direction === null ? null : (row.direction as AdjustmentDirection),
+    quantity: row.quantity,
+    reason: row.reason,
+    actorId: row.actorId,
+    createdAt: row.createdAt.getTime(),
   };
 };
 
@@ -410,14 +407,14 @@ const assertInvariant = (
   }
 };
 
-export const recordStockMovement = async (
-  client: InventoryClient,
+export const recordStockMovement = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: RecordStockMovementInput,
 ): Promise<StockMovementView> => {
   const data = parseInput(RecordStockMovementSchema, input);
   const now = data.now ?? Date.now();
   const id = randomUUID();
-  return withInventoryWriteTransaction(client, async (transaction) => {
+  return withInventoryWriteTransaction(db, async (transaction) => {
     const existing = await readMovementByIdempotencyKey(transaction, data.idempotencyKey);
     if (existing !== null) {
       if (!matchesMovementPayload(existing, data)) {
@@ -429,57 +426,74 @@ export const recordStockMovement = async (
     const totals = await readTotals(transaction, data.presentationId);
     assertInvariant(data, totals);
     const view = movementView(data, id, now);
-    await transaction.execute({
-      sql: "INSERT INTO inventory_stock_movement (id, presentation_id, kind, direction, quantity, reason, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      args: [
-        view.id,
-        view.presentationId,
-        view.kind,
-        view.direction,
-        view.quantity,
-        view.reason,
-        view.actorId,
-        view.createdAt,
-      ],
+    await transaction.insert(inventoryStockMovement).values({
+      id: view.id,
+      presentationId: view.presentationId,
+      kind: view.kind,
+      direction: view.direction,
+      quantity: view.quantity,
+      reason: view.reason,
+      actorId: view.actorId,
+      createdAt: new Date(view.createdAt),
     });
-    await transaction.execute({
-      sql: "INSERT INTO inventory_movement_idempotency (idempotency_key, movement_id) VALUES (?, ?)",
-      args: [data.idempotencyKey, view.id],
+    await transaction.insert(inventoryMovementIdempotency).values({
+      idempotencyKey: data.idempotencyKey,
+      movementId: view.id,
     });
     return view;
   });
 };
 
-const readStockPage = async (
-  client: InventoryClient,
-  whereClause: string,
-  args: Array<string | number>,
+const buildStockPageSelection = <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  conditions: SQL[],
+  limit: number,
+) => {
+  const query = db
+    .select({ id: catalogPresentation.id })
+    .from(catalogPresentation)
+    .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
+    .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId));
+  if (conditions.length > 0) query.where(and(...conditions));
+  query.orderBy(asc(catalogPresentation.createdAt), asc(catalogPresentation.id)).limit(limit);
+  return query;
+};
+
+const readStockPage = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  conditions: SQL[],
   limit: number,
 ): Promise<InventoryStockView[]> => {
-  const pageSql = `SELECT p.id ${STOCK_ROW_FROM}${whereClause} ORDER BY p.created_at, p.id LIMIT ?`;
-  const pageArgs = [...args, limit];
-  const metadataSql = `SELECT ${STOCK_ROW_COLUMNS} ${STOCK_ROW_FROM} WHERE p.id IN (${pageSql}) ORDER BY p.created_at, p.id`;
-  const totalsSql = `SELECT movement.presentation_id,
-    ${onHandSumSql("movement.")} AS on_hand,
-    ${reservedSumSql("movement.")} AS reserved
-    FROM inventory_stock_movement AS movement
-    WHERE movement.presentation_id IN (${pageSql})
-    GROUP BY movement.presentation_id`;
-  const resultSets = await client.batch(
-    [
-      { sql: metadataSql, args: pageArgs },
-      { sql: totalsSql, args: pageArgs },
-    ],
-    "read",
-  );
+  const metadataQuery = db
+    .select(stockRowSelection)
+    .from(catalogPresentation)
+    .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
+    .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId))
+    .where(inArray(catalogPresentation.id, buildStockPageSelection(db, conditions, limit)))
+    .orderBy(asc(catalogPresentation.createdAt), asc(catalogPresentation.id));
+  const totalsQuery = db
+    .select({
+      presentationId: inventoryStockMovement.presentationId,
+      onHand: onHandSum,
+      reserved: reservedSum,
+    })
+    .from(inventoryStockMovement)
+    .where(
+      inArray(
+        inventoryStockMovement.presentationId,
+        buildStockPageSelection(db, conditions, limit),
+      ),
+    )
+    .groupBy(inventoryStockMovement.presentationId);
+  const [metadataRows, totalRows] = await db.batch([metadataQuery, totalsQuery]);
   const totalsByPresentation = new Map<string, { onHand: number; reserved: number }>();
-  for (const row of resultSets[1]?.rows ?? []) {
-    totalsByPresentation.set(String(row.presentation_id), {
-      onHand: Number(row.on_hand ?? 0),
+  for (const row of totalRows) {
+    totalsByPresentation.set(row.presentationId, {
+      onHand: Number(row.onHand ?? 0),
       reserved: Number(row.reserved ?? 0),
     });
   }
-  return (resultSets[0]?.rows ?? []).map((row) => {
+  return metadataRows.map((row) => {
     const metadata = readStockMetadata(row);
     const totals = totalsByPresentation.get(metadata.presentationId) ?? {
       onHand: 0,
@@ -494,29 +508,29 @@ const readStockPage = async (
   });
 };
 
-export const getInventoryStock = async (
-  client: InventoryClient,
+export const getInventoryStock = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   presentationId: string,
 ): Promise<InventoryStockView> => {
-  if (client.protocol !== "file") throw new InventoryError("INVALID_DATABASE_PATH");
+  ensureReadable(db);
   const id = parseInput(OpaqueIdSchema, presentationId);
   try {
-    const resultSets = await client.batch(
-      [
-        { sql: `SELECT ${STOCK_ROW_COLUMNS} ${STOCK_ROW_FROM} WHERE p.id = ?`, args: [id] },
-        {
-          sql: `SELECT ${onHandSumSql()} AS on_hand, ${reservedSumSql()} AS reserved
-            FROM inventory_stock_movement WHERE presentation_id = ?`,
-          args: [id],
-        },
-      ],
-      "read",
-    );
-    const row = resultSets[0]?.rows[0];
+    const metadataQuery = db
+      .select(stockRowSelection)
+      .from(catalogPresentation)
+      .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
+      .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId))
+      .where(eq(catalogPresentation.id, id));
+    const totalsQuery = db
+      .select({ onHand: onHandSum, reserved: reservedSum })
+      .from(inventoryStockMovement)
+      .where(eq(inventoryStockMovement.presentationId, id));
+    const [metadataRows, totalsRows] = await db.batch([metadataQuery, totalsQuery]);
+    const row = metadataRows[0];
     if (row === undefined) throw new InventoryError("PRESENTATION_NOT_FOUND");
     const metadata = readStockMetadata(row);
-    const totalsRow = resultSets[1]?.rows[0];
-    const onHand = Number(totalsRow?.on_hand ?? 0);
+    const totalsRow = totalsRows[0];
+    const onHand = Number(totalsRow?.onHand ?? 0);
     const reserved = Number(totalsRow?.reserved ?? 0);
     return {
       ...metadata,
@@ -529,11 +543,11 @@ export const getInventoryStock = async (
   }
 };
 
-export const listInventoryStock = async (
-  client: InventoryClient,
+export const listInventoryStock = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input?: ListInventoryInput,
 ): Promise<InventoryStockView[]> => {
-  if (client.protocol !== "file") throw new InventoryError("INVALID_DATABASE_PATH");
+  ensureReadable(db);
   const data = parseInput(ListInventorySchema, input);
   const query = data?.query !== undefined && data.query.length > 0 ? data.query : undefined;
   const includeArchived = data?.includeArchived ?? false;
@@ -542,49 +556,61 @@ export const listInventoryStock = async (
   try {
     let anchor: { createdAt: number; id: string } | null = null;
     if (after !== undefined) {
-      const anchorResult = await client.execute({
-        sql: "SELECT id, created_at FROM catalog_presentation WHERE id = ?",
-        args: [after],
-      });
-      const anchorRow = anchorResult.rows[0];
+      const [anchorRow] = await db
+        .select({ id: catalogPresentation.id, createdAt: catalogPresentation.createdAt })
+        .from(catalogPresentation)
+        .where(eq(catalogPresentation.id, after));
       if (anchorRow === undefined) throw new InventoryError("INVALID_INPUT");
-      anchor = { createdAt: Number(anchorRow.created_at), id: String(anchorRow.id) };
+      anchor = { createdAt: anchorRow.createdAt.getTime(), id: anchorRow.id };
     }
-    const conditions: string[] = [];
-    const args: Array<string | number> = [];
+    const conditions: SQL[] = [];
     if (!includeArchived) {
-      conditions.push("p.archived_at IS NULL", "v.archived_at IS NULL", "product.archived_at IS NULL");
+      conditions.push(
+        isNull(catalogPresentation.archivedAt),
+        isNull(catalogVariant.archivedAt),
+        isNull(catalogProduct.archivedAt),
+      );
     }
     if (anchor !== null) {
-      conditions.push("(p.created_at > ? OR (p.created_at = ? AND p.id > ?))");
-      args.push(anchor.createdAt, anchor.createdAt, anchor.id);
+      const anchorDate = new Date(anchor.createdAt);
+      const anchorCondition = or(
+        gt(catalogPresentation.createdAt, anchorDate),
+        and(
+          eq(catalogPresentation.createdAt, anchorDate),
+          gt(catalogPresentation.id, anchor.id),
+        ),
+      );
+      if (anchorCondition !== undefined) conditions.push(anchorCondition);
     }
-    const whereClause = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
     const foldedQuery = query?.toLowerCase();
     if (foldedQuery === undefined) {
-      return await readStockPage(client, whereClause, args, limit);
+      return await readStockPage(db, conditions, limit);
     }
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const candidates = await client.execute({
-        sql: `SELECT p.id, product.name ${STOCK_ROW_FROM}${whereClause} ORDER BY p.created_at, p.id`,
-        args,
-      });
-      const matchingIds = candidates.rows
-        .filter((row) => String(row.name).toLowerCase().includes(foldedQuery))
-        .map((row) => String(row.id));
+      const candidatesQuery = db
+        .select({ id: catalogPresentation.id, name: catalogProduct.name })
+        .from(catalogPresentation)
+        .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
+        .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId));
+      if (conditions.length > 0) candidatesQuery.where(and(...conditions));
+      candidatesQuery.orderBy(asc(catalogPresentation.createdAt), asc(catalogPresentation.id));
+      const candidates = await candidatesQuery;
+      const matchingIds = candidates
+        .filter((row) => row.name.toLowerCase().includes(foldedQuery))
+        .map((row) => row.id);
       const pageIds = matchingIds.slice(0, limit);
       if (pageIds.length === 0) return [];
-      const pageConditions = ["p.id IN (SELECT value FROM json_each(?))"];
-      const pageArgs: Array<string | number> = [JSON.stringify(pageIds)];
+      const pageConditions: SQL[] = [
+        sql`${catalogPresentation.id} in (select value from json_each(${JSON.stringify(pageIds)}))`,
+      ];
       if (!includeArchived) {
         pageConditions.push(
-          "p.archived_at IS NULL",
-          "v.archived_at IS NULL",
-          "product.archived_at IS NULL",
+          isNull(catalogPresentation.archivedAt),
+          isNull(catalogVariant.archivedAt),
+          isNull(catalogProduct.archivedAt),
         );
       }
-      const pageWhereClause = ` WHERE ${pageConditions.join(" AND ")}`;
-      const page = await readStockPage(client, pageWhereClause, pageArgs, limit);
+      const page = await readStockPage(db, pageConditions, limit);
       const stable =
         page.length === pageIds.length &&
         page.every(
@@ -602,79 +628,107 @@ export const listInventoryStock = async (
   }
 };
 
-export const listInventoryMovements = async (
-  client: InventoryClient,
+export const listInventoryMovements = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   presentationId: string,
   input?: ListInventoryMovementsInput,
 ): Promise<InventoryMovementHistoryView[]> => {
-  if (client.protocol !== "file") throw new InventoryError("INVALID_DATABASE_PATH");
+  ensureReadable(db);
   const id = parseInput(OpaqueIdSchema, presentationId);
   const data = parseInput(ListInventoryMovementsSchema, input);
   const limit = data?.limit ?? INVENTORY_LIST_DEFAULT_LIMIT;
   const after = data?.after;
   try {
-    const statements: Array<{ sql: string; args: Array<string | number> }> = [
-      { sql: "SELECT id FROM catalog_presentation WHERE id = ?", args: [id] },
-    ];
-    if (after !== undefined) {
-      statements.push({
-        sql: "SELECT id FROM inventory_stock_movement WHERE id = ? AND presentation_id = ?",
-        args: [after, id],
-      });
+    const presentationQuery = db
+      .select({ id: catalogPresentation.id })
+      .from(catalogPresentation)
+      .where(eq(catalogPresentation.id, id));
+    if (after === undefined) {
+      const historyQuery = db
+        .select(movementHistorySelection)
+        .from(inventoryStockMovement)
+        .where(eq(inventoryStockMovement.presentationId, id))
+        .orderBy(desc(inventoryStockMovement.createdAt), desc(inventoryStockMovement.id))
+        .limit(limit);
+      const [presentationRows, historyRows] = await db.batch([presentationQuery, historyQuery]);
+      if (presentationRows.length === 0) {
+        throw new InventoryError("PRESENTATION_NOT_FOUND");
+      }
+      return historyRows.map((row) => ({
+        id: row.id,
+        presentationId: row.presentationId,
+        kind: row.kind as InventoryMovementKind,
+        direction: row.direction === null ? null : (row.direction as AdjustmentDirection),
+        quantity: row.quantity,
+        reason: row.reason,
+        createdAt: row.createdAt.getTime(),
+      }));
     }
-    const historySql =
-      after !== undefined
-        ? `WITH anchor AS (
-            SELECT created_at, id FROM inventory_stock_movement
-            WHERE id = ? AND presentation_id = ?
-          )
-          SELECT id, presentation_id, kind, direction, quantity, reason, created_at
-          FROM inventory_stock_movement
-          WHERE presentation_id = ? AND (
-            created_at < (SELECT created_at FROM anchor)
-            OR (created_at = (SELECT created_at FROM anchor) AND id < (SELECT id FROM anchor))
-          )
-          ORDER BY created_at DESC, id DESC LIMIT ?`
-        : `SELECT id, presentation_id, kind, direction, quantity, reason, created_at
-          FROM inventory_stock_movement
-          WHERE presentation_id = ?
-          ORDER BY created_at DESC, id DESC LIMIT ?`;
-    statements.push({
-      sql: historySql,
-      args: after !== undefined ? [after, id, id, limit] : [id, limit],
-    });
-    const resultSets = await client.batch(statements, "read");
-    if ((resultSets[0]?.rows.length ?? 0) === 0) {
+    const anchorCondition = and(
+      eq(inventoryStockMovement.id, after),
+      eq(inventoryStockMovement.presentationId, id),
+    );
+    const anchorQuery = db
+      .select({ id: inventoryStockMovement.id })
+      .from(inventoryStockMovement)
+      .where(anchorCondition);
+    const anchorCreatedAtQuery = db
+      .select({ value: inventoryStockMovement.createdAt })
+      .from(inventoryStockMovement)
+      .where(anchorCondition)
+      .limit(1);
+    const anchorIdQuery = db
+      .select({ value: inventoryStockMovement.id })
+      .from(inventoryStockMovement)
+      .where(anchorCondition)
+      .limit(1);
+    const cursorCondition = or(
+      lt(inventoryStockMovement.createdAt, anchorCreatedAtQuery),
+      and(
+        eq(inventoryStockMovement.createdAt, anchorCreatedAtQuery),
+        lt(inventoryStockMovement.id, anchorIdQuery),
+      ),
+    );
+    const historyConditions: SQL[] = [eq(inventoryStockMovement.presentationId, id)];
+    if (cursorCondition !== undefined) historyConditions.push(cursorCondition);
+    const historyQuery = db
+      .select(movementHistorySelection)
+      .from(inventoryStockMovement)
+      .where(and(...historyConditions))
+      .orderBy(desc(inventoryStockMovement.createdAt), desc(inventoryStockMovement.id))
+      .limit(limit);
+    const [presentationRows, anchorRows, historyRows] = await db.batch([
+      presentationQuery,
+      anchorQuery,
+      historyQuery,
+    ]);
+    if (presentationRows.length === 0) {
       throw new InventoryError("PRESENTATION_NOT_FOUND");
     }
-    if (after !== undefined && (resultSets[1]?.rows.length ?? 0) === 0) {
-      throw new InventoryError("INVALID_INPUT");
-    }
-    const rows = after !== undefined ? resultSets[2]?.rows ?? [] : resultSets[1]?.rows ?? [];
-    return rows.map((row) => ({
-      id: String(row.id),
-      presentationId: String(row.presentation_id),
-      kind: String(row.kind) as InventoryMovementKind,
-      direction:
-        row.direction === null ? null : (String(row.direction) as AdjustmentDirection),
-      quantity: Number(row.quantity),
-      reason: row.reason === null ? null : String(row.reason),
-      createdAt: Number(row.created_at),
+    if (anchorRows.length === 0) throw new InventoryError("INVALID_INPUT");
+    return historyRows.map((row) => ({
+      id: row.id,
+      presentationId: row.presentationId,
+      kind: row.kind as InventoryMovementKind,
+      direction: row.direction === null ? null : (row.direction as AdjustmentDirection),
+      quantity: row.quantity,
+      reason: row.reason,
+      createdAt: row.createdAt.getTime(),
     }));
   } catch (error) {
     throw mapError(error);
   }
 };
 
-export const getPresentationStock = async (
-  client: InventoryClient,
+export const getPresentationStock = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   presentationId: string,
 ): Promise<PresentationStockView> => {
-  if (client.protocol !== "file") throw new InventoryError("INVALID_DATABASE_PATH");
+  ensureReadable(db);
   const id = parseInput(OpaqueIdSchema, presentationId);
   try {
-    await ensurePresentationExists(client, id);
-    const totals = await readTotals(client, id);
+    await ensurePresentationExists(db, id);
+    const totals = await readTotals(db, id);
     return {
       presentationId: id,
       onHand: totals.onHand,

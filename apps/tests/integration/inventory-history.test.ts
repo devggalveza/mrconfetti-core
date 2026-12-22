@@ -11,13 +11,11 @@ import {
   createProduct,
   type AdministrationPresentationView,
 } from "../../../packages/db/src/catalog/catalog";
-import {
-  recordStockMovement,
-  type InventoryClient,
-} from "../../../packages/db/src/inventory/inventory";
+import { recordStockMovement } from "../../../packages/db/src/inventory/inventory";
 import {
   createInventoryTestDatabase,
   disposeInventoryDatabases,
+  inventoryDatabaseForClient,
   type InventoryTestDatabase,
 } from "./helpers/inventory";
 import {
@@ -95,14 +93,14 @@ async function record(
     now: number;
   },
 ) {
-  return recordStockMovement(database.client, {
+  return recordStockMovement(database.db, {
     presentationId,
     idempotencyKey: randomUUID(),
     ...input,
   } as Parameters<typeof recordStockMovement>[1]);
 }
 
-function observeReads(client: InventoryClient) {
+function observeReads(client: InventoryTestDatabase["client"]) {
   const counters = {
     batchReads: 0,
     batchStatements: 0,
@@ -142,7 +140,7 @@ function observeReads(client: InventoryClient) {
           statements: Array<{ sql: string; args?: Array<string | number> }>,
           mode?: "read" | "write" | "deferred",
         ) => {
-          if (mode === "read") {
+          if (mode !== "write") {
             counters.batchReads += 1;
             counters.batchStatements += statements.length;
           }
@@ -153,10 +151,10 @@ function observeReads(client: InventoryClient) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  return { observed, counters };
+  return { client: observed, db: inventoryDatabaseForClient(observed), counters };
 }
 
-function holdBatchRead(client: InventoryClient) {
+function holdBatchRead(client: InventoryTestDatabase["client"]) {
   let release = (): void => {};
   let markCaptured = (): void => {};
   const captured = new Promise<void>((resolve) => {
@@ -173,7 +171,7 @@ function holdBatchRead(client: InventoryClient) {
           mode?: "read" | "write" | "deferred",
         ) => {
           const resultSets = await target.batch(statements, mode);
-          if (mode === "read") {
+          if (mode !== "write") {
             markCaptured();
             await gate;
           }
@@ -184,7 +182,12 @@ function holdBatchRead(client: InventoryClient) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  return { client: held, captured, release: () => release() };
+  return {
+    client: held,
+    db: inventoryDatabaseForClient(held),
+    captured,
+    release: () => release(),
+  };
 }
 
 describe("inventory movement history API", () => {
@@ -437,7 +440,7 @@ describe("inventory movement history API", () => {
     });
     const observed = observeReads(database.client);
     const app = createInventoryApp(
-      { ...database, client: observed.observed },
+      { ...database, db: observed.db },
       {
         session: sessionFor("admin-1"),
         lookup: membershipFor(["administration"]),
@@ -463,7 +466,7 @@ describe("inventory movement history API", () => {
 
     const held = holdBatchRead(database.client);
     const heldApp = createInventoryApp(
-      { ...database, client: held.client },
+      { ...database, db: held.db },
       {
         session: sessionFor("admin-1"),
         lookup: membershipFor(["administration"]),

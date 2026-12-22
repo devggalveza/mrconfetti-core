@@ -888,7 +888,7 @@ describe("catalog listing parameters", () => {
 
     const listingPromise = listCatalogForAdministration(held.db);
     await held.snapshotCaptured;
-    const movement = await recordStockMovement(held.client, {
+    const movement = await recordStockMovement(held.db, {
       presentationId: seed.presentation.id,
       kind: "receipt",
       quantity: 5,
@@ -910,7 +910,7 @@ describe("catalog listing parameters", () => {
       createdAt: 2_000,
     });
     expect(listed).toEqual([administrationProduct(seed)]);
-    await expect(getPresentationStock(database.client, seed.presentation.id)).resolves.toEqual({
+    await expect(getPresentationStock(database.db, seed.presentation.id)).resolves.toEqual({
       presentationId: seed.presentation.id,
       onHand: 5,
       reserved: 0,
@@ -923,7 +923,7 @@ describe("catalog listing parameters", () => {
     const seed = await seedProduct(database, "Globo tamaño #5", 1_000);
     const held = holdWriteTransaction(database.client);
 
-    const movementPromise = recordStockMovement(held.client, {
+    const movementPromise = recordStockMovement(held.db, {
       presentationId: seed.presentation.id,
       kind: "receipt",
       quantity: 5,

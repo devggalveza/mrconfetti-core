@@ -45,7 +45,6 @@ import { createApp } from "./app";
 import { createStaffLookup } from "./lib/staff-lookup";
 
 const staffClient = db.$client;
-const inventoryClient = db.$client;
 
 const app = createApp({
   corsOrigin: env.CORS_ORIGIN,
@@ -79,11 +78,11 @@ const app = createApp({
   unarchiveVariant: (input) => unarchiveVariant(db, input),
   archivePresentation: (input) => archivePresentation(db, input),
   unarchivePresentation: (input) => unarchivePresentation(db, input),
-  getPresentationStock: (presentationId) => readInventoryStock(inventoryClient, presentationId),
-  listInventoryStock: (input) => listInventoryStockRows(inventoryClient, input),
+  getPresentationStock: (presentationId) => readInventoryStock(db, presentationId),
+  listInventoryStock: (input) => listInventoryStockRows(db, input),
   listInventoryMovements: (presentationId, input) =>
-    readInventoryMovements(inventoryClient, presentationId, input),
-  recordStockMovement: (input) => recordInventoryMovement(inventoryClient, input),
+    readInventoryMovements(db, presentationId, input),
+  recordStockMovement: (input) => recordInventoryMovement(db, input),
   listCustomers: (input) => listCustomers(db, input),
   getCustomer: (customerId) => getCustomer(db, customerId),
   createCustomer: (input) => createCustomer(db, input),

@@ -13,13 +13,11 @@ import {
   type AdministrationPresentationView,
   type CatalogPackagingType,
 } from "../../../packages/db/src/catalog/catalog";
-import {
-  recordStockMovement,
-  type InventoryClient,
-} from "../../../packages/db/src/inventory/inventory";
+import { recordStockMovement } from "../../../packages/db/src/inventory/inventory";
 import {
   createInventoryTestDatabase,
   disposeInventoryDatabases,
+  inventoryDatabaseForClient,
   type InventoryTestDatabase,
 } from "./helpers/inventory";
 import {
@@ -128,7 +126,7 @@ function administrationApp(database: InventoryTestDatabase) {
   });
 }
 
-function observeReads(client: InventoryClient) {
+function observeReads(client: InventoryTestDatabase["client"]) {
   const counters = {
     batchReads: 0,
     batchStatements: 0,
@@ -168,7 +166,7 @@ function observeReads(client: InventoryClient) {
           statements: Array<{ sql: string; args?: Array<string | number> }>,
           mode?: "read" | "write" | "deferred",
         ) => {
-          if (mode === "read") {
+          if (mode !== "write") {
             counters.batchReads += 1;
             counters.batchStatements += statements.length;
           }
@@ -179,10 +177,10 @@ function observeReads(client: InventoryClient) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  return { observed, counters };
+  return { client: observed, db: inventoryDatabaseForClient(observed), counters };
 }
 
-function holdBatchRead(client: InventoryClient) {
+function holdBatchRead(client: InventoryTestDatabase["client"]) {
   let release = (): void => {};
   let markCaptured = (): void => {};
   const captured = new Promise<void>((resolve) => {
@@ -199,7 +197,7 @@ function holdBatchRead(client: InventoryClient) {
           mode?: "read" | "write" | "deferred",
         ) => {
           const resultSets = await target.batch(statements, mode);
-          if (mode === "read") {
+          if (mode !== "write") {
             markCaptured();
             await gate;
           }
@@ -210,7 +208,12 @@ function holdBatchRead(client: InventoryClient) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  return { client: held, captured, release: () => release() };
+  return {
+    client: held,
+    db: inventoryDatabaseForClient(held),
+    captured,
+    release: () => release(),
+  };
 }
 
 describe("inventory stock listing API", () => {
@@ -240,7 +243,7 @@ describe("inventory stock listing API", () => {
       costCentavos: 300,
       now: 2_500,
     });
-    await recordStockMovement(database.client, {
+    await recordStockMovement(database.db, {
       presentationId: first.presentation.id,
       idempotencyKey: randomUUID(),
       kind: "receipt",
@@ -248,14 +251,14 @@ describe("inventory stock listing API", () => {
       actorId: "staff-1",
       now: 3_000,
     });
-    await recordStockMovement(database.client, {
+    await recordStockMovement(database.db, {
       presentationId: first.presentation.id,
       idempotencyKey: randomUUID(),
       kind: "reservation",
       quantity: 4,
       now: 3_100,
     });
-    await recordStockMovement(database.client, {
+    await recordStockMovement(database.db, {
       presentationId: first.presentation.id,
       idempotencyKey: randomUUID(),
       kind: "reservation_release",
@@ -539,7 +542,7 @@ describe("inventory stock listing API", () => {
 
     const observed = observeReads(database.client);
     const observedApp = createInventoryApp(
-      { ...database, client: observed.observed },
+      { ...database, db: observed.db },
       {
         session: sessionFor("admin-1"),
         lookup: membershipFor(["administration"]),
@@ -557,7 +560,7 @@ describe("inventory stock listing API", () => {
 
     const held = holdBatchRead(database.client);
     const heldApp = createInventoryApp(
-      { ...database, client: held.client },
+      { ...database, db: held.db },
       {
         session: sessionFor("admin-1"),
         lookup: membershipFor(["administration"]),
@@ -565,7 +568,7 @@ describe("inventory stock listing API", () => {
     );
     const pending = heldApp.request(LIST_PATH);
     await held.captured;
-    const movement = await recordStockMovement(database.client, {
+    const movement = await recordStockMovement(database.db, {
       presentationId: seed.presentation.id,
       idempotencyKey: randomUUID(),
       kind: "receipt",

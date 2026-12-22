@@ -286,7 +286,7 @@ describe("catalog editing API", () => {
 
   it("rejects packaging edits with stock movements, keeps sold-only editable and leaves data unchanged", async () => {
     const seeded = await seedCatalog();
-    await recordStockMovement(seeded.database.client, {
+    await recordStockMovement(seeded.database.db, {
       presentationId: seeded.presentationId,
       kind: "receipt",
       quantity: 10,
