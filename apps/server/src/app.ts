@@ -7,13 +7,19 @@ import type { StaffLookup } from "./lib/staff-authorization";
 import {
   registerCatalogRoutes,
   type CatalogLister,
+  type CatalogPresentationArchiver,
   type CatalogPresentationCreator,
   type CatalogPresentationPriceUpdater,
+  type CatalogPresentationUnarchiver,
   type CatalogPresentationUpdater,
+  type CatalogProductArchiver,
   type CatalogProductCreator,
   type CatalogProductReader,
+  type CatalogProductUnarchiver,
   type CatalogProductUpdater,
+  type CatalogVariantArchiver,
   type CatalogVariantCreator,
+  type CatalogVariantUnarchiver,
   type CatalogVariantUpdater,
 } from "./modules/catalog";
 import {
@@ -63,6 +69,12 @@ export type CreateAppDependencies = {
   updateProduct?: CatalogProductUpdater;
   updateVariant?: CatalogVariantUpdater;
   updatePresentation?: CatalogPresentationUpdater;
+  archiveProduct?: CatalogProductArchiver;
+  unarchiveProduct?: CatalogProductUnarchiver;
+  archiveVariant?: CatalogVariantArchiver;
+  unarchiveVariant?: CatalogVariantUnarchiver;
+  archivePresentation?: CatalogPresentationArchiver;
+  unarchivePresentation?: CatalogPresentationUnarchiver;
   getPresentationStock?: InventoryStockReader;
   recordStockMovement?: InventoryMovementRecorder;
   listCustomers?: CustomerLister;
@@ -139,6 +151,12 @@ export function createApp({
   updateProduct = unavailableCatalogOperation,
   updateVariant = unavailableCatalogOperation,
   updatePresentation = unavailableCatalogOperation,
+  archiveProduct = unavailableCatalogOperation,
+  unarchiveProduct = unavailableCatalogOperation,
+  archiveVariant = unavailableCatalogOperation,
+  unarchiveVariant = unavailableCatalogOperation,
+  archivePresentation = unavailableCatalogOperation,
+  unarchivePresentation = unavailableCatalogOperation,
   getPresentationStock = unavailableInventoryOperation,
   recordStockMovement = unavailableInventoryOperation,
   listCustomers = unavailableCustomerOperation,
@@ -191,6 +209,12 @@ export function createApp({
     updateProduct,
     updateVariant,
     updatePresentation,
+    archiveProduct,
+    unarchiveProduct,
+    archiveVariant,
+    unarchiveVariant,
+    archivePresentation,
+    unarchivePresentation,
   });
   registerInventoryRoutes(openApiApp, {
     getSession: auth.getSession,

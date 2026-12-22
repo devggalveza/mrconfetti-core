@@ -17,9 +17,10 @@ export type AdjustmentDirection = (typeof ADJUSTMENT_DIRECTIONS)[number];
 export type InventoryClient = Client;
 
 export const INVENTORY_ERROR_CODES = [
-  "INVALID_INPUT", "INVALID_DATABASE_PATH", "PRESENTATION_NOT_FOUND", "INSUFFICIENT_AVAILABLE",
-  "ADJUSTMENT_BELOW_RESERVED", "RELEASE_EXCEEDS_RESERVED", "IDEMPOTENCY_KEY_CONFLICT",
-  "FOREIGN_KEYS_DISABLED", "CONCURRENCY_CONFLICT", "PERSISTENCE_FAILED",
+  "INVALID_INPUT", "INVALID_DATABASE_PATH", "PRESENTATION_NOT_FOUND", "PRESENTATION_ARCHIVED",
+  "INSUFFICIENT_AVAILABLE", "ADJUSTMENT_BELOW_RESERVED", "RELEASE_EXCEEDS_RESERVED",
+  "IDEMPOTENCY_KEY_CONFLICT", "FOREIGN_KEYS_DISABLED", "CONCURRENCY_CONFLICT",
+  "PERSISTENCE_FAILED",
 ] as const;
 export type InventoryErrorCode = (typeof INVENTORY_ERROR_CODES)[number];
 
@@ -27,6 +28,7 @@ const ERROR_MESSAGES: Record<InventoryErrorCode, string> = {
   INVALID_INPUT: "Invalid inventory operation input",
   INVALID_DATABASE_PATH: "Database path must be an existing local SQLite file",
   PRESENTATION_NOT_FOUND: "Catalog presentation not found",
+  PRESENTATION_ARCHIVED: "Catalog presentation is archived",
   INSUFFICIENT_AVAILABLE: "Available stock cannot cover the reservation",
   ADJUSTMENT_BELOW_RESERVED: "Adjustment would move on-hand stock below reserved stock",
   RELEASE_EXCEEDS_RESERVED: "Release exceeds currently reserved stock",
@@ -202,6 +204,25 @@ const ensurePresentationExists = async (
   if (result.rows.length === 0) throw new InventoryError("PRESENTATION_NOT_FOUND");
 };
 
+const ensurePresentationMovable = async (
+  transaction: Transaction,
+  presentationId: string,
+): Promise<void> => {
+  const result = await transaction.execute({
+    sql: "SELECT p.id, p.archived_at AS presentation_archived_at, v.archived_at AS variant_archived_at, product.archived_at AS product_archived_at FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id JOIN catalog_product AS product ON product.id = v.product_id WHERE p.id = ?",
+    args: [presentationId],
+  });
+  const row = result.rows[0];
+  if (!row) throw new InventoryError("PRESENTATION_NOT_FOUND");
+  if (
+    row.presentation_archived_at !== null ||
+    row.variant_archived_at !== null ||
+    row.product_archived_at !== null
+  ) {
+    throw new InventoryError("PRESENTATION_ARCHIVED");
+  }
+};
+
 const readTotals = async (
   executor: Client | Transaction,
   presentationId: string,
@@ -312,7 +333,7 @@ export const recordStockMovement = async (
       }
       return existing;
     }
-    await ensurePresentationExists(transaction, data.presentationId);
+    await ensurePresentationMovable(transaction, data.presentationId);
     const totals = await readTotals(transaction, data.presentationId);
     assertInvariant(data, totals);
     const view = movementView(data, id, now);

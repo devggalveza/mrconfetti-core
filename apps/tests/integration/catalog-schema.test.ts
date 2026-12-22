@@ -14,6 +14,10 @@ const MIGRATION_SQL = readFileSync(
   new URL("../../../packages/db/src/catalog/001-catalog.sql", import.meta.url),
   "utf8",
 );
+const ARCHIVE_SQL = readFileSync(
+  new URL("../../../packages/db/src/catalog/002-catalog-archive.sql", import.meta.url),
+  "utf8",
+);
 const PRODUCT_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_PRODUCT_ID = "22222222-2222-4222-8222-222222222222";
 const VARIANT_ID = "33333333-3333-4333-8333-333333333333";
@@ -24,6 +28,7 @@ function createDatabase(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(MIGRATION_SQL);
+  db.exec(ARCHIVE_SQL);
   return db;
 }
 
@@ -120,6 +125,45 @@ describe("catalog development schema migration", () => {
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'catalog_%' ORDER BY name",
       ).map((row) => String(row.name)),
     ).toEqual(["catalog_presentation", "catalog_product", "catalog_variant"]);
+  });
+
+  it("adds nullable archive timestamps to existing rows and validates them", () => {
+    const archiveDb = new DatabaseSync(":memory:");
+    archiveDb.exec("PRAGMA foreign_keys = ON");
+    archiveDb.exec(MIGRATION_SQL);
+    insertProduct(archiveDb);
+    insertVariant(archiveDb);
+    insertPresentation(archiveDb);
+    const productBefore = rows(archiveDb, "SELECT id, name, created_at, updated_at FROM catalog_product");
+    const variantBefore = rows(archiveDb, "SELECT id, product_id, size, created_at, updated_at FROM catalog_variant");
+    const presentationBefore = rows(
+      archiveDb,
+      "SELECT id, variant_id, packaging_type, units_per_presentation, created_at, updated_at FROM catalog_presentation",
+    );
+
+    archiveDb.exec(ARCHIVE_SQL);
+
+    expect(
+      rows(archiveDb, "SELECT id, name, created_at, updated_at FROM catalog_product"),
+    ).toEqual(productBefore);
+    expect(
+      rows(archiveDb, "SELECT id, product_id, size, created_at, updated_at FROM catalog_variant"),
+    ).toEqual(variantBefore);
+    expect(
+      rows(
+        archiveDb,
+        "SELECT id, variant_id, packaging_type, units_per_presentation, created_at, updated_at FROM catalog_presentation",
+      ),
+    ).toEqual(presentationBefore);
+    for (const table of ["catalog_product", "catalog_variant", "catalog_presentation"]) {
+      expect(rows(archiveDb, `SELECT archived_at FROM ${table}`)).toEqual([{ archived_at: null }]);
+      reject(archiveDb, `UPDATE ${table} SET archived_at = -1`);
+      reject(archiveDb, `UPDATE ${table} SET archived_at = 'soon'`);
+      reject(archiveDb, `UPDATE ${table} SET archived_at = 1.5`);
+      run(archiveDb, `UPDATE ${table} SET archived_at = 2000`);
+      expect(rows(archiveDb, `SELECT archived_at FROM ${table}`)).toEqual([{ archived_at: 2000 }]);
+    }
+    archiveDb.close();
   });
 
   it("keeps Drizzle tables aligned with SQL columns, primary keys, references and indexes", () => {

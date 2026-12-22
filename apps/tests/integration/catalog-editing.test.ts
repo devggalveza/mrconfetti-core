@@ -88,6 +88,7 @@ function expectedAdministrationProduct(seeded: SeededCatalog) {
   return {
     id: seeded.productId,
     name: "Globo plateado tamaño #5",
+    archivedAt: null,
     createdAt: 1_000,
     updatedAt: 1_000,
     variants: [
@@ -98,6 +99,7 @@ function expectedAdministrationProduct(seeded: SeededCatalog) {
         color: "plateado",
         design: "liso",
         material: "látex",
+        archivedAt: null,
         createdAt: 1_100,
         updatedAt: 1_100,
         presentations: [
@@ -109,6 +111,7 @@ function expectedAdministrationProduct(seeded: SeededCatalog) {
             soldOnlyComplete: false,
             sellingPriceCentavos: 500,
             costCentavos: 300,
+            archivedAt: null,
             createdAt: 1_200,
             updatedAt: 1_300,
           },
@@ -514,6 +517,7 @@ describe("catalog editing API", () => {
               unitsPerPresentation: 100,
               soldOnlyComplete: true,
               sellingPriceCentavos: 500,
+              archivedAt: null,
               createdAt: 1_200,
               updatedAt: updatedBody.updatedAt,
             },
