@@ -9,7 +9,10 @@ import {
   CatalogSalesProductSchema,
   CreateCatalogProductBodySchema,
   StaffCapabilitySchema,
+  UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
+  UpdateCatalogProductBodySchema,
+  UpdateCatalogVariantBodySchema,
   addCatalogPresentationRoute,
   addCatalogVariantRoute,
   createCatalogProductRoute,
@@ -18,6 +21,9 @@ import {
   listCatalogRoute,
   openApiDocument,
   updateCatalogPresentationPricesRoute,
+  updateCatalogPresentationRoute,
+  updateCatalogProductRoute,
+  updateCatalogVariantRoute,
 } from "@mrconfetti-core/api";
 
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
@@ -103,6 +109,28 @@ describe("catalog request schemas", () => {
       UpdateCatalogPresentationPricesBodySchema.safeParse({ costCentavos: -1 }).success,
     ).toBe(false);
   });
+
+  it("validates product, variant and presentation edit bodies", () => {
+    expect(UpdateCatalogProductBodySchema.safeParse({ name: "   " }).success).toBe(false);
+    expect(UpdateCatalogProductBodySchema.safeParse({}).success).toBe(false);
+    expect(UpdateCatalogProductBodySchema.parse({ name: "  Globo  " })).toEqual({
+      name: "Globo",
+    });
+    expect(UpdateCatalogVariantBodySchema.safeParse({}).success).toBe(false);
+    expect(UpdateCatalogVariantBodySchema.safeParse({ color: "" }).success).toBe(false);
+    expect(UpdateCatalogVariantBodySchema.safeParse({ size: "#5" }).success).toBe(true);
+    expect(UpdateCatalogVariantBodySchema.safeParse({ color: null }).success).toBe(true);
+    expect(UpdateCatalogPresentationBodySchema.safeParse({}).success).toBe(false);
+    expect(
+      UpdateCatalogPresentationBodySchema.safeParse({ unitsPerPresentation: 0 }).success,
+    ).toBe(false);
+    expect(
+      UpdateCatalogPresentationBodySchema.safeParse({ packagingType: "open_box" }).success,
+    ).toBe(false);
+    expect(
+      UpdateCatalogPresentationBodySchema.safeParse({ soldOnlyComplete: true }).success,
+    ).toBe(true);
+  });
 });
 
 describe("catalog route contracts", () => {
@@ -113,6 +141,9 @@ describe("catalog route contracts", () => {
     [addCatalogVariantRoute, "post", "/api/catalog/products/{productId}/variants", 201],
     [addCatalogPresentationRoute, "post", "/api/catalog/variants/{variantId}/presentations", 201],
     [updateCatalogPresentationPricesRoute, "patch", "/api/catalog/presentations/{presentationId}/prices", 200],
+    [updateCatalogProductRoute, "patch", "/api/catalog/products/{productId}", 200],
+    [updateCatalogVariantRoute, "patch", "/api/catalog/variants/{variantId}", 200],
+    [updateCatalogPresentationRoute, "patch", "/api/catalog/presentations/{presentationId}", 200],
   ] as const;
 
   it.each(routes)("defines a plain authenticated catalog route %s", (route, method, path, status) => {
@@ -211,6 +242,36 @@ describe("catalog route contracts", () => {
         costCentavos: { type: "integer", minimum: 0, maximum: MAX_SAFE_INTEGER },
       },
     });
+    expect(schemas.UpdateCatalogProductRequest).toEqual({
+      type: "object",
+      required: ["name"],
+      properties: {
+        name: { type: "string", minLength: 1 },
+      },
+    });
+    expect(schemas.UpdateCatalogVariantRequest).toMatchObject({
+      type: "object",
+      minProperties: 1,
+      properties: {
+        size: { type: ["string", "null"], minLength: 1 },
+        color: { type: ["string", "null"], minLength: 1 },
+        design: { type: ["string", "null"], minLength: 1 },
+        material: { type: ["string", "null"], minLength: 1 },
+      },
+    });
+    expect(schemas.UpdateCatalogPresentationRequest).toEqual({
+      type: "object",
+      minProperties: 1,
+      properties: {
+        packagingType: { type: "string", enum: ["closed_packaging", "loose_units"] },
+        unitsPerPresentation: {
+          type: "integer",
+          minimum: 1,
+          maximum: MAX_SAFE_INTEGER,
+        },
+        soldOnlyComplete: { type: "boolean" },
+      },
+    });
 
     const paths = document.paths as unknown as Record<
       string,
@@ -236,6 +297,15 @@ describe("catalog route contracts", () => {
     ).toEqual({ type: "string", minLength: 1 });
     expect(
       paramSchema("/api/catalog/presentations/{presentationId}/prices", "patch", "presentationId"),
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      paramSchema("/api/catalog/products/{productId}", "patch", "productId"),
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      paramSchema("/api/catalog/variants/{variantId}", "patch", "variantId"),
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      paramSchema("/api/catalog/presentations/{presentationId}", "patch", "presentationId"),
     ).toEqual({ type: "string", minLength: 1 });
   });
 });

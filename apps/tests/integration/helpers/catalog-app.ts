@@ -10,7 +10,10 @@ import {
   getProductForSales,
   listCatalogForAdministration,
   listCatalogForSales,
+  updatePresentation,
   updatePresentationPrices,
+  updateProduct,
+  updateVariant,
 } from "../../../../packages/db/src/catalog/catalog";
 
 export const sessionFor = (userId: string | null): SessionLookup => async () =>
@@ -46,5 +49,8 @@ export function createCatalogApp(
     addVariant: (input) => addVariant(client, input),
     addPresentation: (input) => addPresentation(client, input),
     updatePresentationPrices: (input) => updatePresentationPrices(client, input),
+    updateProduct: (input) => updateProduct(client, input),
+    updateVariant: (input) => updateVariant(client, input),
+    updatePresentation: (input) => updatePresentation(client, input),
   });
 }

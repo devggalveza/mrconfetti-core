@@ -11,6 +11,7 @@ const CatalogNonNegativeCentavosSchema = CentavosSchema.min(0);
 const CatalogTimestampSchema = z.number().int().min(0);
 const CatalogAttributeSchema = z.string().trim().min(1).optional();
 const CatalogNullableAttributeSchema = z.string().nullable();
+const CatalogUpdateAttributeSchema = z.string().trim().min(1).nullable().optional();
 
 export const CatalogPackagingTypeSchema = z.enum(["closed_packaging", "loose_units"]);
 export type CatalogPackagingType = z.infer<typeof CatalogPackagingTypeSchema>;
@@ -158,6 +159,51 @@ export const AddCatalogPresentationBodySchema = z.object({
 });
 
 export type AddCatalogPresentationBody = z.infer<typeof AddCatalogPresentationBodySchema>;
+
+export const UpdateCatalogProductBodySchema = z.object({
+  name: z.string().trim().min(1),
+});
+
+export type UpdateCatalogProductBody = z.infer<typeof UpdateCatalogProductBodySchema>;
+
+export const UpdateCatalogVariantBodySchema = z
+  .object({
+    size: CatalogUpdateAttributeSchema,
+    color: CatalogUpdateAttributeSchema,
+    design: CatalogUpdateAttributeSchema,
+    material: CatalogUpdateAttributeSchema,
+  })
+  .refine(
+    (value) =>
+      value.size !== undefined ||
+      value.color !== undefined ||
+      value.design !== undefined ||
+      value.material !== undefined,
+  );
+
+export type UpdateCatalogVariantBody = z.infer<typeof UpdateCatalogVariantBodySchema>;
+
+export const UpdateCatalogPresentationBodySchema = z
+  .object({
+    packagingType: CatalogPackagingTypeSchema.optional(),
+    unitsPerPresentation: z
+      .number()
+      .int()
+      .min(1)
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional(),
+    soldOnlyComplete: z.boolean().optional(),
+  })
+  .refine(
+    (value) =>
+      value.packagingType !== undefined ||
+      value.unitsPerPresentation !== undefined ||
+      value.soldOnlyComplete !== undefined,
+  );
+
+export type UpdateCatalogPresentationBody = z.infer<
+  typeof UpdateCatalogPresentationBodySchema
+>;
 
 export const UpdateCatalogPresentationPricesBodySchema = z
   .object({
@@ -322,3 +368,72 @@ export const updateCatalogPresentationPricesRoute = {
 } satisfies RouteConfig;
 
 export type UpdateCatalogPresentationPricesRoute = typeof updateCatalogPresentationPricesRoute;
+
+export const updateCatalogProductRoute = {
+  method: "patch" as const,
+  path: "/api/catalog/products/{productId}" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogProductParamsSchema,
+    body: {
+      required: true,
+      ...jsonContent(UpdateCatalogProductBodySchema),
+    },
+  },
+  responses: {
+    200: {
+      description: "Catalog product updated",
+      ...jsonContent(CatalogProductResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type UpdateCatalogProductRoute = typeof updateCatalogProductRoute;
+
+export const updateCatalogVariantRoute = {
+  method: "patch" as const,
+  path: "/api/catalog/variants/{variantId}" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogVariantParamsSchema,
+    body: {
+      required: true,
+      ...jsonContent(UpdateCatalogVariantBodySchema),
+    },
+  },
+  responses: {
+    200: {
+      description: "Catalog variant updated",
+      ...jsonContent(CatalogVariantResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type UpdateCatalogVariantRoute = typeof updateCatalogVariantRoute;
+
+export const updateCatalogPresentationRoute = {
+  method: "patch" as const,
+  path: "/api/catalog/presentations/{presentationId}" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogPresentationParamsSchema,
+    body: {
+      required: true,
+      ...jsonContent(UpdateCatalogPresentationBodySchema),
+    },
+  },
+  responses: {
+    200: {
+      description: "Catalog presentation updated",
+      ...jsonContent(CatalogPresentationResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type UpdateCatalogPresentationRoute = typeof updateCatalogPresentationRoute;

@@ -15,6 +15,14 @@ const MIGRATION_SQL = readFileSync(
   new URL("../../../../packages/db/src/catalog/001-catalog.sql", import.meta.url),
   "utf8",
 );
+const INVENTORY_SQL = readFileSync(
+  new URL("../../../../packages/db/src/inventory/001-inventory.sql", import.meta.url),
+  "utf8",
+);
+const INVENTORY_IDEMPOTENCY_SQL = readFileSync(
+  new URL("../../../../packages/db/src/inventory/002-movement-idempotency.sql", import.meta.url),
+  "utf8",
+);
 export interface CatalogTestDatabase {
   root: string;
   dbPath: string;
@@ -27,6 +35,8 @@ export async function createCatalogTestDatabase(): Promise<CatalogTestDatabase> 
   const dbPath = join(root, "test.sqlite");
   const client = createClient({ url: pathToFileURL(dbPath).href });
   await client.executeMultiple(MIGRATION_SQL);
+  await client.executeMultiple(INVENTORY_SQL);
+  await client.executeMultiple(INVENTORY_IDEMPOTENCY_SQL);
   return {
     root,
     dbPath,

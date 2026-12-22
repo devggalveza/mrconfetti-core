@@ -9,9 +9,12 @@ import {
   type CatalogLister,
   type CatalogPresentationCreator,
   type CatalogPresentationPriceUpdater,
+  type CatalogPresentationUpdater,
   type CatalogProductCreator,
   type CatalogProductReader,
+  type CatalogProductUpdater,
   type CatalogVariantCreator,
+  type CatalogVariantUpdater,
 } from "./modules/catalog";
 import {
   registerCustomersRoutes,
@@ -57,6 +60,9 @@ export type CreateAppDependencies = {
   addVariant?: CatalogVariantCreator;
   addPresentation?: CatalogPresentationCreator;
   updatePresentationPrices?: CatalogPresentationPriceUpdater;
+  updateProduct?: CatalogProductUpdater;
+  updateVariant?: CatalogVariantUpdater;
+  updatePresentation?: CatalogPresentationUpdater;
   getPresentationStock?: InventoryStockReader;
   recordStockMovement?: InventoryMovementRecorder;
   listCustomers?: CustomerLister;
@@ -130,6 +136,9 @@ export function createApp({
   addVariant = unavailableCatalogOperation,
   addPresentation = unavailableCatalogOperation,
   updatePresentationPrices = unavailableCatalogOperation,
+  updateProduct = unavailableCatalogOperation,
+  updateVariant = unavailableCatalogOperation,
+  updatePresentation = unavailableCatalogOperation,
   getPresentationStock = unavailableInventoryOperation,
   recordStockMovement = unavailableInventoryOperation,
   listCustomers = unavailableCustomerOperation,
@@ -179,6 +188,9 @@ export function createApp({
     addVariant,
     addPresentation,
     updatePresentationPrices,
+    updateProduct,
+    updateVariant,
+    updatePresentation,
   });
   registerInventoryRoutes(openApiApp, {
     getSession: auth.getSession,

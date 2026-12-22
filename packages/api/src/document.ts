@@ -20,8 +20,14 @@ import {
   createCatalogProductRoute,
   getCatalogProductRoute,
   listCatalogRoute,
+  UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
+  UpdateCatalogProductBodySchema,
+  UpdateCatalogVariantBodySchema,
   updateCatalogPresentationPricesRoute,
+  updateCatalogPresentationRoute,
+  updateCatalogProductRoute,
+  updateCatalogVariantRoute,
 } from "./contracts/catalog";
 import {
   AddCustomerAddressBodySchema,
@@ -92,6 +98,9 @@ const componentSchemas = {
   AddCatalogVariantRequest: AddCatalogVariantBodySchema,
   AddCatalogPresentationRequest: AddCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesRequest: UpdateCatalogPresentationPricesBodySchema,
+  UpdateCatalogProductRequest: UpdateCatalogProductBodySchema,
+  UpdateCatalogVariantRequest: UpdateCatalogVariantBodySchema,
+  UpdateCatalogPresentationRequest: UpdateCatalogPresentationBodySchema,
   CustomerResponse: CustomerResponseSchema,
   CustomerAddressResponse: CustomerAddressResponseSchema,
   CustomerDetailResponse: CustomerDetailResponseSchema,
@@ -837,6 +846,32 @@ function createComponents() {
           costCentavos: catalogNonNegativeCentavos,
         },
       },
+      UpdateCatalogProductRequest: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string", minLength: 1 },
+        },
+      },
+      UpdateCatalogVariantRequest: {
+        type: "object",
+        minProperties: 1,
+        properties: {
+          size: { type: ["string", "null"], minLength: 1 },
+          color: { type: ["string", "null"], minLength: 1 },
+          design: { type: ["string", "null"], minLength: 1 },
+          material: { type: ["string", "null"], minLength: 1 },
+        },
+      },
+      UpdateCatalogPresentationRequest: {
+        type: "object",
+        minProperties: 1,
+        properties: {
+          packagingType: catalogPackagingType,
+          unitsPerPresentation: catalogUnitsPerPresentation,
+          soldOnlyComplete: { type: "boolean" },
+        },
+      },
       InventoryStockResponse: {
         type: "object",
         required: ["presentationId", "onHand", "reserved", "available"],
@@ -1048,6 +1083,10 @@ export function createOpenApiDocument() {
       },
       [getCatalogProductRoute.path]: {
         [getCatalogProductRoute.method]: createContractOperation(getCatalogProductRoute, ["productId"]),
+        [updateCatalogProductRoute.method]: createContractOperation(
+          updateCatalogProductRoute,
+          ["productId"],
+        ),
       },
       [addCatalogVariantRoute.path]: {
         [addCatalogVariantRoute.method]: createContractOperation(addCatalogVariantRoute, ["productId"]),
@@ -1060,6 +1099,17 @@ export function createOpenApiDocument() {
       [updateCatalogPresentationPricesRoute.path]: {
         [updateCatalogPresentationPricesRoute.method]: createContractOperation(
           updateCatalogPresentationPricesRoute,
+          ["presentationId"],
+        ),
+      },
+      [updateCatalogVariantRoute.path]: {
+        [updateCatalogVariantRoute.method]: createContractOperation(updateCatalogVariantRoute, [
+          "variantId",
+        ]),
+      },
+      [updateCatalogPresentationRoute.path]: {
+        [updateCatalogPresentationRoute.method]: createContractOperation(
+          updateCatalogPresentationRoute,
           ["presentationId"],
         ),
       },

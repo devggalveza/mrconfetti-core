@@ -61,8 +61,14 @@ export {
   createCatalogProductRoute,
   getCatalogProductRoute,
   listCatalogRoute,
+  UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
+  UpdateCatalogProductBodySchema,
+  UpdateCatalogVariantBodySchema,
   updateCatalogPresentationPricesRoute,
+  updateCatalogPresentationRoute,
+  updateCatalogProductRoute,
+  updateCatalogVariantRoute,
 } from "./contracts/catalog";
 export type {
   AddCatalogPresentationBody,
@@ -85,8 +91,14 @@ export type {
   CreateCatalogProductRoute,
   GetCatalogProductRoute,
   ListCatalogRoute,
+  UpdateCatalogPresentationBody,
   UpdateCatalogPresentationPricesBody,
   UpdateCatalogPresentationPricesRoute,
+  UpdateCatalogPresentationRoute,
+  UpdateCatalogProductBody,
+  UpdateCatalogProductRoute,
+  UpdateCatalogVariantBody,
+  UpdateCatalogVariantRoute,
 } from "./contracts/catalog";
 
 export {
