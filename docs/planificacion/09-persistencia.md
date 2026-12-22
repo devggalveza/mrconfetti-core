@@ -70,10 +70,11 @@ Tablas: `staff_bootstrap_history` (registro único e inmutable del primer alta, 
 | Archivo | Rol |
 | --- | --- |
 | `packages/db/src/catalog/001-catalog.sql` | Migración SQL aditiva e idempotente para SQLite/libSQL de desarrollo; no es historial Drizzle ni se aplicó a una base real. |
+| `packages/db/src/catalog/002-catalog-archive.sql` | Migración SQL aditiva e idempotente que agrega `archived_at` nullable con `CHECK` a producto, variante y presentación; se aplica después de `001-catalog.sql` y tampoco se aplicó a una base real. |
 | `packages/db/src/catalog/schema.ts` | Esquema Drizzle tipado de las tablas del catálogo. |
 | `packages/db/src/catalog/catalog.ts` | Operaciones de dominio con validación Zod, transacciones explícitas, `PRAGMA foreign_keys` y códigos de error tipados. |
 
-Tablas: `catalog_product` (nombre descriptivo), `catalog_variant` (tamaño, color, diseño y material opcionales, con combinación única por producto) y `catalog_presentation` (empaque cerrado o unidades sueltas, unidades por presentación positivas y marca de venta solo completa). Las referencias usan `ON DELETE RESTRICT`. Guarda precio de venta y costo en centavos como datos, sin fórmulas, redondeo, promociones ni flete; las lecturas de venta excluyen el costo y las de administración lo incluyen. No implementa formato de código interno, kits, apertura de bolsas, ubicaciones, conteos ni reglas de borrado.
+Tablas: `catalog_product` (nombre descriptivo), `catalog_variant` (tamaño, color, diseño y material opcionales, con combinación única por producto) y `catalog_presentation` (empaque cerrado o unidades sueltas, unidades por presentación positivas y marca de venta solo completa). Las referencias usan `ON DELETE RESTRICT`. Guarda precio de venta y costo en centavos como datos, sin fórmulas, redondeo, promociones ni flete; las lecturas de venta excluyen el costo y las de administración lo incluyen. `archived_at` es la marca propia nullable de cada registro (milisegundos UTC); el archivo efectivo de una variante o presentación es su marca propia o la de cualquier ancestro. El archivo del catálogo es reversible (desarchivar limpia solo la marca propia) y no borra datos; editar, cambiar precios, crear hijos o registrar movimientos de stock sobre un registro efectivamente archivado se rechaza, mientras las lecturas de stock siguen disponibles. No implementa formato de código interno, kits, apertura de bolsas, ubicaciones ni conteos. La política general de borrado lógico, retención o histórico para el resto de los datos comerciales sigue pendiente.
 
 ## Esquema aislado del inventario (desarrollo)
 
@@ -150,11 +151,11 @@ Reglas técnicas acordadas en el ejemplo:
 | Tema | Estado |
 | --- | --- |
 | Producción | El ejemplo aislado en `:memory:` no demuestra el comportamiento del cliente libsql/Turso ni de una base real. |
-| Migraciones | No hay historial de migraciones aplicado ni se ejecutaron `db:generate`, `db:push` o `db:migrate`. Existen migraciones SQL de desarrollo aisladas del personal en `packages/db/src/staff/001-staff.sql`, del catálogo en `packages/db/src/catalog/001-catalog.sql`, del inventario en `packages/db/src/inventory/001-inventory.sql` y `packages/db/src/inventory/002-movement-idempotency.sql`, y de clientes en `packages/db/src/customers/001-customers.sql`, no aplicadas a una base real. |
+| Migraciones | No hay historial de migraciones aplicado ni se ejecutaron `db:generate`, `db:push` o `db:migrate`. Existen migraciones SQL de desarrollo aisladas del personal en `packages/db/src/staff/001-staff.sql`, del catálogo en `packages/db/src/catalog/001-catalog.sql` y `packages/db/src/catalog/002-catalog-archive.sql`, del inventario en `packages/db/src/inventory/001-inventory.sql` y `packages/db/src/inventory/002-movement-idempotency.sql`, y de clientes en `packages/db/src/customers/001-customers.sql`, no aplicadas a una base real. |
 | Políticas comerciales | La persistencia de catálogo, inventario y clientes está implementada como desarrollo aislado; pedidos, compras, precios y ventas siguen pendientes; estas convenciones no fijan reglas de negocio. |
 | Redondeo | **Pendiente.** `decimalStringToCentavos` no redondea: rechaza más de dos decimales. Las fórmulas y el redondeo de precios siguen abiertos ([Compras y precios](06-compras-precios.md)). |
 | Zona horaria | **Pendiente.** Se guardan instantes UTC y fechas de calendario sin zona; no hay regla confirmada sobre la zona horaria de negocio (vencimientos, cortes diarios ni reservas). |
-| Reglas de borrado | **Pendiente.** No hay política confirmada de borrado lógico, retención o histórico para datos comerciales. `ON DELETE RESTRICT` es solo el comportamiento del ejemplo aislado. |
+| Reglas de borrado | **Pendiente en general.** El catálogo tiene archivo reversible que no borra datos ([P107](07-historial-preguntas.md#p107)); no hay política confirmada de borrado lógico, retención o histórico para el resto de los datos comerciales. `ON DELETE RESTRICT` es solo el comportamiento del ejemplo aislado. |
 
 ## Pruebas que sostienen estas reglas
 
@@ -163,8 +164,9 @@ Reglas técnicas acordadas en el ejemplo:
 | `apps/tests/unit/persistence-conventions.test.ts` | Identificadores, centavos, conversión decimal, epoch en milisegundos y fechas de calendario, con casos válidos e inválidos |
 | `apps/tests/integration/persistence-integrity.test.ts` | Claves foráneas explícitas, hijos huérfanos, `RESTRICT`, `unique`, `check`, reversión y confirmación de transacciones en SQLite `:memory:` |
 | `apps/tests/integration/staff-schema.test.ts` | Migración aislada del personal: preservación, paridad Drizzle/SQL, historial bootstrap inmutable con cuenta verificada, invitaciones de 24 horas, reactivación con invitación nueva aceptada tras la baja, roles y auditoría sin tokens en SQLite `:memory:` |
-| `apps/tests/integration/catalog-schema.test.ts` | Migración aislada del catálogo: preservación, paridad Drizzle/SQL, restricciones `check`, combinación única de variantes y claves foráneas `RESTRICT` en SQLite `:memory:` |
+| `apps/tests/integration/catalog-schema.test.ts` | Migración aislada del catálogo: preservación, paridad Drizzle/SQL de `001-catalog.sql` y `002-catalog-archive.sql`, restricciones `check`, combinación única de variantes y claves foráneas `RESTRICT` en SQLite `:memory:` |
 | `apps/tests/integration/catalog-products.test.ts` | Dominio del catálogo sobre SQLite temporal: productos, variantes, presentaciones, precio y costo, proyecciones sin costo para ventas, validación Zod y duplicados |
+| `apps/tests/integration/catalog-archive.test.ts` | API de archivo y desarchivo del catálogo sobre SQLite temporal: marca propia frente a archivo efectivo, ocultamiento por defecto y rechazos 409 de edición, precios y altas hijas sobre registros archivados |
 | `apps/tests/integration/inventory-schema.test.ts` | Migración aislada del inventario: preservación, paridad Drizzle/SQL, restricciones `check`, clave de idempotencia única y claves foráneas `RESTRICT` en SQLite `:memory:` |
 | `apps/tests/integration/inventory-movements.test.ts` | Dominio del inventario sobre SQLite temporal: libro de movimientos, existencias derivadas, invariantes, idempotencia por clave y reintentos concurrentes |
 | `apps/tests/integration/customers-schema.test.ts` | Migración aislada de clientes: preservación, paridad Drizzle/SQL, `check`, reglas de NIT o consumidor final, referencias `RESTRICT` y ausencia de unicidad no confirmada en SQLite `:memory:` |

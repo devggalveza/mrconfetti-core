@@ -18,8 +18,8 @@ Para registrar un cambio, agregá una nueva entrada con el siguiente número y u
 | 5. Caso de los 10 globos y reglas de pedidos | 24 | [Ir a la sección 5](#seccion-5) |
 | 6. Transportistas, guías y facturación | 29 | [Ir a la sección 6](#seccion-6) |
 | 7. Reglas de desarrollo | 3 | [Ir a la sección 7](#seccion-7) |
-| 8. Autorización comercial | 2 | [Ir a la sección 8](#seccion-8) |
-| **Total** | **105** | |
+| 8. Autorización comercial | 4 | [Ir a la sección 8](#seccion-8) |
+| **Total** | **107** | |
 
 <a id="seccion-1"></a>
 ## 1. Cuestionario inicial
@@ -190,6 +190,7 @@ La respuesta original del usuario sobre desarrollo se registró con sus puntos e
 | <a id="p104"></a>104 | ¿Se autoriza iniciar el desarrollo comercial y con qué módulo? | **2026-12-21.** «dale, continua, lanza varios agents para continuar con el desarrollo, el tema de acceso interno si falta algo dejalo pendiente no quiero deternemo por eso, asi que continuemos». Autorización: «Sí, autorizo el desarrollo comercial». Módulo elegido: «Catálogo e inventario (backend)». Los demás módulos comerciales, el despliegue y las migraciones de base real siguen sin autorizar. Ver [Catálogo e inventario](02-inventario.md) y [Plan por etapas](05-plan.md). |
 | <a id="p105"></a>105 | ¿Se autoriza el siguiente módulo comercial? | **2026-12-21.** «ya quedo mergeado, cotinua, y te autorizo el modulo comercial». Responde a [P104](#p104) y amplía el alcance a clientes (backend), tras la recomendación de continuar con «Clientes» porque «casi todas sus reglas ya están confirmadas (cliente opcional, NIT o consumidor final, varias direcciones, compras empresariales)». Pedidos, cotizaciones, compras, precios, ventas, el despliegue y las migraciones de base real siguen sin autorizar. Ver [Del pedido al despacho](03-pedidos.md#clientes-y-cuentas) y [Plan por etapas](05-plan.md). |
 | <a id="p106"></a>106 | ¿Se autoriza el siguiente alcance del Manager? | **2026-12-21.** «Continua». Opción elegida: «Manager: catálogo, inventario y clientes (recommended)», descrita como «Manager screens on top of the APIs that already exist. They reuse confirmed rules and need no new business decisions.» Autoriza las pantallas del Manager para catálogo, inventario y clientes sobre las APIs existentes; pedidos, cotizaciones, compras, precios, ventas, el despliegue y las migraciones de base real siguen sin autorizar. Ver [Plan por etapas](05-plan.md). |
+| <a id="p107"></a>107 | ¿Cómo se cierran los huecos de la API de catálogo? | **2026-12-21.** «continuemos». En el marco de la autorización de catálogo se cerraron los huecos de edición, archivo y listado. Decisiones: «Archivar, reversible (recommended)»: «Archivar y desarchivar sin borrar datos. Lo archivado se oculta por defecto y no admite movimientos de stock nuevos; el historial se conserva. Es el mismo criterio que ya usan los clientes, pero con reversa.» · Ante «¿Se puede cambiar el tipo de empaque o las unidades por presentación (por ejemplo, de bolsa de 100 a bolsa de 50) después de crearla?», «Solo si nunca tuvo stock (recommended)»: «Si la presentación ya tuvo movimientos, el cambio se rechaza con 409; para corregir se crea una nueva. Así el stock existente no cambia de significado.» · «Parámetros opcionales (recommended)»: «Se suman query, includeArchived, limit y after (cursor por id). Sin parámetros responde igual que hoy, así que el Manager y el inventario no se rompen.» Ver [Arquitectura](04-arquitectura.md) y [Persistencia](09-persistencia.md). |
 
 [Volver al contenido](#contenido)
 
