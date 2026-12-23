@@ -43,6 +43,21 @@ El Manager usa Next.js y shadcn/ui en el puerto 3002. Ejecutá `bun run dev:mana
 
 Consultá [la guía de desarrollo](docs/planificacion/08-desarrollo.md) para instalar Chromium y ejecutar Oxlint, Vitest y Playwright.
 
+## Entorno local con administrador
+
+El entorno de los agentes sigue usando `local.db` y `apps/server/.env`. Para probar a mano hay un entorno separado en `local-admin.db`, con sus propios `apps/server/.env.admin.local`, `apps/manager/.env.admin.local` y `apps/web/.env.admin.local`, y puertos propios: servidor 3100, tienda 3101 y Manager 3102.
+
+```sh
+bun run dev:admin
+```
+
+El comando prepara la base si no existe, aplica las migraciones, crea la cuenta administradora verificada con membresía de Administración y luego inicia los tres servicios. Credenciales locales: `admin@mrconfetti.local` / `admin12345`.
+
+- `bun run db:admin:setup`: crea o repara la base y la cuenta sin borrar datos existentes.
+- `bun run db:admin:reset`: elimina `local-admin.db` y lo recrea desde cero con la cuenta administradora.
+
+Los archivos `local-admin.db*` y `.env.admin.local` quedan fuera de Git.
+
 ## Local development
 
 Start the selected web applications and backend services together:

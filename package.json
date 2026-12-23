@@ -35,6 +35,9 @@
     "db:local": "turbo -F @mrconfetti-core/db db:local",
     "test": "bun run --filter web test && bun run --filter server test && bun run --filter @mrconfetti-core/api test && bun run --cwd apps/tests test",
     "dev:manager": "turbo -F manager dev",
+    "dev:admin": "bun run scripts/dev-admin.ts",
+    "db:admin:setup": "bun run packages/auth/src/local-admin.ts",
+    "db:admin:reset": "bun run packages/auth/src/local-admin.ts --reset",
     "lint": "oxlint apps packages --deny-warnings",
     "test:e2e": "bun run --cwd apps/tests test:e2e"
   },

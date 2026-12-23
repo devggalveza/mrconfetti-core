@@ -8,6 +8,7 @@
     "compile": "bun build --compile --minify --sourcemap --bytecode ./src/index.ts --outfile server",
     "test": "vitest run --passWithNoTests",
     "dev": "bun run --hot src/index.ts",
+    "dev:admin": "bun run --hot src/index.ts",
     "start": "bun run dist/index.js"
   },
   "dependencies": {

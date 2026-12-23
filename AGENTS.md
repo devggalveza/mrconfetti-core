@@ -110,6 +110,8 @@ La arquitectura y las reglas de extensión están en [Arquitectura](docs/planifi
 
 - `bun install` - Install dependencies
 - `bun run dev:manager` - Manager (port 3002)
+- `bun run dev:admin` - Entorno local aislado con administrador en `local-admin.db` (server 3100, web 3101, manager 3102)
+- `bun run db:admin:reset` - Recrea `local-admin.db` con la cuenta administradora
 - `bun run lint` - Oxlint
 - `bun run test:e2e` - Playwright (Chromium)
 - `bun dev` - Start development server

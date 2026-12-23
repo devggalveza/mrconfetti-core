@@ -11,6 +11,7 @@ build
 # Environment variables
 .env
 .env*.local
+local-admin.db*
 
 # IDEs and editors
 .vscode/*
