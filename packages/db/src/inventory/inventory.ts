@@ -391,13 +391,6 @@ const assertInvariant = (
   input: RecordStockMovementInput,
   totals: { onHand: number; reserved: number },
 ): void => {
-  const available = totals.onHand - totals.reserved;
-  if (input.kind === "reservation" && input.quantity > available) {
-    throw new InventoryError("INSUFFICIENT_AVAILABLE");
-  }
-  if (input.kind === "reservation_release" && input.quantity > totals.reserved) {
-    throw new InventoryError("RELEASE_EXCEEDS_RESERVED");
-  }
   if (
     input.kind === "adjustment" &&
     input.direction === "decrease" &&
@@ -405,6 +398,127 @@ const assertInvariant = (
   ) {
     throw new InventoryError("ADJUSTMENT_BELOW_RESERVED");
   }
+};
+
+export interface ReserveStockParams {
+  movementId: string;
+  presentationId: string;
+  quantity: number;
+  reason?: string | null;
+  actorId?: string | null;
+  orderId?: string | null;
+  createdAt: number;
+}
+
+export type ReleaseStockParams = ReserveStockParams;
+
+const normalizeMovementParams = (params: ReserveStockParams) => ({
+  movementId: params.movementId,
+  presentationId: params.presentationId,
+  quantity: params.quantity,
+  reason: params.reason ?? null,
+  actorId: params.actorId ?? null,
+  orderId: params.orderId ?? null,
+  createdAt: params.createdAt,
+});
+
+const readReserved = async <TSchema extends Record<string, unknown>>(
+  executor: ReadExecutor<TSchema>,
+  presentationId: string,
+  orderId: string | null,
+): Promise<number> => {
+  const conditions = [
+    eq(inventoryStockMovement.presentationId, presentationId),
+    orderId === null
+      ? isNull(inventoryStockMovement.orderId)
+      : eq(inventoryStockMovement.orderId, orderId),
+  ];
+  const [row] = await executor
+    .select({ reserved: reservedSum })
+    .from(inventoryStockMovement)
+    .where(and(...conditions));
+  return Number(row?.reserved ?? 0);
+};
+
+export const reserveStockInTransaction = async <
+  TSchema extends Record<string, unknown>,
+>(
+  transaction: DatabaseTransaction<TSchema>,
+  params: ReserveStockParams,
+): Promise<StockMovementView> => {
+  const data = normalizeMovementParams(params);
+  await ensurePresentationMovable(transaction, data.presentationId);
+  const totals = await readTotals(transaction, data.presentationId);
+  if (data.quantity > totals.onHand - totals.reserved) {
+    throw new InventoryError("INSUFFICIENT_AVAILABLE");
+  }
+  await transaction.insert(inventoryStockMovement).values({
+    id: data.movementId,
+    presentationId: data.presentationId,
+    kind: "reservation",
+    direction: null,
+    quantity: data.quantity,
+    reason: data.reason,
+    actorId: data.actorId,
+    orderId: data.orderId,
+    createdAt: new Date(data.createdAt),
+  });
+  return {
+    id: data.movementId,
+    presentationId: data.presentationId,
+    kind: "reservation",
+    direction: null,
+    quantity: data.quantity,
+    reason: data.reason,
+    actorId: data.actorId,
+    createdAt: data.createdAt,
+  };
+};
+
+export const releaseStockInTransaction = async <
+  TSchema extends Record<string, unknown>,
+>(
+  transaction: DatabaseTransaction<TSchema>,
+  params: ReleaseStockParams,
+): Promise<StockMovementView> => {
+  const data = normalizeMovementParams(params);
+  if (data.orderId === null) {
+    await ensurePresentationMovable(transaction, data.presentationId);
+    const manualReserved = await readReserved(transaction, data.presentationId, null);
+    if (data.quantity > manualReserved) {
+      throw new InventoryError("RELEASE_EXCEEDS_RESERVED");
+    }
+  } else {
+    const orderReserved = await readReserved(
+      transaction,
+      data.presentationId,
+      data.orderId,
+    );
+    if (data.quantity > orderReserved) {
+      throw new InventoryError("RELEASE_EXCEEDS_RESERVED");
+    }
+  }
+  await transaction.insert(inventoryStockMovement).values({
+    id: data.movementId,
+    presentationId: data.presentationId,
+    kind: "reservation_release",
+    direction: null,
+    quantity: data.quantity,
+    reason: data.reason,
+    actorId: data.actorId,
+    orderId: data.orderId,
+    createdAt: new Date(data.createdAt),
+  });
+  return {
+    id: data.movementId,
+    presentationId: data.presentationId,
+    kind: "reservation_release",
+    direction: null,
+    quantity: data.quantity,
+    reason: data.reason,
+    actorId: data.actorId,
+    createdAt: data.createdAt,
+  };
 };
 
 export const recordStockMovement = async <TSchema extends Record<string, unknown>>(
@@ -422,6 +536,26 @@ export const recordStockMovement = async <TSchema extends Record<string, unknown
       }
       return existing;
     }
+    if (data.kind === "reservation" || data.kind === "reservation_release") {
+      const params: ReserveStockParams = {
+        movementId: id,
+        presentationId: data.presentationId,
+        quantity: data.quantity,
+        reason: data.reason ?? null,
+        actorId: data.actorId ?? null,
+        orderId: null,
+        createdAt: now,
+      };
+      const view =
+        data.kind === "reservation"
+          ? await reserveStockInTransaction(transaction, params)
+          : await releaseStockInTransaction(transaction, params);
+      await transaction.insert(inventoryMovementIdempotency).values({
+        idempotencyKey: data.idempotencyKey,
+        movementId: view.id,
+      });
+      return view;
+    }
     await ensurePresentationMovable(transaction, data.presentationId);
     const totals = await readTotals(transaction, data.presentationId);
     assertInvariant(data, totals);
@@ -434,6 +568,7 @@ export const recordStockMovement = async <TSchema extends Record<string, unknown
       quantity: view.quantity,
       reason: view.reason,
       actorId: view.actorId,
+      orderId: null,
       createdAt: new Date(view.createdAt),
     });
     await transaction.insert(inventoryMovementIdempotency).values({
