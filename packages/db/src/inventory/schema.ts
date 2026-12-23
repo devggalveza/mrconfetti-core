@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { check, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 import { catalogPresentation } from "../catalog/schema";
+import { salesOrder } from "../orders/schema";
 
 const restrictReference = { onDelete: "restrict", onUpdate: "restrict" } as const;
 const MAX_SAFE_INTEGER_SQL = sql`9007199254740991`;
@@ -47,10 +48,12 @@ export const inventoryStockMovement = sqliteTable(
     quantity: integer("quantity").notNull(),
     reason: text("reason"),
     actorId: text("actor_id"),
+    orderId: text("order_id").references(() => salesOrder.id, restrictReference),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (table) => [
     index("inventory_stock_movement_presentation_idx").on(table.presentationId),
+    index("inventory_stock_movement_order_idx").on(table.orderId),
     check("inventory_stock_movement_id_check", sql`length(trim(${table.id})) > 0`),
     check(
       "inventory_stock_movement_kind_check",

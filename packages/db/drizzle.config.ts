@@ -12,6 +12,7 @@ export default defineConfig({
     "./src/catalog/schema.ts",
     "./src/inventory/schema.ts",
     "./src/customers/schema.ts",
+    "./src/orders/schema.ts",
     "./src/staff/schema.ts",
   ],
   out: "./src/migrations",
