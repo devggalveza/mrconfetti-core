@@ -44,11 +44,11 @@ async function seedCatalog(): Promise<SeededCatalog> {
   const database = await createCatalogTestDatabase();
   databases.push(database);
   roots.push(database.root);
-  const product = await createProduct(database.client, {
+  const product = await createProduct(database.db, {
     name: "Globo plateado tamaño #5",
     now: 1_000,
   });
-  const variant = await addVariant(database.client, {
+  const variant = await addVariant(database.db, {
     productId: product.id,
     size: "#5",
     color: "plateado",
@@ -56,14 +56,14 @@ async function seedCatalog(): Promise<SeededCatalog> {
     material: "látex",
     now: 1_100,
   });
-  const presentation = await addPresentation(database.client, {
+  const presentation = await addPresentation(database.db, {
     variantId: variant.id,
     packagingType: "closed_packaging",
     unitsPerPresentation: 100,
     soldOnlyComplete: false,
     now: 1_200,
   });
-  await updatePresentationPrices(database.client, {
+  await updatePresentationPrices(database.db, {
     presentationId: presentation.id,
     sellingPriceCentavos: 500,
     costCentavos: 300,
@@ -193,7 +193,7 @@ describe("catalog editing API", () => {
   it("rejects duplicate variant edits and invalid variant bodies without changing data", async () => {
     const seeded = await seedCatalog();
     const app = administrationApp(seeded.database);
-    await addVariant(seeded.database.client, {
+    await addVariant(seeded.database.db, {
       productId: seeded.productId,
       size: "#9",
       color: "azul",
@@ -286,7 +286,7 @@ describe("catalog editing API", () => {
 
   it("rejects packaging edits with stock movements, keeps sold-only editable and leaves data unchanged", async () => {
     const seeded = await seedCatalog();
-    await recordStockMovement(seeded.database.client, {
+    await recordStockMovement(seeded.database.db, {
       presentationId: seeded.presentationId,
       kind: "receipt",
       quantity: 10,
@@ -366,14 +366,14 @@ describe("catalog editing API", () => {
 
   it("keeps the duplicate presentation rule on edits without changing data", async () => {
     const seeded = await seedCatalog();
-    await addPresentation(seeded.database.client, {
+    await addPresentation(seeded.database.db, {
       variantId: seeded.variantId,
       packagingType: "closed_packaging",
       unitsPerPresentation: 100,
       soldOnlyComplete: true,
       now: 1_400,
     });
-    await addPresentation(seeded.database.client, {
+    await addPresentation(seeded.database.db, {
       variantId: seeded.variantId,
       packagingType: "loose_units",
       unitsPerPresentation: 100,

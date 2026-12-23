@@ -1,13 +1,23 @@
 import { randomUUID } from "node:crypto";
 
-import type { Client, Row, Transaction } from "@libsql/client";
+import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import { CentavosSchema, OpaqueIdSchema, UtcEpochMsSchema } from "../conventions";
+import {
+  databaseErrorText,
+  ensureLocalDatabase,
+  isDatabaseConcurrencyConflict,
+  withWriteTransaction,
+  type Database,
+  type DatabaseTransaction,
+} from "../database";
+import { inventoryStockMovement } from "../inventory/schema";
+import { catalogPresentation, catalogProduct, catalogVariant } from "./schema";
 
 export const CATALOG_PACKAGING_TYPES = ["closed_packaging", "loose_units"] as const;
 export type CatalogPackagingType = (typeof CATALOG_PACKAGING_TYPES)[number];
-export type CatalogClient = Client;
 export type CatalogProjection = "sales" | "administration";
 
 export const CATALOG_ERROR_CODES = [
@@ -160,7 +170,35 @@ export interface ProductFor<P extends CatalogProjection> extends ProductView {
   variants: VariantFor<P>[];
 }
 
-const activeWriteClients = new WeakSet<Client>();
+type ProductRow = typeof catalogProduct.$inferSelect;
+type VariantRow = typeof catalogVariant.$inferSelect;
+type AdministrationPresentationRow = typeof catalogPresentation.$inferSelect;
+type SalesPresentationRow = Omit<AdministrationPresentationRow, "costCentavos">;
+
+const salesPresentationSelection = {
+  id: catalogPresentation.id,
+  variantId: catalogPresentation.variantId,
+  packagingType: catalogPresentation.packagingType,
+  unitsPerPresentation: catalogPresentation.unitsPerPresentation,
+  soldOnlyComplete: catalogPresentation.soldOnlyComplete,
+  sellingPriceCentavos: catalogPresentation.sellingPriceCentavos,
+  createdAt: catalogPresentation.createdAt,
+  updatedAt: catalogPresentation.updatedAt,
+  archivedAt: catalogPresentation.archivedAt,
+};
+
+const administrationPresentationSelection = {
+  id: catalogPresentation.id,
+  variantId: catalogPresentation.variantId,
+  packagingType: catalogPresentation.packagingType,
+  unitsPerPresentation: catalogPresentation.unitsPerPresentation,
+  soldOnlyComplete: catalogPresentation.soldOnlyComplete,
+  sellingPriceCentavos: catalogPresentation.sellingPriceCentavos,
+  costCentavos: catalogPresentation.costCentavos,
+  createdAt: catalogPresentation.createdAt,
+  updatedAt: catalogPresentation.updatedAt,
+  archivedAt: catalogPresentation.archivedAt,
+};
 
 const parseInput = <S extends z.ZodType>(schema: S, input: unknown): z.infer<S> => {
   const result = schema.safeParse(input);
@@ -170,11 +208,8 @@ const parseInput = <S extends z.ZodType>(schema: S, input: unknown): z.infer<S> 
 
 const mapError = (error: unknown): CatalogError => {
   if (isCatalogError(error)) return error;
-  const text = error instanceof Error
-    ? `${String((error as { code?: unknown }).code ?? "")} ${error.message}`.toLowerCase()
-    : typeof error === "string" ? error.toLowerCase() : "";
-  const concurrency = ["sqlite_busy", "sqlite_locked", "database is locked", "database table is locked", "transaction_closed"];
-  if (concurrency.some((marker) => text.includes(marker))) return new CatalogError("CONCURRENCY_CONFLICT");
+  if (isDatabaseConcurrencyConflict(error)) return new CatalogError("CONCURRENCY_CONFLICT");
+  const text = databaseErrorText(error);
   if (
     text.includes("catalog_variant_combination_idx") ||
     text.includes("unique constraint failed: catalog_variant.")
@@ -190,127 +225,89 @@ const mapError = (error: unknown): CatalogError => {
   return new CatalogError("PERSISTENCE_FAILED");
 };
 
-const rollbackQuietly = async (transaction: Transaction): Promise<void> => {
-  try {
-    if (!transaction.closed) await transaction.rollback();
-  } catch {
-    return;
-  }
+const withCatalogWriteTransaction = <
+  TSchema extends Record<string, unknown>,
+  TResult,
+>(
+  db: Database<TSchema>,
+  work: (transaction: DatabaseTransaction<TSchema>) => Promise<TResult>,
+): Promise<TResult> =>
+  withWriteTransaction(
+    db,
+    {
+      createError: (code) => new CatalogError(code),
+      mapError,
+    },
+    work,
+  );
+
+const ensureReadable = <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+): void => {
+  ensureLocalDatabase(db, (code) => new CatalogError(code));
 };
 
-const closeQuietly = (transaction: Transaction): void => {
-  try {
-    transaction.close();
-  } catch {
-    return;
-  }
-};
-
-const withCatalogWriteTransaction = async <T>(
-  client: CatalogClient,
-  work: (transaction: Transaction) => Promise<T>,
-): Promise<T> => {
-  if (client.protocol !== "file") throw new CatalogError("INVALID_DATABASE_PATH");
-  if (activeWriteClients.has(client)) throw new CatalogError("CONCURRENCY_CONFLICT");
-  activeWriteClients.add(client);
-  try {
-    let transaction: Transaction;
-    try {
-      transaction = await client.transaction("write");
-    } catch (error) {
-      throw mapError(error);
-    }
-    try {
-      const foreignKeys = await transaction.execute("PRAGMA foreign_keys");
-      const flag = foreignKeys.rows[0];
-      if (Number(flag?.foreign_keys ?? flag?.[0] ?? 0) !== 1) throw new CatalogError("FOREIGN_KEYS_DISABLED");
-      const result = await work(transaction);
-      await transaction.commit();
-      return result;
-    } catch (error) {
-      await rollbackQuietly(transaction);
-      throw mapError(error);
-    } finally {
-      closeQuietly(transaction);
-    }
-  } finally {
-    activeWriteClients.delete(client);
-  }
-};
-
-const nullableNumber = (value: unknown): number | null =>
-  value === null || value === undefined ? null : Number(value);
-
-const readProduct = (row: Row): ProductView => ({
-  id: String(row.id),
-  name: String(row.name),
-  archivedAt: nullableNumber(row.archived_at),
-  createdAt: Number(row.created_at),
-  updatedAt: Number(row.updated_at),
+const readProduct = (row: ProductRow): ProductView => ({
+  id: row.id,
+  name: row.name,
+  archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
+  createdAt: row.createdAt.getTime(),
+  updatedAt: row.updatedAt.getTime(),
 });
 
-const readVariant = (row: Row): VariantView => ({
-  id: String(row.id),
-  productId: String(row.product_id),
-  size: row.size === null ? null : String(row.size),
-  color: row.color === null ? null : String(row.color),
-  design: row.design === null ? null : String(row.design),
-  material: row.material === null ? null : String(row.material),
-  archivedAt: nullableNumber(row.archived_at),
-  createdAt: Number(row.created_at),
-  updatedAt: Number(row.updated_at),
+const readVariant = (row: VariantRow): VariantView => ({
+  id: row.id,
+  productId: row.productId,
+  size: row.size,
+  color: row.color,
+  design: row.design,
+  material: row.material,
+  archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
+  createdAt: row.createdAt.getTime(),
+  updatedAt: row.updatedAt.getTime(),
 });
 
-const readPresentation = (row: Row): AdministrationPresentationView => ({
-  id: String(row.id),
-  variantId: String(row.variant_id),
-  packagingType: String(row.packaging_type) as CatalogPackagingType,
-  unitsPerPresentation: Number(row.units_per_presentation),
-  soldOnlyComplete: Number(row.sold_only_complete) === 1,
-  sellingPriceCentavos: nullableNumber(row.selling_price_centavos),
-  costCentavos: nullableNumber(row.cost_centavos),
-  archivedAt: nullableNumber(row.archived_at),
-  createdAt: Number(row.created_at),
-  updatedAt: Number(row.updated_at),
+const readSalesPresentation = (row: SalesPresentationRow): SalesPresentationView => ({
+  id: row.id,
+  variantId: row.variantId,
+  packagingType: row.packagingType as CatalogPackagingType,
+  unitsPerPresentation: row.unitsPerPresentation,
+  soldOnlyComplete: row.soldOnlyComplete,
+  sellingPriceCentavos: row.sellingPriceCentavos,
+  archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
+  createdAt: row.createdAt.getTime(),
+  updatedAt: row.updatedAt.getTime(),
 });
 
-const withoutCost = (presentation: AdministrationPresentationView): SalesPresentationView => ({
-  id: presentation.id,
-  variantId: presentation.variantId,
-  packagingType: presentation.packagingType,
-  unitsPerPresentation: presentation.unitsPerPresentation,
-  soldOnlyComplete: presentation.soldOnlyComplete,
-  sellingPriceCentavos: presentation.sellingPriceCentavos,
-  archivedAt: presentation.archivedAt,
-  createdAt: presentation.createdAt,
-  updatedAt: presentation.updatedAt,
+const readAdministrationPresentation = (
+  row: AdministrationPresentationRow,
+): AdministrationPresentationView => ({
+  id: row.id,
+  variantId: row.variantId,
+  packagingType: row.packagingType as CatalogPackagingType,
+  unitsPerPresentation: row.unitsPerPresentation,
+  soldOnlyComplete: row.soldOnlyComplete,
+  sellingPriceCentavos: row.sellingPriceCentavos,
+  costCentavos: row.costCentavos,
+  archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
+  createdAt: row.createdAt.getTime(),
+  updatedAt: row.updatedAt.getTime(),
 });
-
-const ensureReadable = (client: CatalogClient): void => {
-  if (client.protocol !== "file") throw new CatalogError("INVALID_DATABASE_PATH");
-};
-
-const PRODUCT_COLUMNS = "id, name, archived_at, created_at, updated_at";
-const VARIANT_COLUMNS =
-  "id, product_id, size, color, design, material, archived_at, created_at, updated_at";
-const ADMINISTRATION_PRESENTATION_COLUMNS =
-  "p.id, p.variant_id, p.packaging_type, p.units_per_presentation, p.sold_only_complete, p.selling_price_centavos, p.cost_centavos, p.archived_at, p.created_at, p.updated_at";
-const SALES_PRESENTATION_COLUMNS =
-  "p.id, p.variant_id, p.packaging_type, p.units_per_presentation, p.sold_only_complete, p.selling_price_centavos, p.archived_at, p.created_at, p.updated_at";
 
 const assembleCatalog = <P extends CatalogProjection>(
-  productRows: Row[],
-  variantRows: Row[],
-  presentationRows: Row[],
+  productRows: ProductRow[],
+  variantRows: VariantRow[],
+  presentationRows: SalesPresentationRow[],
   projection: P,
 ): ProductFor<P>[] => {
   const presentationsByVariant = new Map<string, SalesPresentationView[]>();
   for (const row of presentationRows) {
-    const full = readPresentation(row);
-    const presentation = projection === "administration" ? full : withoutCost(full);
-    const list = presentationsByVariant.get(full.variantId) ?? [];
+    const presentation = projection === "administration"
+      ? readAdministrationPresentation(row as AdministrationPresentationRow)
+      : readSalesPresentation(row);
+    const list = presentationsByVariant.get(row.variantId) ?? [];
     list.push(presentation);
-    presentationsByVariant.set(full.variantId, list);
+    presentationsByVariant.set(row.variantId, list);
   }
   const variantsByProduct = new Map<string, VariantView[]>();
   for (const row of variantRows) {
@@ -332,32 +329,39 @@ const assembleCatalog = <P extends CatalogProjection>(
   return products as ProductFor<P>[];
 };
 
-const loadCatalogDetail = async <P extends CatalogProjection>(
-  client: CatalogClient,
+const loadCatalogDetail = async <
+  P extends CatalogProjection,
+  TSchema extends Record<string, unknown>,
+>(
+  db: Database<TSchema>,
   projection: P,
   productId: string,
 ): Promise<ProductFor<P>[]> => {
-  ensureReadable(client);
+  ensureReadable(db);
   try {
-    const productRows = await client.execute({
-      sql: `SELECT ${PRODUCT_COLUMNS} FROM catalog_product WHERE id = ? ORDER BY created_at, id`,
-      args: [productId],
-    });
-    const variantRows = await client.execute({
-      sql: `SELECT ${VARIANT_COLUMNS} FROM catalog_variant WHERE product_id = ? ORDER BY created_at, id`,
-      args: [productId],
-    });
+    const productRows = await db
+      .select()
+      .from(catalogProduct)
+      .where(eq(catalogProduct.id, productId))
+      .orderBy(asc(catalogProduct.createdAt), asc(catalogProduct.id));
+    const variantRows = await db
+      .select()
+      .from(catalogVariant)
+      .where(eq(catalogVariant.productId, productId))
+      .orderBy(asc(catalogVariant.createdAt), asc(catalogVariant.id));
     const presentationColumns = projection === "administration"
-      ? ADMINISTRATION_PRESENTATION_COLUMNS
-      : SALES_PRESENTATION_COLUMNS;
-    const presentationRows = await client.execute({
-      sql: `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id WHERE v.product_id = ? ORDER BY p.created_at, p.id`,
-      args: [productId],
-    });
+      ? administrationPresentationSelection
+      : salesPresentationSelection;
+    const presentationRows = await db
+      .select(presentationColumns)
+      .from(catalogPresentation)
+      .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
+      .where(eq(catalogVariant.productId, productId))
+      .orderBy(asc(catalogPresentation.createdAt), asc(catalogPresentation.id));
     return assembleCatalog(
-      productRows.rows,
-      variantRows.rows,
-      presentationRows.rows,
+      productRows,
+      variantRows,
+      presentationRows,
       projection,
     );
   } catch (error) {
@@ -365,45 +369,71 @@ const loadCatalogDetail = async <P extends CatalogProjection>(
   }
 };
 
-const readListingPage = async <P extends CatalogProjection>(
-  client: CatalogClient,
-  projection: P,
-  includeArchived: boolean,
-  whereClause: string,
-  args: Array<string | number>,
+const buildPageSelection = <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  conditions: SQL[],
   limit: number | undefined,
-): Promise<ProductFor<P>[]> => {
-  const limitClause = limit !== undefined ? " LIMIT ?" : "";
-  const statementArgs = limit !== undefined ? [...args, limit] : args;
-  const pageSql = `SELECT id FROM catalog_product${whereClause} ORDER BY created_at, id${limitClause}`;
-  const productSql = `SELECT ${PRODUCT_COLUMNS} FROM catalog_product${whereClause} ORDER BY created_at, id${limitClause}`;
-  const variantSql = includeArchived
-    ? `SELECT ${VARIANT_COLUMNS} FROM catalog_variant WHERE product_id IN (${pageSql}) ORDER BY created_at, id`
-    : `SELECT v.id, v.product_id, v.size, v.color, v.design, v.material, v.archived_at, v.created_at, v.updated_at FROM catalog_variant AS v JOIN (${pageSql}) AS page ON page.id = v.product_id WHERE v.archived_at IS NULL ORDER BY v.created_at, v.id`;
-  const presentationColumns = projection === "administration"
-    ? ADMINISTRATION_PRESENTATION_COLUMNS
-    : SALES_PRESENTATION_COLUMNS;
-  const presentationSql = includeArchived
-    ? `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id WHERE v.product_id IN (${pageSql}) ORDER BY p.created_at, p.id`
-    : `SELECT ${presentationColumns} FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id JOIN (${pageSql}) AS page ON page.id = v.product_id WHERE p.archived_at IS NULL AND v.archived_at IS NULL ORDER BY p.created_at, p.id`;
-  const resultSets = await client.batch(
-    [
-      { sql: productSql, args: statementArgs },
-      { sql: variantSql, args: statementArgs },
-      { sql: presentationSql, args: statementArgs },
-    ],
-    "read",
-  );
-  return assembleCatalog(
-    resultSets[0]?.rows ?? [],
-    resultSets[1]?.rows ?? [],
-    resultSets[2]?.rows ?? [],
-    projection,
-  );
+) => {
+  const query = db.select({ id: catalogProduct.id }).from(catalogProduct);
+  if (conditions.length > 0) query.where(and(...conditions));
+  query.orderBy(asc(catalogProduct.createdAt), asc(catalogProduct.id));
+  if (limit !== undefined) query.limit(limit);
+  return query;
 };
 
-const loadCatalogListing = async <P extends CatalogProjection>(
-  client: CatalogClient,
+const readListingPage = async <
+  P extends CatalogProjection,
+  TSchema extends Record<string, unknown>,
+>(
+  db: Database<TSchema>,
+  projection: P,
+  includeArchived: boolean,
+  conditions: SQL[],
+  limit: number | undefined,
+): Promise<ProductFor<P>[]> => {
+  const productQuery = db.select().from(catalogProduct);
+  if (conditions.length > 0) productQuery.where(and(...conditions));
+  productQuery.orderBy(asc(catalogProduct.createdAt), asc(catalogProduct.id));
+  if (limit !== undefined) productQuery.limit(limit);
+
+  const variantConditions: SQL[] = [
+    inArray(catalogVariant.productId, buildPageSelection(db, conditions, limit)),
+  ];
+  if (!includeArchived) variantConditions.push(isNull(catalogVariant.archivedAt));
+  const variantQuery = db.select().from(catalogVariant);
+  variantQuery.where(and(...variantConditions));
+  variantQuery.orderBy(asc(catalogVariant.createdAt), asc(catalogVariant.id));
+
+  const presentationConditions: SQL[] = [
+    inArray(catalogVariant.productId, buildPageSelection(db, conditions, limit)),
+  ];
+  if (!includeArchived) {
+    presentationConditions.push(isNull(catalogPresentation.archivedAt));
+    presentationConditions.push(isNull(catalogVariant.archivedAt));
+  }
+  const presentationColumns = projection === "administration"
+    ? administrationPresentationSelection
+    : salesPresentationSelection;
+  const presentationQuery = db
+    .select(presentationColumns)
+    .from(catalogPresentation)
+    .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId));
+  presentationQuery.where(and(...presentationConditions));
+  presentationQuery.orderBy(asc(catalogPresentation.createdAt), asc(catalogPresentation.id));
+
+  const [productRows, variantRows, presentationRows] = await db.batch([
+    productQuery,
+    variantQuery,
+    presentationQuery,
+  ]);
+  return assembleCatalog(productRows, variantRows, presentationRows, projection);
+};
+
+const loadCatalogListing = async <
+  P extends CatalogProjection,
+  TSchema extends Record<string, unknown>,
+>(
+  db: Database<TSchema>,
   projection: P,
   input?: ListCatalogInput,
 ): Promise<ProductFor<P>[]> => {
@@ -412,55 +442,55 @@ const loadCatalogListing = async <P extends CatalogProjection>(
   const includeArchived = data?.includeArchived ?? false;
   const limit = data?.limit;
   const after = data?.after;
-  ensureReadable(client);
+  ensureReadable(db);
   try {
     let anchor: { createdAt: number; id: string } | null = null;
     if (after !== undefined) {
-      const anchorResult = await client.execute({
-        sql: "SELECT id, created_at FROM catalog_product WHERE id = ?",
-        args: [after],
-      });
-      const anchorRow = anchorResult.rows[0];
+      const [anchorRow] = await db
+        .select({ id: catalogProduct.id, createdAt: catalogProduct.createdAt })
+        .from(catalogProduct)
+        .where(eq(catalogProduct.id, after));
       if (!anchorRow) throw new CatalogError("INVALID_INPUT");
-      anchor = { createdAt: Number(anchorRow.created_at), id: String(anchorRow.id) };
+      anchor = { createdAt: anchorRow.createdAt.getTime(), id: anchorRow.id };
     }
-    const productWhere: string[] = [];
-    const productArgs: Array<string | number> = [];
-    if (!includeArchived) productWhere.push("archived_at IS NULL");
+    const conditions: SQL[] = [];
+    if (!includeArchived) conditions.push(isNull(catalogProduct.archivedAt));
     if (anchor !== null) {
-      productWhere.push("(created_at > ? OR (created_at = ? AND id > ?))");
-      productArgs.push(anchor.createdAt, anchor.createdAt, anchor.id);
+      const anchorDate = new Date(anchor.createdAt);
+      const anchorCondition = or(
+        gt(catalogProduct.createdAt, anchorDate),
+        and(
+          eq(catalogProduct.createdAt, anchorDate),
+          gt(catalogProduct.id, anchor.id),
+        ),
+      );
+      if (anchorCondition !== undefined) conditions.push(anchorCondition);
     }
-    const whereClause = productWhere.length > 0 ? ` WHERE ${productWhere.join(" AND ")}` : "";
     const foldedQuery = query?.toLowerCase();
     if (foldedQuery === undefined) {
-      return readListingPage(
-        client,
-        projection,
-        includeArchived,
-        whereClause,
-        productArgs,
-        limit,
-      );
+      return readListingPage(db, projection, includeArchived, conditions, limit);
     }
-    const archivePrefix = includeArchived ? "" : "archived_at IS NULL AND ";
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const candidates = await client.execute({
-        sql: `SELECT id, name FROM catalog_product${whereClause} ORDER BY created_at, id`,
-        args: productArgs,
-      });
-      const matchingIds = candidates.rows
-        .filter((row) => String(row.name).toLowerCase().includes(foldedQuery))
-        .map((row) => String(row.id));
+      const candidatesQuery = db
+        .select({ id: catalogProduct.id, name: catalogProduct.name })
+        .from(catalogProduct);
+      if (conditions.length > 0) candidatesQuery.where(and(...conditions));
+      candidatesQuery.orderBy(asc(catalogProduct.createdAt), asc(catalogProduct.id));
+      const candidates = await candidatesQuery;
+      const matchingIds = candidates
+        .filter((row) => row.name.toLowerCase().includes(foldedQuery))
+        .map((row) => row.id);
       const pageIds = limit === undefined ? matchingIds : matchingIds.slice(0, limit);
       if (pageIds.length === 0) return assembleCatalog([], [], [], projection);
-      const pageWhereClause = ` WHERE ${archivePrefix}id IN (SELECT value FROM json_each(?))`;
+      const pageConditions: SQL[] = [
+        sql`${catalogProduct.id} in (select value from json_each(${JSON.stringify(pageIds)}))`,
+      ];
+      if (!includeArchived) pageConditions.push(isNull(catalogProduct.archivedAt));
       const page = await readListingPage(
-        client,
+        db,
         projection,
         includeArchived,
-        pageWhereClause,
-        [JSON.stringify(pageIds)],
+        pageConditions,
         undefined,
       );
       const stable =
@@ -476,31 +506,39 @@ const loadCatalogListing = async <P extends CatalogProjection>(
   }
 };
 
-export const createProduct = async (client: CatalogClient, input: CreateProductInput): Promise<ProductView> => {
+export const createProduct = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  input: CreateProductInput,
+): Promise<ProductView> => {
   const data = parseInput(CreateProductSchema, input);
   const now = data.now ?? Date.now();
   const id = randomUUID();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    await transaction.execute({
-      sql: "INSERT INTO catalog_product (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
-      args: [id, data.name, now, now],
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    await transaction.insert(catalogProduct).values({
+      id,
+      name: data.name,
+      archivedAt: null,
+      createdAt: new Date(now),
+      updatedAt: new Date(now),
     });
     return { id, name: data.name, archivedAt: null, createdAt: now, updatedAt: now };
   });
 };
 
-export const addVariant = async (client: CatalogClient, input: AddVariantInput): Promise<VariantView> => {
+export const addVariant = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  input: AddVariantInput,
+): Promise<VariantView> => {
   const data = parseInput(AddVariantSchema, input);
   const now = data.now ?? Date.now();
   const id = randomUUID();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    const product = await transaction.execute({
-      sql: "SELECT id, archived_at FROM catalog_product WHERE id = ?",
-      args: [data.productId],
-    });
-    const productRow = product.rows[0];
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [productRow] = await transaction
+      .select({ id: catalogProduct.id, archivedAt: catalogProduct.archivedAt })
+      .from(catalogProduct)
+      .where(eq(catalogProduct.id, data.productId));
     if (!productRow) throw new CatalogError("PRODUCT_NOT_FOUND");
-    if (nullableNumber(productRow.archived_at) !== null) {
+    if (productRow.archivedAt !== null) {
       throw new CatalogError("PRODUCT_ARCHIVED");
     }
     const variant: VariantView = {
@@ -514,32 +552,40 @@ export const addVariant = async (client: CatalogClient, input: AddVariantInput):
       createdAt: now,
       updatedAt: now,
     };
-    await transaction.execute({
-      sql: "INSERT INTO catalog_variant (id, product_id, size, color, design, material, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      args: [variant.id, variant.productId, variant.size, variant.color, variant.design, variant.material, now, now],
+    await transaction.insert(catalogVariant).values({
+      id: variant.id,
+      productId: variant.productId,
+      size: variant.size,
+      color: variant.color,
+      design: variant.design,
+      material: variant.material,
+      archivedAt: null,
+      createdAt: new Date(now),
+      updatedAt: new Date(now),
     });
     return variant;
   });
 };
 
-export const addPresentation = async (
-  client: CatalogClient,
+export const addPresentation = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: AddPresentationInput,
 ): Promise<AdministrationPresentationView> => {
   const data = parseInput(AddPresentationSchema, input);
   const now = data.now ?? Date.now();
   const id = randomUUID();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    const variant = await transaction.execute({
-      sql: "SELECT v.id, v.archived_at, product.archived_at AS product_archived_at FROM catalog_variant AS v JOIN catalog_product AS product ON product.id = v.product_id WHERE v.id = ?",
-      args: [data.variantId],
-    });
-    const variantRow = variant.rows[0];
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [variantRow] = await transaction
+      .select({
+        id: catalogVariant.id,
+        archivedAt: catalogVariant.archivedAt,
+        productArchivedAt: catalogProduct.archivedAt,
+      })
+      .from(catalogVariant)
+      .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId))
+      .where(eq(catalogVariant.id, data.variantId));
     if (!variantRow) throw new CatalogError("VARIANT_NOT_FOUND");
-    if (
-      nullableNumber(variantRow.archived_at) !== null ||
-      nullableNumber(variantRow.product_archived_at) !== null
-    ) {
+    if (variantRow.archivedAt !== null || variantRow.productArchivedAt !== null) {
       throw new CatalogError("VARIANT_ARCHIVED");
     }
     const presentation: AdministrationPresentationView = {
@@ -554,47 +600,50 @@ export const addPresentation = async (
       createdAt: now,
       updatedAt: now,
     };
-    await transaction.execute({
-      sql: "INSERT INTO catalog_presentation (id, variant_id, packaging_type, units_per_presentation, sold_only_complete, selling_price_centavos, cost_centavos, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?)",
-      args: [
-        presentation.id,
-        presentation.variantId,
-        presentation.packagingType,
-        presentation.unitsPerPresentation,
-        presentation.soldOnlyComplete ? 1 : 0,
-        now,
-        now,
-      ],
+    await transaction.insert(catalogPresentation).values({
+      id: presentation.id,
+      variantId: presentation.variantId,
+      packagingType: presentation.packagingType,
+      unitsPerPresentation: presentation.unitsPerPresentation,
+      soldOnlyComplete: presentation.soldOnlyComplete,
+      sellingPriceCentavos: null,
+      costCentavos: null,
+      archivedAt: null,
+      createdAt: new Date(now),
+      updatedAt: new Date(now),
     });
     return presentation;
   });
 };
 
-const readPresentationForState = async (
-  transaction: Transaction,
+const readPresentationForState = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
   presentationId: string,
 ): Promise<{ presentation: AdministrationPresentationView; ancestorArchived: boolean }> => {
-  const result = await transaction.execute({
-    sql: `SELECT ${ADMINISTRATION_PRESENTATION_COLUMNS}, v.archived_at AS variant_archived_at, product.archived_at AS product_archived_at FROM catalog_presentation AS p JOIN catalog_variant AS v ON v.id = p.variant_id JOIN catalog_product AS product ON product.id = v.product_id WHERE p.id = ?`,
-    args: [presentationId],
-  });
-  const row = result.rows[0];
+  const [row] = await transaction
+    .select({
+      ...administrationPresentationSelection,
+      variantArchivedAt: catalogVariant.archivedAt,
+      productArchivedAt: catalogProduct.archivedAt,
+    })
+    .from(catalogPresentation)
+    .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
+    .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId))
+    .where(eq(catalogPresentation.id, presentationId));
   if (!row) throw new CatalogError("PRESENTATION_NOT_FOUND");
   return {
-    presentation: readPresentation(row),
-    ancestorArchived:
-      nullableNumber(row.variant_archived_at) !== null ||
-      nullableNumber(row.product_archived_at) !== null,
+    presentation: readAdministrationPresentation(row),
+    ancestorArchived: row.variantArchivedAt !== null || row.productArchivedAt !== null,
   };
 };
 
-export const updatePresentationPrices = async (
-  client: CatalogClient,
+export const updatePresentationPrices = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UpdatePresentationPricesInput,
 ): Promise<AdministrationPresentationView> => {
   const data = parseInput(UpdatePresentationPricesSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCatalogWriteTransaction(client, async (transaction) => {
+  return withCatalogWriteTransaction(db, async (transaction) => {
     const { presentation: existing, ancestorArchived } = await readPresentationForState(
       transaction,
       data.presentationId,
@@ -605,58 +654,69 @@ export const updatePresentationPrices = async (
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const sellingPriceCentavos = data.sellingPriceCentavos ?? existing.sellingPriceCentavos;
     const costCentavos = data.costCentavos ?? existing.costCentavos;
-    const update = await transaction.execute({
-      sql: "UPDATE catalog_presentation SET selling_price_centavos = ?, cost_centavos = ?, updated_at = ? WHERE id = ?",
-      args: [sellingPriceCentavos, costCentavos, updatedAt, data.presentationId],
-    });
+    const update = await transaction
+      .update(catalogPresentation)
+      .set({
+        sellingPriceCentavos,
+        costCentavos,
+        updatedAt: new Date(updatedAt),
+      })
+      .where(eq(catalogPresentation.id, data.presentationId));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
     return { ...existing, sellingPriceCentavos, costCentavos, updatedAt };
   });
 };
 
-export const updateProduct = async (
-  client: CatalogClient,
+export const updateProduct = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UpdateProductInput,
 ): Promise<ProductView> => {
   const data = parseInput(UpdateProductSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    const result = await transaction.execute({
-      sql: `SELECT ${PRODUCT_COLUMNS} FROM catalog_product WHERE id = ?`,
-      args: [data.productId],
-    });
-    const row = result.rows[0];
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [row] = await transaction
+      .select()
+      .from(catalogProduct)
+      .where(eq(catalogProduct.id, data.productId));
     if (!row) throw new CatalogError("PRODUCT_NOT_FOUND");
     const existing = readProduct(row);
     if (existing.archivedAt !== null) throw new CatalogError("PRODUCT_ARCHIVED");
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
-    const update = await transaction.execute({
-      sql: "UPDATE catalog_product SET name = ?, updated_at = ? WHERE id = ?",
-      args: [data.name, updatedAt, data.productId],
-    });
+    const update = await transaction
+      .update(catalogProduct)
+      .set({ name: data.name, updatedAt: new Date(updatedAt) })
+      .where(eq(catalogProduct.id, data.productId));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
     return { ...existing, name: data.name, updatedAt };
   });
 };
 
-export const updateVariant = async (
-  client: CatalogClient,
+export const updateVariant = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UpdateVariantInput,
 ): Promise<VariantView> => {
   const data = parseInput(UpdateVariantSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    const result = await transaction.execute({
-      sql: "SELECT v.id, v.product_id, v.size, v.color, v.design, v.material, v.archived_at, v.created_at, v.updated_at, product.archived_at AS product_archived_at FROM catalog_variant AS v JOIN catalog_product AS product ON product.id = v.product_id WHERE v.id = ?",
-      args: [data.variantId],
-    });
-    const row = result.rows[0];
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [row] = await transaction
+      .select({
+        id: catalogVariant.id,
+        productId: catalogVariant.productId,
+        size: catalogVariant.size,
+        color: catalogVariant.color,
+        design: catalogVariant.design,
+        material: catalogVariant.material,
+        archivedAt: catalogVariant.archivedAt,
+        createdAt: catalogVariant.createdAt,
+        updatedAt: catalogVariant.updatedAt,
+        productArchivedAt: catalogProduct.archivedAt,
+      })
+      .from(catalogVariant)
+      .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId))
+      .where(eq(catalogVariant.id, data.variantId));
     if (!row) throw new CatalogError("VARIANT_NOT_FOUND");
     const existing = readVariant(row);
-    if (
-      existing.archivedAt !== null ||
-      nullableNumber(row.product_archived_at) !== null
-    ) {
+    if (existing.archivedAt !== null || row.productArchivedAt !== null) {
       throw new CatalogError("VARIANT_ARCHIVED");
     }
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
@@ -668,29 +728,28 @@ export const updateVariant = async (
       material: data.material !== undefined ? data.material : existing.material,
       updatedAt,
     };
-    const update = await transaction.execute({
-      sql: "UPDATE catalog_variant SET size = ?, color = ?, design = ?, material = ?, updated_at = ? WHERE id = ?",
-      args: [
-        updated.size,
-        updated.color,
-        updated.design,
-        updated.material,
-        updated.updatedAt,
-        updated.id,
-      ],
-    });
+    const update = await transaction
+      .update(catalogVariant)
+      .set({
+        size: updated.size,
+        color: updated.color,
+        design: updated.design,
+        material: updated.material,
+        updatedAt: new Date(updated.updatedAt),
+      })
+      .where(eq(catalogVariant.id, updated.id));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
     return updated;
   });
 };
 
-export const updatePresentation = async (
-  client: CatalogClient,
+export const updatePresentation = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UpdatePresentationInput,
 ): Promise<AdministrationPresentationView> => {
   const data = parseInput(UpdatePresentationSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCatalogWriteTransaction(client, async (transaction) => {
+  return withCatalogWriteTransaction(db, async (transaction) => {
     const { presentation: existing, ancestorArchived } = await readPresentationForState(
       transaction,
       data.presentationId,
@@ -706,146 +765,147 @@ export const updatePresentation = async (
       packagingType !== existing.packagingType ||
       unitsPerPresentation !== existing.unitsPerPresentation;
     if (changesPackaging) {
-      const movements = await transaction.execute({
-        sql: "SELECT id FROM inventory_stock_movement WHERE presentation_id = ? LIMIT 1",
-        args: [data.presentationId],
-      });
-      if (movements.rows.length > 0) {
+      const [movement] = await transaction
+        .select({ id: inventoryStockMovement.id })
+        .from(inventoryStockMovement)
+        .where(eq(inventoryStockMovement.presentationId, data.presentationId))
+        .limit(1);
+      if (movement !== undefined) {
         throw new CatalogError("PRESENTATION_HAS_STOCK_MOVEMENTS");
       }
     }
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
-    const update = await transaction.execute({
-      sql: "UPDATE catalog_presentation SET packaging_type = ?, units_per_presentation = ?, sold_only_complete = ?, updated_at = ? WHERE id = ?",
-      args: [
+    const update = await transaction
+      .update(catalogPresentation)
+      .set({
         packagingType,
         unitsPerPresentation,
-        soldOnlyComplete ? 1 : 0,
-        updatedAt,
-        data.presentationId,
-      ],
-    });
+        soldOnlyComplete,
+        updatedAt: new Date(updatedAt),
+      })
+      .where(eq(catalogPresentation.id, data.presentationId));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
     return { ...existing, packagingType, unitsPerPresentation, soldOnlyComplete, updatedAt };
   });
 };
 
-export const archiveProduct = async (
-  client: CatalogClient,
+export const archiveProduct = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: ArchiveProductInput,
 ): Promise<ProductView> => {
   const data = parseInput(ArchiveProductSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    const result = await transaction.execute({
-      sql: `SELECT ${PRODUCT_COLUMNS} FROM catalog_product WHERE id = ?`,
-      args: [data.productId],
-    });
-    const row = result.rows[0];
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [row] = await transaction
+      .select()
+      .from(catalogProduct)
+      .where(eq(catalogProduct.id, data.productId));
     if (!row) throw new CatalogError("PRODUCT_NOT_FOUND");
     const existing = readProduct(row);
     if (existing.archivedAt !== null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const archived: ProductView = { ...existing, archivedAt: updatedAt, updatedAt };
-    const update = await transaction.execute({
-      sql: "UPDATE catalog_product SET archived_at = ?, updated_at = ? WHERE id = ?",
-      args: [archived.archivedAt, archived.updatedAt, archived.id],
-    });
+    const update = await transaction
+      .update(catalogProduct)
+      .set({
+        archivedAt: new Date(updatedAt),
+        updatedAt: new Date(updatedAt),
+      })
+      .where(eq(catalogProduct.id, archived.id));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
     return archived;
   });
 };
 
-export const unarchiveProduct = async (
-  client: CatalogClient,
+export const unarchiveProduct = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UnarchiveProductInput,
 ): Promise<ProductView> => {
   const data = parseInput(ArchiveProductSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    const result = await transaction.execute({
-      sql: `SELECT ${PRODUCT_COLUMNS} FROM catalog_product WHERE id = ?`,
-      args: [data.productId],
-    });
-    const row = result.rows[0];
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [row] = await transaction
+      .select()
+      .from(catalogProduct)
+      .where(eq(catalogProduct.id, data.productId));
     if (!row) throw new CatalogError("PRODUCT_NOT_FOUND");
     const existing = readProduct(row);
     if (existing.archivedAt === null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
-    const update = await transaction.execute({
-      sql: "UPDATE catalog_product SET archived_at = NULL, updated_at = ? WHERE id = ?",
-      args: [updatedAt, data.productId],
-    });
+    const update = await transaction
+      .update(catalogProduct)
+      .set({ archivedAt: null, updatedAt: new Date(updatedAt) })
+      .where(eq(catalogProduct.id, data.productId));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
     return { ...existing, archivedAt: null, updatedAt };
   });
 };
 
-export const archiveVariant = async (
-  client: CatalogClient,
+export const archiveVariant = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: ArchiveVariantInput,
 ): Promise<VariantView> => {
   const data = parseInput(ArchiveVariantSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    const result = await transaction.execute({
-      sql: `SELECT ${VARIANT_COLUMNS} FROM catalog_variant WHERE id = ?`,
-      args: [data.variantId],
-    });
-    const row = result.rows[0];
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [row] = await transaction
+      .select()
+      .from(catalogVariant)
+      .where(eq(catalogVariant.id, data.variantId));
     if (!row) throw new CatalogError("VARIANT_NOT_FOUND");
     const existing = readVariant(row);
     if (existing.archivedAt !== null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const archived: VariantView = { ...existing, archivedAt: updatedAt, updatedAt };
-    const update = await transaction.execute({
-      sql: "UPDATE catalog_variant SET archived_at = ?, updated_at = ? WHERE id = ?",
-      args: [archived.archivedAt, archived.updatedAt, archived.id],
-    });
+    const update = await transaction
+      .update(catalogVariant)
+      .set({
+        archivedAt: new Date(updatedAt),
+        updatedAt: new Date(updatedAt),
+      })
+      .where(eq(catalogVariant.id, archived.id));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
     return archived;
   });
 };
 
-export const unarchiveVariant = async (
-  client: CatalogClient,
+export const unarchiveVariant = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UnarchiveVariantInput,
 ): Promise<VariantView> => {
   const data = parseInput(ArchiveVariantSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    const result = await transaction.execute({
-      sql: `SELECT ${VARIANT_COLUMNS} FROM catalog_variant WHERE id = ?`,
-      args: [data.variantId],
-    });
-    const row = result.rows[0];
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [row] = await transaction
+      .select()
+      .from(catalogVariant)
+      .where(eq(catalogVariant.id, data.variantId));
     if (!row) throw new CatalogError("VARIANT_NOT_FOUND");
     const existing = readVariant(row);
     if (existing.archivedAt === null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
-    const update = await transaction.execute({
-      sql: "UPDATE catalog_variant SET archived_at = NULL, updated_at = ? WHERE id = ?",
-      args: [updatedAt, data.variantId],
-    });
+    const update = await transaction
+      .update(catalogVariant)
+      .set({ archivedAt: null, updatedAt: new Date(updatedAt) })
+      .where(eq(catalogVariant.id, data.variantId));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
     return { ...existing, archivedAt: null, updatedAt };
   });
 };
 
-export const archivePresentation = async (
-  client: CatalogClient,
+export const archivePresentation = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: ArchivePresentationInput,
 ): Promise<AdministrationPresentationView> => {
   const data = parseInput(ArchivePresentationSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    const result = await transaction.execute({
-      sql: `SELECT ${ADMINISTRATION_PRESENTATION_COLUMNS} FROM catalog_presentation AS p WHERE p.id = ?`,
-      args: [data.presentationId],
-    });
-    const row = result.rows[0];
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [row] = await transaction
+      .select(administrationPresentationSelection)
+      .from(catalogPresentation)
+      .where(eq(catalogPresentation.id, data.presentationId));
     if (!row) throw new CatalogError("PRESENTATION_NOT_FOUND");
-    const existing = readPresentation(row);
+    const existing = readAdministrationPresentation(row);
     if (existing.archivedAt !== null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const archived: AdministrationPresentationView = {
@@ -853,64 +913,66 @@ export const archivePresentation = async (
       archivedAt: updatedAt,
       updatedAt,
     };
-    const update = await transaction.execute({
-      sql: "UPDATE catalog_presentation SET archived_at = ?, updated_at = ? WHERE id = ?",
-      args: [archived.archivedAt, archived.updatedAt, archived.id],
-    });
+    const update = await transaction
+      .update(catalogPresentation)
+      .set({
+        archivedAt: new Date(updatedAt),
+        updatedAt: new Date(updatedAt),
+      })
+      .where(eq(catalogPresentation.id, archived.id));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
     return archived;
   });
 };
 
-export const unarchivePresentation = async (
-  client: CatalogClient,
+export const unarchivePresentation = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: UnarchivePresentationInput,
 ): Promise<AdministrationPresentationView> => {
   const data = parseInput(ArchivePresentationSchema, input);
   const requestedNow = data.now ?? Date.now();
-  return withCatalogWriteTransaction(client, async (transaction) => {
-    const result = await transaction.execute({
-      sql: `SELECT ${ADMINISTRATION_PRESENTATION_COLUMNS} FROM catalog_presentation AS p WHERE p.id = ?`,
-      args: [data.presentationId],
-    });
-    const row = result.rows[0];
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [row] = await transaction
+      .select(administrationPresentationSelection)
+      .from(catalogPresentation)
+      .where(eq(catalogPresentation.id, data.presentationId));
     if (!row) throw new CatalogError("PRESENTATION_NOT_FOUND");
-    const existing = readPresentation(row);
+    const existing = readAdministrationPresentation(row);
     if (existing.archivedAt === null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
-    const update = await transaction.execute({
-      sql: "UPDATE catalog_presentation SET archived_at = NULL, updated_at = ? WHERE id = ?",
-      args: [updatedAt, data.presentationId],
-    });
+    const update = await transaction
+      .update(catalogPresentation)
+      .set({ archivedAt: null, updatedAt: new Date(updatedAt) })
+      .where(eq(catalogPresentation.id, data.presentationId));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
     return { ...existing, archivedAt: null, updatedAt };
   });
 };
 
-export const listCatalogForSales = (
-  client: CatalogClient,
+export const listCatalogForSales = <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input?: ListCatalogInput,
-): Promise<ProductFor<"sales">[]> => loadCatalogListing(client, "sales", input);
+): Promise<ProductFor<"sales">[]> => loadCatalogListing(db, "sales", input);
 
-export const listCatalogForAdministration = (
-  client: CatalogClient,
+export const listCatalogForAdministration = <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input?: ListCatalogInput,
-): Promise<ProductFor<"administration">[]> => loadCatalogListing(client, "administration", input);
+): Promise<ProductFor<"administration">[]> => loadCatalogListing(db, "administration", input);
 
-export const getProductForSales = async (
-  client: CatalogClient,
+export const getProductForSales = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   productId: string,
 ): Promise<ProductFor<"sales"> | null> => {
   const id = parseInput(OpaqueIdSchema, productId);
-  const [product] = await loadCatalogDetail(client, "sales", id);
+  const [product] = await loadCatalogDetail(db, "sales", id);
   return product ?? null;
 };
 
-export const getProductForAdministration = async (
-  client: CatalogClient,
+export const getProductForAdministration = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   productId: string,
 ): Promise<ProductFor<"administration"> | null> => {
   const id = parseInput(OpaqueIdSchema, productId);
-  const [product] = await loadCatalogDetail(client, "administration", id);
+  const [product] = await loadCatalogDetail(db, "administration", id);
   return product ?? null;
 };

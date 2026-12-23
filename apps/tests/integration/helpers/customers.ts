@@ -4,31 +4,48 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { CustomersClient } from "../../../../packages/db/src/customers/customers";
+import type { Database } from "../../../../packages/db/src/database";
 import { migrateDatabase } from "./migrations";
 import { collectGarbage } from "./staff";
 
-type LibsqlModule = { createClient(config: { url: string }): CustomersClient };
+type RawClient = Database["$client"];
+type LibsqlModule = { createClient(config: { url: string; timeout?: number }): RawClient };
+type DrizzleModule = { drizzle(config: { client: RawClient }): Database };
 const requireFromDb = createRequire(new URL("../../../../packages/db/package.json", import.meta.url));
 const { createClient } = requireFromDb("@libsql/client") as LibsqlModule;
+const { drizzle } = requireFromDb("drizzle-orm/libsql") as DrizzleModule;
 export interface CustomersTestDatabase {
   root: string;
   dbPath: string;
-  client: CustomersClient;
+  db: Database;
+  client: RawClient;
+  open(timeout?: number): RawClient;
   close(): void;
 }
 
 export async function createCustomersTestDatabase(): Promise<CustomersTestDatabase> {
   const root = await mkdtemp(join(tmpdir(), "customers-"));
   const dbPath = join(root, "test.sqlite");
-  const client = createClient({ url: pathToFileURL(dbPath).href });
+  const clients: RawClient[] = [];
+  const open = (timeout?: number): RawClient => {
+    const current = createClient({
+      url: pathToFileURL(dbPath).href,
+      ...(timeout === undefined ? {} : { timeout }),
+    });
+    clients.push(current);
+    return current;
+  };
+  const client = open();
   await migrateDatabase(client);
+  const db = drizzle({ client });
   return {
     root,
     dbPath,
+    db,
     client,
+    open,
     close: () => {
-      client.close();
+      for (const current of clients.splice(0)) current.close();
     },
   };
 }

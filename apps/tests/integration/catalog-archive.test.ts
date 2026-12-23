@@ -47,11 +47,11 @@ async function seedCatalog(): Promise<SeededCatalog> {
   const database = await createCatalogTestDatabase();
   databases.push(database);
   roots.push(database.root);
-  const product = await createProduct(database.client, {
+  const product = await createProduct(database.db, {
     name: "Globo plateado tamaño #5",
     now: 1_000,
   });
-  const variant = await addVariant(database.client, {
+  const variant = await addVariant(database.db, {
     productId: product.id,
     size: "#5",
     color: "plateado",
@@ -59,14 +59,14 @@ async function seedCatalog(): Promise<SeededCatalog> {
     material: "látex",
     now: 1_100,
   });
-  const presentation = await addPresentation(database.client, {
+  const presentation = await addPresentation(database.db, {
     variantId: variant.id,
     packagingType: "closed_packaging",
     unitsPerPresentation: 100,
     soldOnlyComplete: false,
     now: 1_200,
   });
-  await updatePresentationPrices(database.client, {
+  await updatePresentationPrices(database.db, {
     presentationId: presentation.id,
     sellingPriceCentavos: 500,
     costCentavos: 300,
@@ -366,7 +366,7 @@ describe("catalog archive API", () => {
   it("hides archived descendants and archived products from the default listing while the detail stays complete", async () => {
     const seeded = await seedCatalog();
     const database = seeded.database;
-    const secondVariant = await addVariant(database.client, {
+    const secondVariant = await addVariant(database.db, {
       productId: seeded.productId,
       size: "#7",
       color: "rojo",
@@ -374,20 +374,20 @@ describe("catalog archive API", () => {
       material: "látex",
       now: 1_400,
     });
-    const secondPresentation = await addPresentation(database.client, {
+    const secondPresentation = await addPresentation(database.db, {
       variantId: secondVariant.id,
       packagingType: "loose_units",
       unitsPerPresentation: 1,
       soldOnlyComplete: false,
       now: 1_500,
     });
-    const otherProduct = await createProduct(database.client, { name: "Inflador", now: 1_600 });
-    const otherVariant = await addVariant(database.client, {
+    const otherProduct = await createProduct(database.db, { name: "Inflador", now: 1_600 });
+    const otherVariant = await addVariant(database.db, {
       productId: otherProduct.id,
       size: "único",
       now: 1_700,
     });
-    const otherPresentation = await addPresentation(database.client, {
+    const otherPresentation = await addPresentation(database.db, {
       variantId: otherVariant.id,
       packagingType: "closed_packaging",
       unitsPerPresentation: 1,

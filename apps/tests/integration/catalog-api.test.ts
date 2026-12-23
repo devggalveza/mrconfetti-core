@@ -5,8 +5,8 @@ import {
   addVariant,
   createProduct,
   updatePresentationPrices,
-  type CatalogClient,
 } from "../../../packages/db/src/catalog/catalog";
+import type { Database } from "../../../packages/db/src/database";
 import {
   createCatalogTestDatabase,
   disposeCatalogDatabases,
@@ -40,8 +40,8 @@ async function seedCatalog(): Promise<SeededCatalog> {
   const database = await createCatalogTestDatabase();
   databases.push(database);
   roots.push(database.root);
-  const product = await createProduct(database.client, { name: "Globo plateado tamaño #5", now: 1000 });
-  const variant = await addVariant(database.client, {
+  const product = await createProduct(database.db, { name: "Globo plateado tamaño #5", now: 1000 });
+  const variant = await addVariant(database.db, {
     productId: product.id,
     size: "#5",
     color: "plateado",
@@ -49,14 +49,14 @@ async function seedCatalog(): Promise<SeededCatalog> {
     material: "látex",
     now: 1100,
   });
-  const presentation = await addPresentation(database.client, {
+  const presentation = await addPresentation(database.db, {
     variantId: variant.id,
     packagingType: "closed_packaging",
     unitsPerPresentation: 100,
     soldOnlyComplete: false,
     now: 1200,
   });
-  await updatePresentationPrices(database.client, {
+  await updatePresentationPrices(database.db, {
     presentationId: presentation.id,
     sellingPriceCentavos: 500,
     costCentavos: 300,
@@ -70,7 +70,7 @@ async function seedCatalog(): Promise<SeededCatalog> {
   };
 }
 
-async function countProducts(client: CatalogClient): Promise<number> {
+async function countProducts(client: Database["$client"]): Promise<number> {
   const result = await client.execute("SELECT COUNT(*) AS total FROM catalog_product");
   return Number(result.rows[0]?.total ?? 0);
 }

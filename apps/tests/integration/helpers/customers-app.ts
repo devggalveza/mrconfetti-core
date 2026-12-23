@@ -28,7 +28,7 @@ export function createCustomersApp(
   database: CustomersTestDatabase,
   options: { session?: SessionLookup; lookup?: StaffLookup } = {},
 ) {
-  const client = database.client;
+  const db = database.db;
   return createApp({
     corsOrigin: "http://localhost:3001",
     auth: {
@@ -36,15 +36,15 @@ export function createCustomersApp(
       getSession: options.session ?? sessionFor(null),
     },
     getStaffMembership: options.lookup ?? membershipFor([]),
-    listCustomers: (input) => listCustomers(client, input),
-    getCustomer: (customerId) => getCustomer(client, customerId),
-    createCustomer: (input) => createCustomer(client, input),
-    updateCustomer: (input) => updateCustomer(client, input),
-    archiveCustomer: (customerId) => archiveCustomer(client, { customerId }),
-    unarchiveCustomer: (customerId) => unarchiveCustomer(client, { customerId }),
-    addCustomerAddress: (input) => addCustomerAddress(client, input),
-    updateCustomerAddress: (input) => updateCustomerAddress(client, input),
-    archiveCustomerAddress: (input) => archiveCustomerAddress(client, input),
-    unarchiveCustomerAddress: (input) => unarchiveCustomerAddress(client, input),
+    listCustomers: (input) => listCustomers(db, input),
+    getCustomer: (customerId) => getCustomer(db, customerId),
+    createCustomer: (input) => createCustomer(db, input),
+    updateCustomer: (input) => updateCustomer(db, input),
+    archiveCustomer: (customerId) => archiveCustomer(db, { customerId }),
+    unarchiveCustomer: (customerId) => unarchiveCustomer(db, { customerId }),
+    addCustomerAddress: (input) => addCustomerAddress(db, input),
+    updateCustomerAddress: (input) => updateCustomerAddress(db, input),
+    archiveCustomerAddress: (input) => archiveCustomerAddress(db, input),
+    unarchiveCustomerAddress: (input) => unarchiveCustomerAddress(db, input),
   });
 }

@@ -11,10 +11,11 @@ import {
   listCatalogForAdministration,
   listCatalogForSales,
   updatePresentationPrices,
-  type CatalogClient,
   type CatalogErrorCode,
 } from "../../../packages/db/src/catalog/catalog";
+import type { Database } from "../../../packages/db/src/database";
 import {
+  catalogDatabaseForClient,
   createCatalogTestDatabase,
   disposeCatalogDatabases,
   type CatalogTestDatabase,
@@ -44,10 +45,10 @@ const expectCode = async (action: Promise<unknown>, code: CatalogErrorCode): Pro
 };
 
 const seedPresentation = async (
-  client: CatalogClient,
+  db: Database,
 ): Promise<{ productId: string; variantId: string; presentationId: string }> => {
-  const product = await createProduct(client, { name: "Globo plateado tamaño #5", now: 1_000 });
-  const variant = await addVariant(client, {
+  const product = await createProduct(db, { name: "Globo plateado tamaño #5", now: 1_000 });
+  const variant = await addVariant(db, {
     productId: product.id,
     size: "#5",
     color: "plateado",
@@ -55,14 +56,14 @@ const seedPresentation = async (
     material: "látex",
     now: 1_100,
   });
-  const presentation = await addPresentation(client, {
+  const presentation = await addPresentation(db, {
     variantId: variant.id,
     packagingType: "closed_packaging",
     unitsPerPresentation: 100,
     soldOnlyComplete: false,
     now: 1_200,
   });
-  await updatePresentationPrices(client, {
+  await updatePresentationPrices(db, {
     presentationId: presentation.id,
     sellingPriceCentavos: 500,
     costCentavos: 300,
@@ -71,6 +72,42 @@ const seedPresentation = async (
   return { productId: product.id, variantId: variant.id, presentationId: presentation.id };
 };
 
+function recordCatalogStatements(client: CatalogTestDatabase["client"]) {
+  const statements: string[] = [];
+  const observed = new Proxy(client, {
+    get(target, property) {
+      if (property === "execute") {
+        return async (...args: Parameters<typeof target.execute>) => {
+          const first: unknown = args[0];
+          const statement =
+            typeof first === "string"
+              ? first
+              : typeof first === "object" &&
+                  first !== null &&
+                  "sql" in first &&
+                  typeof first.sql === "string"
+                ? first.sql
+                : undefined;
+          if (statement !== undefined) statements.push(statement);
+          return target.execute(...args);
+        };
+      }
+      if (property === "batch") {
+        return async (
+          batchStatements: Array<{ sql: string; args?: Array<string | number> }>,
+          mode?: "read" | "write" | "deferred",
+        ) => {
+          statements.push(...batchStatements.map((entry) => entry.sql));
+          return target.batch(batchStatements, mode);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { db: catalogDatabaseForClient(observed), statements };
+}
+
 afterEach(async () => {
   await disposeCatalogDatabases(databases, roots);
 });
@@ -78,9 +115,9 @@ afterEach(async () => {
 describe("catalog persistence lifecycle", () => {
   it("stores products, variants and presentations with cost only in administration projections", async () => {
     const database = await openDatabase();
-    const product = await createProduct(database.client, { name: "  Globo plateado tamaño #5  ", now: 1_000 });
+    const product = await createProduct(database.db, { name: "  Globo plateado tamaño #5  ", now: 1_000 });
     expect(product.name).toBe("Globo plateado tamaño #5");
-    const variant = await addVariant(database.client, {
+    const variant = await addVariant(database.db, {
       productId: product.id,
       size: "#5",
       color: "plateado",
@@ -97,30 +134,30 @@ describe("catalog persistence lifecycle", () => {
       createdAt: 1_100,
       updatedAt: 1_100,
     });
-    const bag = await addPresentation(database.client, {
+    const bag = await addPresentation(database.db, {
       variantId: variant.id,
       packagingType: "closed_packaging",
       unitsPerPresentation: 100,
       soldOnlyComplete: false,
       now: 1_200,
     });
-    const loose = await addPresentation(database.client, {
+    const loose = await addPresentation(database.db, {
       variantId: variant.id,
       packagingType: "loose_units",
       unitsPerPresentation: 1,
       soldOnlyComplete: false,
       now: 1_300,
     });
-    const priced = await updatePresentationPrices(database.client, {
+    const priced = await updatePresentationPrices(database.db, {
       presentationId: bag.id,
       sellingPriceCentavos: 1_250,
       costCentavos: 800,
       now: 1_400,
     });
     expect(priced).toMatchObject({ sellingPriceCentavos: 1_250, costCentavos: 800, updatedAt: 1_400 });
-    const inflator = await createProduct(database.client, { name: "Inflador", now: 1_500 });
-    const inflatorVariant = await addVariant(database.client, { productId: inflator.id, now: 1_600 });
-    const box = await addPresentation(database.client, {
+    const inflator = await createProduct(database.db, { name: "Inflador", now: 1_500 });
+    const inflatorVariant = await addVariant(database.db, { productId: inflator.id, now: 1_600 });
+    const box = await addPresentation(database.db, {
       variantId: inflatorVariant.id,
       packagingType: "closed_packaging",
       unitsPerPresentation: 1,
@@ -128,7 +165,7 @@ describe("catalog persistence lifecycle", () => {
       now: 1_700,
     });
 
-    const salesProduct = await getProductForSales(database.client, product.id);
+    const salesProduct = await getProductForSales(database.db, product.id);
     expect(salesProduct).toMatchObject({ id: product.id, name: product.name });
     const salesBag = salesProduct?.variants[0]?.presentations.find((entry) => entry.id === bag.id);
     expect(salesBag).toMatchObject({
@@ -144,29 +181,29 @@ describe("catalog persistence lifecycle", () => {
       packagingType: "loose_units",
       unitsPerPresentation: 1,
     });
-    const sales = await listCatalogForSales(database.client);
+    const sales = await listCatalogForSales(database.db);
     expect(sales).toHaveLength(2);
     expect(sales.flatMap((entry) => entry.variants.flatMap((item) => item.presentations)).every((entry) => !("costCentavos" in entry))).toBe(true);
 
-    const administrationProduct = await getProductForAdministration(database.client, product.id);
+    const administrationProduct = await getProductForAdministration(database.db, product.id);
     const administrationBag = administrationProduct?.variants[0]?.presentations.find((entry) => entry.id === bag.id);
     expect(administrationBag).toMatchObject({ costCentavos: 800, sellingPriceCentavos: 1_250 });
     expect(administrationBag).toHaveProperty("costCentavos", 800);
-    const administration = await listCatalogForAdministration(database.client);
+    const administration = await listCatalogForAdministration(database.db);
     const administrationInflator = administration.find((entry) => entry.id === inflator.id);
     expect(administrationInflator?.variants[0]?.presentations[0]).toMatchObject({
       id: box.id,
       soldOnlyComplete: true,
     });
-    await expect(getProductForSales(database.client, MISSING_ID)).resolves.toBeNull();
-    await expect(getProductForAdministration(database.client, MISSING_ID)).resolves.toBeNull();
+    await expect(getProductForSales(database.db, MISSING_ID)).resolves.toBeNull();
+    await expect(getProductForAdministration(database.db, MISSING_ID)).resolves.toBeNull();
   });
 
   it("updates selling price and cost independently with monotonic timestamps", async () => {
     const database = await openDatabase();
-    const product = await createProduct(database.client, { name: "Globo", now: 1_000 });
-    const variant = await addVariant(database.client, { productId: product.id, now: 1_000 });
-    const presentation = await addPresentation(database.client, {
+    const product = await createProduct(database.db, { name: "Globo", now: 1_000 });
+    const variant = await addVariant(database.db, { productId: product.id, now: 1_000 });
+    const presentation = await addPresentation(database.db, {
       variantId: variant.id,
       packagingType: "loose_units",
       unitsPerPresentation: 1,
@@ -175,68 +212,91 @@ describe("catalog persistence lifecycle", () => {
     });
 
     await expect(
-      updatePresentationPrices(database.client, { presentationId: presentation.id, sellingPriceCentavos: 1_000, now: 2_000 }),
+      updatePresentationPrices(database.db, { presentationId: presentation.id, sellingPriceCentavos: 1_000, now: 2_000 }),
     ).resolves.toMatchObject({ sellingPriceCentavos: 1_000, costCentavos: null, updatedAt: 2_000 });
     await expect(
-      updatePresentationPrices(database.client, { presentationId: presentation.id, costCentavos: 650, now: 1_500 }),
+      updatePresentationPrices(database.db, { presentationId: presentation.id, costCentavos: 650, now: 1_500 }),
     ).resolves.toMatchObject({ sellingPriceCentavos: 1_000, costCentavos: 650, updatedAt: 2_001 });
     await expect(
-      updatePresentationPrices(database.client, { presentationId: presentation.id, sellingPriceCentavos: 0, now: 3_000 }),
+      updatePresentationPrices(database.db, { presentationId: presentation.id, sellingPriceCentavos: 0, now: 3_000 }),
     ).resolves.toMatchObject({ sellingPriceCentavos: 0, costCentavos: 650, updatedAt: 3_000 });
   });
 
   it("rejects invalid input and missing references without changing stored data", async () => {
     const database = await openDatabase();
-    const { productId, variantId, presentationId } = await seedPresentation(database.client);
-    const before = await listCatalogForAdministration(database.client);
+    const { productId, variantId, presentationId } = await seedPresentation(database.db);
+    const before = await listCatalogForAdministration(database.db);
 
-    await expectCode(createProduct(database.client, { name: "" }), "INVALID_INPUT");
-    await expectCode(createProduct(database.client, { name: "   " }), "INVALID_INPUT");
-    await expectCode(createProduct(database.client, { name: "Válido", now: -1 }), "INVALID_INPUT");
-    await expectCode(addVariant(database.client, { productId: MISSING_ID }), "PRODUCT_NOT_FOUND");
-    await expectCode(addVariant(database.client, { productId: "not-a-uuid" }), "INVALID_INPUT");
-    await expectCode(addVariant(database.client, { productId, color: "" }), "INVALID_INPUT");
-    await expectCode(addPresentation(database.client, { variantId: MISSING_ID, packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }), "VARIANT_NOT_FOUND");
-    await expectCode(addPresentation(database.client, { variantId: "not-a-uuid", packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }), "INVALID_INPUT");
-    await expectCode(addPresentation(database.client, { variantId, packagingType: "loose_units", unitsPerPresentation: 0, soldOnlyComplete: false }), "INVALID_INPUT");
-    await expectCode(addPresentation(database.client, { variantId, packagingType: "loose_units", unitsPerPresentation: -5, soldOnlyComplete: false }), "INVALID_INPUT");
-    await expectCode(addPresentation(database.client, { variantId, packagingType: "loose_units", unitsPerPresentation: 1.5, soldOnlyComplete: false }), "INVALID_INPUT");
-    await expectCode(addPresentation(database.client, { variantId, packagingType: "open_box" as never, unitsPerPresentation: 1, soldOnlyComplete: false }), "INVALID_INPUT");
-    await expectCode(addPresentation(database.client, { variantId, packagingType: "closed_packaging", unitsPerPresentation: 1, soldOnlyComplete: "yes" as never }), "INVALID_INPUT");
-    await expectCode(updatePresentationPrices(database.client, { presentationId: MISSING_ID, sellingPriceCentavos: 100 }), "PRESENTATION_NOT_FOUND");
-    await expectCode(updatePresentationPrices(database.client, { presentationId, sellingPriceCentavos: -1 }), "INVALID_INPUT");
-    await expectCode(updatePresentationPrices(database.client, { presentationId, costCentavos: -100 }), "INVALID_INPUT");
-    await expectCode(updatePresentationPrices(database.client, { presentationId }), "INVALID_INPUT");
-    await expectCode(updatePresentationPrices(database.client, { presentationId, sellingPriceCentavos: 100, now: -5 }), "INVALID_INPUT");
+    await expectCode(createProduct(database.db, { name: "" }), "INVALID_INPUT");
+    await expectCode(createProduct(database.db, { name: "   " }), "INVALID_INPUT");
+    await expectCode(createProduct(database.db, { name: "Válido", now: -1 }), "INVALID_INPUT");
+    await expectCode(addVariant(database.db, { productId: MISSING_ID }), "PRODUCT_NOT_FOUND");
+    await expectCode(addVariant(database.db, { productId: "not-a-uuid" }), "INVALID_INPUT");
+    await expectCode(addVariant(database.db, { productId, color: "" }), "INVALID_INPUT");
+    await expectCode(addPresentation(database.db, { variantId: MISSING_ID, packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }), "VARIANT_NOT_FOUND");
+    await expectCode(addPresentation(database.db, { variantId: "not-a-uuid", packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }), "INVALID_INPUT");
+    await expectCode(addPresentation(database.db, { variantId, packagingType: "loose_units", unitsPerPresentation: 0, soldOnlyComplete: false }), "INVALID_INPUT");
+    await expectCode(addPresentation(database.db, { variantId, packagingType: "loose_units", unitsPerPresentation: -5, soldOnlyComplete: false }), "INVALID_INPUT");
+    await expectCode(addPresentation(database.db, { variantId, packagingType: "loose_units", unitsPerPresentation: 1.5, soldOnlyComplete: false }), "INVALID_INPUT");
+    await expectCode(addPresentation(database.db, { variantId, packagingType: "open_box" as never, unitsPerPresentation: 1, soldOnlyComplete: false }), "INVALID_INPUT");
+    await expectCode(addPresentation(database.db, { variantId, packagingType: "closed_packaging", unitsPerPresentation: 1, soldOnlyComplete: "yes" as never }), "INVALID_INPUT");
+    await expectCode(updatePresentationPrices(database.db, { presentationId: MISSING_ID, sellingPriceCentavos: 100 }), "PRESENTATION_NOT_FOUND");
+    await expectCode(updatePresentationPrices(database.db, { presentationId, sellingPriceCentavos: -1 }), "INVALID_INPUT");
+    await expectCode(updatePresentationPrices(database.db, { presentationId, costCentavos: -100 }), "INVALID_INPUT");
+    await expectCode(updatePresentationPrices(database.db, { presentationId }), "INVALID_INPUT");
+    await expectCode(updatePresentationPrices(database.db, { presentationId, sellingPriceCentavos: 100, now: -5 }), "INVALID_INPUT");
 
-    await expect(listCatalogForAdministration(database.client)).resolves.toEqual(before);
+    await expect(listCatalogForAdministration(database.db)).resolves.toEqual(before);
   });
 
   it("enforces unique variant attribute combinations per product including empty attributes", async () => {
     const database = await openDatabase();
-    const first = await createProduct(database.client, { name: "Globo rojo" });
-    const second = await createProduct(database.client, { name: "Globo azul" });
-    await addVariant(database.client, { productId: first.id, size: "#5", color: "rojo", design: "liso" });
+    const first = await createProduct(database.db, { name: "Globo rojo" });
+    const second = await createProduct(database.db, { name: "Globo azul" });
+    await addVariant(database.db, { productId: first.id, size: "#5", color: "rojo", design: "liso" });
     await expectCode(
-      addVariant(database.client, { productId: first.id, size: "#5", color: "rojo", design: "liso" }),
+      addVariant(database.db, { productId: first.id, size: "#5", color: "rojo", design: "liso" }),
       "DUPLICATE_VARIANT",
     );
     await expect(
-      addVariant(database.client, { productId: first.id, size: "#5", color: "rojo", design: "estampado" }),
+      addVariant(database.db, { productId: first.id, size: "#5", color: "rojo", design: "estampado" }),
     ).resolves.toMatchObject({ design: "estampado", material: null });
     await expect(
-      addVariant(database.client, { productId: second.id, size: "#5", color: "rojo", design: "liso" }),
+      addVariant(database.db, { productId: second.id, size: "#5", color: "rojo", design: "liso" }),
     ).resolves.toMatchObject({ productId: second.id });
-    await addVariant(database.client, { productId: first.id });
-    await expectCode(addVariant(database.client, { productId: first.id }), "DUPLICATE_VARIANT");
+    await addVariant(database.db, { productId: first.id });
+    await expectCode(addVariant(database.db, { productId: first.id }), "DUPLICATE_VARIANT");
+  });
+
+  it("does not read the cost column for sales listings or detail", async () => {
+    const database = await openDatabase();
+    const { productId } = await seedPresentation(database.db);
+    const recorded = recordCatalogStatements(database.client);
+
+    await listCatalogForSales(recorded.db);
+    const listingStatements = recorded.statements.splice(0);
+    expect(listingStatements.some((statement) => statement.includes('from "catalog_presentation"'))).toBe(true);
+    expect(listingStatements.every((statement) => !statement.includes("cost_centavos"))).toBe(true);
+
+    await getProductForSales(recorded.db, productId);
+    const detailStatements = recorded.statements.splice(0);
+    expect(detailStatements.some((statement) => statement.includes('from "catalog_presentation"'))).toBe(true);
+    expect(detailStatements.every((statement) => !statement.includes("cost_centavos"))).toBe(true);
+
+    await listCatalogForAdministration(recorded.db);
+    expect(recorded.statements.some((statement) => statement.includes("cost_centavos"))).toBe(true);
+    recorded.statements.splice(0);
+
+    await getProductForAdministration(recorded.db, productId);
+    expect(recorded.statements.some((statement) => statement.includes("cost_centavos"))).toBe(true);
   });
 
   it("reports duplicate presentation combinations as duplicate presentation errors", async () => {
     const database = await openDatabase();
-    const { variantId } = await seedPresentation(database.client);
-    const before = await listCatalogForAdministration(database.client);
+    const { variantId } = await seedPresentation(database.db);
+    const before = await listCatalogForAdministration(database.db);
     await expectCode(
-      addPresentation(database.client, {
+      addPresentation(database.db, {
         variantId,
         packagingType: "closed_packaging",
         unitsPerPresentation: 100,
@@ -244,6 +304,6 @@ describe("catalog persistence lifecycle", () => {
       }),
       "DUPLICATE_PRESENTATION",
     );
-    await expect(listCatalogForAdministration(database.client)).resolves.toEqual(before);
+    await expect(listCatalogForAdministration(database.db)).resolves.toEqual(before);
   });
 });
