@@ -1,6 +1,6 @@
 # Historial de preguntas y respuestas
 
-**Cómo leer este documento:** registro cronológico de las 100 preguntas realizadas durante el descubrimiento, de las 4 aclaraciones sobre reglas de desarrollo y de las autorizaciones comerciales posteriores. Sirve como historial de conversación; las reglas vigentes viven en [Negocio y alcance](01-negocio.md), [Catálogo e inventario](02-inventario.md), [Del pedido al despacho](03-pedidos.md), [Compras y precios](06-compras-precios.md), [Plan por etapas](05-plan.md) y [Reglas de desarrollo](08-desarrollo.md).
+**Cómo leer este documento:** registro cronológico de las 100 preguntas realizadas durante el descubrimiento, de las 5 aclaraciones sobre reglas de desarrollo y de las autorizaciones comerciales posteriores. Sirve como historial de conversación; las reglas vigentes viven en [Negocio y alcance](01-negocio.md), [Catálogo e inventario](02-inventario.md), [Del pedido al despacho](03-pedidos.md), [Compras y precios](06-compras-precios.md), [Plan por etapas](05-plan.md) y [Reglas de desarrollo](08-desarrollo.md).
 
 Este registro conserva el sentido de las respuestas y las opciones elegidas. Algunas preguntas se abreviaron y se ajustó la puntuación. **Resumen de evolución** identifica una aclaración posterior y **Sin respuesta registrada** no equivale a «No».
 
@@ -17,9 +17,9 @@ Para registrar un cambio, agregá una nueva entrada con el siguiente número y u
 | 4. Pedidos, pagos y preparación | 10 | [Ir a la sección 4](#seccion-4) |
 | 5. Caso de los 10 globos y reglas de pedidos | 24 | [Ir a la sección 5](#seccion-5) |
 | 6. Transportistas, guías y facturación | 29 | [Ir a la sección 6](#seccion-6) |
-| 7. Reglas de desarrollo | 4 | [Ir a la sección 7](#seccion-7) |
+| 7. Reglas de desarrollo | 5 | [Ir a la sección 7](#seccion-7) |
 | 8. Autorización comercial | 6 | [Ir a la sección 8](#seccion-8) |
-| **Total** | **110** | |
+| **Total** | **111** | |
 
 <a id="seccion-1"></a>
 ## 1. Cuestionario inicial
@@ -180,6 +180,7 @@ La respuesta original del usuario sobre desarrollo se registró con sus puntos e
 | <a id="p102"></a>102 | ¿Qué hacer en esta etapa? | **Solo documentar las reglas:** registrarlas en la documentación; no instalar, crear proyectos, configurar herramientas ni modificar código. |
 | <a id="p103"></a>103 | ¿Desde cuándo aplica el flujo de worktree, commit y PR? | **Desde el desarrollo:** cada agente o tarea trabaja en su propio worktree, hace commit y sube un PR para aprobación desde que empieza el desarrollo; no aplica a esta etapa de descubrimiento. |
 | <a id="p109"></a>109 | ¿Con qué se accede a los datos y dónde se registra? | **2026-12-22.** «necesito que todo este con drizzle y agregalo en readme para que otros agentes tambien sepa que es obligatorio». Decisión: Drizzle es obligatorio para todo acceso a datos y la regla se publica en el README para que otros agentes la conozcan. El detalle operativo está en [Reglas de desarrollo](08-desarrollo.md#acceso-a-datos-con-drizzle). |
+| <a id="p111"></a>111 | ¿Qué framework usa el Manager? | **2026-12-23.** «dale cambialo quiero  tansack start no quiero nada de nextjs». Decisión: el Manager pasa de Next.js a TanStack Start, el mismo framework que la tienda, y Next.js deja de usarse en el proyecto. Reemplaza el framework indicado en el [prompt original del Manager](08-desarrollo.md#prompt-del-manager). |
 
 [Volver al contenido](#contenido)
 

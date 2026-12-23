@@ -11,12 +11,14 @@
 # testing
 /coverage
 
-# next.js
-/.next/
-/out/
+# tanstack start
+/.tanstack/
+/.output/
+/.nitro/
 
 # production
 /build
+/dist
 
 # misc
 .DS_Store
@@ -36,4 +38,3 @@ pnpm-debug.log*
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
