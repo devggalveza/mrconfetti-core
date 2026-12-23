@@ -38,10 +38,23 @@ import {
   updateCustomer,
   updateCustomerAddress,
 } from "@mrconfetti-core/db/customers/customers";
+import {
+  approveOrderPayment,
+  cancelOrder,
+  createOrder,
+  expireOverdueOrders,
+  getOrder,
+  getOrderSettings,
+  listOrders,
+  rejectOrderPayment,
+  submitOrderForPaymentReview,
+  updateOrderSettings,
+} from "@mrconfetti-core/db/orders/orders";
 import { deactivateStaffMember } from "@mrconfetti-core/db/staff/lifecycle";
 import { env, parseManagerOrigin } from "@mrconfetti-core/env/server";
 
 import { createApp } from "./app";
+import { startOrderExpiryTimer } from "./lib/order-expiry";
 import { createStaffLookup } from "./lib/staff-lookup";
 
 const app = createApp({
@@ -91,6 +104,21 @@ const app = createApp({
   updateCustomerAddress: (input) => updateCustomerAddress(db, input),
   archiveCustomerAddress: (input) => archiveCustomerAddress(db, input),
   unarchiveCustomerAddress: (input) => unarchiveCustomerAddress(db, input),
+  createOrder: (input) => createOrder(db, input),
+  listOrders: (input) => listOrders(db, input),
+  getOrder: (orderId) => getOrder(db, orderId),
+  submitOrderForPaymentReview: (input) => submitOrderForPaymentReview(db, input),
+  approveOrderPayment: (input) => approveOrderPayment(db, input),
+  rejectOrderPayment: (input) => rejectOrderPayment(db, input),
+  cancelOrder: (input) => cancelOrder(db, input),
+  getOrderSettings: () => getOrderSettings(db),
+  updateOrderSettings: (input) => updateOrderSettings(db, input),
 });
+
+if (import.meta.main) {
+  startOrderExpiryTimer({
+    expireOverdueOrders: () => expireOverdueOrders(db),
+  });
+}
 
 export default app;

@@ -30,6 +30,7 @@ const ADMIN_CAPABILITIES = [
   "stock:manage",
   "customers:manage",
   "orders:manage",
+  "orders:administer",
   "preparation:read",
   "dispatch:read",
 ];

@@ -17,6 +17,7 @@ export const STAFF_CAPABILITIES = [
   "stock:manage",
   "customers:manage",
   "orders:manage",
+  "orders:administer",
   "preparation:read",
   "dispatch:read",
 ] as const;
@@ -35,6 +36,7 @@ export const STAFF_PERMISSION_MATRIX = Object.freeze({
     "stock:manage",
     "customers:manage",
     "orders:manage",
+    "orders:administer",
     "preparation:read",
     "dispatch:read",
   ] as const),

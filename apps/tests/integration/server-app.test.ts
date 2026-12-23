@@ -79,6 +79,13 @@ describe("default server application", () => {
       "/api/customers/{customerId}/addresses/{addressId}",
       "/api/customers/{customerId}/addresses/{addressId}/archive",
       "/api/customers/{customerId}/addresses/{addressId}/unarchive",
+      "/api/orders",
+      "/api/orders/settings",
+      "/api/orders/{orderId}",
+      "/api/orders/{orderId}/payment-review",
+      "/api/orders/{orderId}/payment-approval",
+      "/api/orders/{orderId}/payment-rejection",
+      "/api/orders/{orderId}/cancellation",
     ]);
     expect(document).toEqual(createOpenApiDocument());
     expect(document.paths[healthRoute.path][healthRoute.method].tags).toEqual(healthRoute.tags);
@@ -312,6 +319,13 @@ describe("createApp", () => {
       "/api/customers/{customerId}/addresses/{addressId}",
       "/api/customers/{customerId}/addresses/{addressId}/archive",
       "/api/customers/{customerId}/addresses/{addressId}/unarchive",
+      "/api/orders",
+      "/api/orders/settings",
+      "/api/orders/{orderId}",
+      "/api/orders/{orderId}/payment-review",
+      "/api/orders/{orderId}/payment-approval",
+      "/api/orders/{orderId}/payment-rejection",
+      "/api/orders/{orderId}/cancellation",
     ]);
 
     const cors = await app.request("/health", {

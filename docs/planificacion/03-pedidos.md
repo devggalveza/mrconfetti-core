@@ -11,7 +11,7 @@
 | Datos del cliente | Se solicitan nombre, teléfono, ubicación y NIT (Número de Identificación Tributaria). Se puede comprar como consumidor final sin proporcionar NIT. Se admiten varias direcciones de entrega. Falta definir cuáles son los datos obligatorios. |
 | Registro de productos | Hoy no existe un registro sistemático; el vendedor toma los productos solicitados por WhatsApp. Decisión confirmada: el pedido registrado por el vendedor aparta stock al instante (ver [Reserva de stock](#reserva-de-stock)). |
 | Cotizaciones | Dos formas: con cotización (clientes empresariales que la solicitan) y sin cotización (cuando el cliente quiere comprar de una vez). Se generan en PDF con logotipo y fecha de vencimiento; no reservan stock. Ver [Cotizaciones](#cotizaciones). |
-| Confirmación | El pedido se considera confirmado cuando se confirma la recepción del pago. También puede ser pago contraentrega, siempre que el cliente haya compartido sus datos y la ubicación esté habilitada. En contraentrega, el transportista recibe el dinero del cliente y luego lo entrega a MrConfetti (ver [Envíos, contraentrega y guías](#envíos-contraentrega-y-guías)). |
+| Confirmación | El pedido se considera confirmado cuando se confirma la recepción del pago. También puede ser pago contraentrega, siempre que el cliente haya compartido sus datos y la ubicación esté habilitada. En contraentrega, el transportista recibe el dinero del cliente y luego lo entrega a MrConfetti (ver [Envíos, contraentrega y guías](#envíos-contraentrega-y-guías)). En pedidos manuales, solo Administración revisa la cuenta bancaria y aprueba o rechaza el pago (ver [Pedidos manuales](#pedidos-manuales-implementado)). |
 | Métodos de pago | Transferencias y depósitos. MrConfetti no recibe efectivo directo en sus puntos; en contraentrega cobra el transportista y luego entrega el dinero. El pago contraentrega depende de las zonas habilitadas por cada transportista. Próximamente se prevén pagos en línea desde la página. El pago es siempre completo. |
 | Preparación y atención | Hoy hay personal dedicado a preparar, revisar y empacar, y otra persona atiende, responde y lista los pedidos. La preparación y la revisión pueden estar a cargo de la misma persona o de personas diferentes. No se asigna cada pedido a un empleado específico. Se necesita registrar quién preparó, revisó y empacó cada pedido. Existen pedidos urgentes o prioritarios y no hay hora límite diaria de despacho. |
 | Guías | Se generan en la página del proveedor o transportista; para transportistas independientes se crean guías personalizadas para que se guíen con esa información. Ver [Guías](#guías). |
@@ -26,9 +26,11 @@
 - Existen compras empresariales, aunque no son muy frecuentes.
 - Se puede comprar desde la tienda en línea sin crear una cuenta.
 
-**Pendiente:** qué datos son obligatorios en cada caso, cuándo se registra un cliente y cuándo se atiende como invitado, y cómo se asocian las direcciones a un cliente registrado o a un invitado.
+**Confirmado para pedidos manuales:** se elige un cliente registrado o se cargan los datos de un invitado solo para ese pedido; el NIT es opcional y sin NIT se atiende como consumidor final. Ver [Pedidos manuales](#pedidos-manuales-implementado).
 
-**Implementado en desarrollo aislado:** la persistencia de clientes y direcciones de entrega vive en `packages/db/src/customers/`: tipo `individual` o `business`, nombre, teléfono, NIT o consumidor final, varias direcciones por cliente y archivo lógico reversible en lugar de borrado. Las rutas de clientes permiten archivar y desarchivar clientes y direcciones; desarchivar limpia solo la marca propia sin borrar datos. No vincula cuentas de la tienda ni usuarios internos y no fija los datos obligatorios ni el manejo de invitados, que siguen pendientes. La persistencia de clientes forma parte del historial Drizzle de `packages/db/src/migrations/`; ninguna migración se aplicó a una base real y una base local creada antes sin ese historial debe recrearse.
+**Pendiente:** qué datos son obligatorios en los demás canales, cuándo se registra un cliente fuera del pedido manual y cómo se asocian las direcciones a un invitado en la tienda en línea.
+
+**Implementado en desarrollo aislado:** la persistencia de clientes y direcciones de entrega vive en `packages/db/src/customers/`: tipo `individual` o `business`, nombre, teléfono, NIT o consumidor final, varias direcciones por cliente y archivo lógico reversible en lugar de borrado. Las rutas de clientes permiten archivar y desarchivar clientes y direcciones; desarchivar limpia solo la marca propia sin borrar datos. No vincula cuentas de la tienda ni usuarios internos y no fija los datos obligatorios ni el manejo de invitados en la tienda en línea, que siguen pendientes. El pedido manual tampoco crea filas de cliente para invitados. La persistencia de clientes forma parte del historial Drizzle de `packages/db/src/migrations/`; ninguna migración se aplicó a una base real y una base local creada antes sin ese historial debe recrearse.
 
 ## Cotizaciones
 
@@ -51,26 +53,23 @@
 | Medios | Transferencias y depósitos. MrConfetti no recibe efectivo directo en sus puntos. El pago contraentrega por ubicación se mantiene: el transportista cobra directamente al cliente y luego entrega el dinero a MrConfetti. |
 | Pago completo | El cliente paga siempre el total; no se permite pagar una parte primero y completar el resto después. |
 | Comprobante | El cliente envía una fotografía o captura del comprobante por WhatsApp. |
-| Validación | Alguien revisa la cuenta bancaria antes de confirmar que recibió el dinero. |
+| Validación | Alguien revisa la cuenta bancaria antes de confirmar que recibió el dinero. En pedidos manuales, Ventas registra el pedido y lo marca «pago en revisión»; solo Administración revisa la cuenta bancaria y aprueba o rechaza. |
 | Almacenamiento | El sistema deberá almacenar los comprobantes de pago. |
 | Contraentrega y transportista | El transportista recibe el dinero del cliente y posteriormente lo entrega a MrConfetti. El transportista cobra una comisión adicional por este servicio. La contraentrega está disponible solo en las zonas que habilita cada tercero. El negocio necesita controlar cuánto dinero tiene pendiente de entregar cada transportista. |
 
 **Pendiente:**
-- Quién valida el pago y cuánto demora la revisión.
-- Cómo se registra un comprobante rechazado o un pago que no coincide.
+- Cuánto demora la revisión y cómo se almacena y vincula el comprobante de pago.
+- Cómo se registra un pago que no coincide con el pedido.
 - Cómo se controla y concilia el dinero pendiente de cada transportista, y cómo se registra la comisión que cobra el transportista por la contraentrega.
 - Qué zonas de contraentrega habilita cada transportista.
 - El circuito de los pagos en línea próximos.
 
 ## Reserva de stock
 
-**Confirmado:** un pedido registrado por el vendedor aparta los productos en ese momento. Mientras la reserva esté activa, ningún canal puede vender esas unidades. La reserva dura un tiempo determinado y después se libera automáticamente; la duración exacta está pendiente de confirmar. Las cotizaciones no apartan stock.
+**Confirmado:** un pedido registrado por el vendedor aparta los productos en ese momento. Mientras la reserva esté activa, ningún canal puede vender esas unidades. El plazo de la reserva es configurable, 24 horas por defecto: «Administración puede cambiar el plazo sin tocar código.» Al vencer, la reserva se libera automáticamente. En revisión de pago la reserva se mantiene y el plazo se detiene hasta aprobar o rechazar; al confirmar el pedido, la reserva se conserva ([P110](07-historial-preguntas.md#p110)). Las cotizaciones no apartan stock. Las reglas y los supuestos técnicos están en [Pedidos manuales](#pedidos-manuales-implementado).
 
 **Pendiente:**
-- Cuánto dura la reserva. Las 2 horas del ejemplo son una promesa del cliente, no una regla confirmada.
 - Qué evento inicia una reserva cuando el pedido entra por la tienda en línea. No asumir que la web aparta al registrar el pedido.
-- Si el plazo sigue corriendo, se extiende o se libera mientras el pago está en validación.
-- Qué ocurre con la reserva cuando el pedido se confirma.
 - Cómo se resuelve un pago que llega después de que la reserva se liberó.
 
 ### Ejemplo confirmado: 10 globos plateados
@@ -82,10 +81,69 @@ Quedan 10 globos plateados. Un cliente los pide todos por WhatsApp y dice que tr
 | 1 | El vendedor registra el pedido por los 10 globos. |
 | 2 | Los 10 quedan apartados de inmediato. |
 | 3 | Otro cliente intenta comprar esos mismos 10 desde la tienda en línea y no los encuentra disponibles. |
-| 4 | El plazo de dos horas no es la regla de reserva; la reserva se libera cuando venza el tiempo que el negocio defina. |
-| 5 | Si el pago se valida antes del vencimiento, el pedido se confirma. Si la validación está en curso cuando vence el plazo, el comportamiento está pendiente de definir. |
+| 4 | El plazo de dos horas es una promesa del cliente, no la regla de reserva; el pedido vence según el plazo configurado (24 horas por defecto) y entonces su reserva se libera. |
+| 5 | Si el pago se valida antes del vencimiento, el pedido se confirma y conserva la reserva. Si la validación está en curso al vencer, el plazo se detiene en revisión; si se rechaza, continúa con el tiempo restante. |
 
 **Propuesta:** para una misma presentación, calcular disponible como existencia física menos reservas activas. No sumar empaques cerrados a los sueltos sin aplicar la [regla de apertura](02-inventario.md).
+
+## Pedidos manuales (implementado)
+
+**Alcance ([P110](07-historial-preguntas.md#p110)):** «Pedidos manuales con reserva (recomendado)»: «Backend: el vendedor registra un pedido y aparta stock al instante. Resuelve el problema principal: saber qué está pendiente de preparar. Sin pagos, envíos ni pedidos web.» El alcance no integra pagos en línea, envíos ni pedidos web; la revisión y aprobación del pago es manual. Hay dominio, API y persistencia; no hay pantallas del Manager para pedidos.
+
+### Estados y transiciones
+
+| Estado | Significado | Pasa a |
+| --- | --- | --- |
+| `awaiting_payment` | Pedido registrado, stock reservado y plazo corriendo | `payment_review`, `cancelled`, `expired` |
+| `payment_review` | Pago en revisión; plazo detenido | `confirmed`, `awaiting_payment`, `cancelled` |
+| `confirmed` | Pago aprobado; reserva conservada sin plazo | `cancelled` |
+| `cancelled` | Terminal; reserva liberada | — |
+| `expired` | Terminal; reserva liberada al vencer | — |
+
+Una transición desde un estado que no la permite es un conflicto (409) y no cambia nada. Cada cambio de estado guarda un evento con estado origen y destino, actor tomado de la sesión (nulo en el vencimiento automático), motivo e instante; las respuestas exponen el historial sin la identidad del actor. Crear un pedido exige `Idempotency-Key` UUID: la misma clave con el mismo pedido devuelve el original sin reservar de nuevo y con otro pedido devuelve conflicto. Dos altas simultáneas por las últimas unidades resuelven una sola. Cuando dos transiciones del mismo pedido se solapan, solo la primera aplicada tiene éxito y la otra responde 409 aunque fuera válida desde el estado nuevo; por ejemplo, una aprobación que se solapa con una cancelación de Administración.
+
+### Reserva, vencimiento y pago
+
+| Tema | Regla implementada |
+| --- | --- |
+| Alta | De 1 a 100 líneas `{ presentationId, quantity }` sin presentación repetida; reserva todas las líneas en la misma transacción de escritura, todo o nada. Una línea sin stock disponible, una presentación desconocida o archivada, o una presentación sin precio de venta rechazan el alta sin guardar pedido, líneas, evento ni movimiento. |
+| Precio | El autor nunca envía precios; el precio de venta en centavos se lee del catálogo al crear y se guarda por línea. Los totales deben ser enteros seguros; el costo nunca se lee, guarda ni devuelve. |
+| Reserva y liberación | La reserva y su liberación usan el libro de inventario con movimientos que llevan el `order_id` del pedido. El vencimiento y la cancelación liberan exactamente la reserva del pedido, aunque la presentación se haya archivado después. La liberación manual de inventario está acotada a las reservas manuales y nunca libera stock de un pedido (responde `RELEASE_EXCEEDS_RESERVED`). Las respuestas públicas de movimientos no cambian. |
+| Vencimiento | «Configurable, 24 horas por defecto (recomendado)»: «Administración puede cambiar el plazo sin tocar código.» El plazo se guarda y es un entero de horas; un pedido `awaiting_payment` con `now >= expiresAt` pasa a `expired` y libera su reserva. Lo hace un barrido del servidor cada 60 segundos y también el alta de pedidos antes de calcular la disponibilidad de las presentaciones pedidas (vence los pedidos vencidos que las retienen). Un pedido que falla no detiene al resto ni tira el servidor; barrer dos veces no libera dos veces. Hasta que el barrido lo vence, un pedido vencido ya rechaza el envío a revisión y la cancelación como vencido. |
+| Revisión de pago | «La reserva se mantiene (recomendado)»: «Al marcar el pago en revisión el plazo se detiene hasta aprobarlo o rechazarlo.» `payment_review` guarda el tiempo restante y quita el vencimiento; no vence mientras está en revisión. |
+| Confirmación y rechazo | «Solo Administración (recomendado)»: «Ventas registra el pedido y lo marca «pago en revisión»; Administración revisa la cuenta bancaria y aprueba o rechaza.» Aprobar pasa a `confirmed`, conserva la reserva y deja el pedido sin plazo. Rechazar exige motivo, vuelve a `awaiting_payment` y reanuda el vencimiento con exactamente el tiempo restante. |
+| Cancelación | «Ventas antes del pago; luego Administración (recomendado)»: «Ventas cancela mientras espera el pago. En revisión o confirmado, solo Administración. Siempre con motivo; no registra reembolsos.» Cancelar libera la reserva exacta del pedido en la misma transacción; `cancelled` y `expired` son terminales. |
+| Quién confirma | Solo Administración aprueba el pago; Atención y ventas registra el pedido, lo envía a revisión y cancela mientras espera el pago. |
+| Cliente | «Registrado o invitado (recomendado)»: «Se elige un cliente registrado o se cargan nombre, teléfono y dirección solo para ese pedido. NIT opcional: sin NIT es consumidor final.» Registrado exige `customerId` y `addressId` de ese cliente; un cliente o dirección archivados se rechazan. Invitado exige nombre, teléfono y línea de dirección, con municipio, departamento, referencia y NIT opcionales, y no crea fila de cliente. |
+| Permisos | `orders:manage` (Administración, Atención y ventas) permite crear, listar, leer, enviar a revisión y cancelar mientras espera el pago. `orders:administer` (Administración) permite aprobar, rechazar, cancelar en revisión o confirmado, leer y cambiar el plazo. Sin sesión responde 401; sin capacidad, 403. |
+
+### Supuestos técnicos (no son reglas de negocio)
+
+| Supuesto técnico | Detalle |
+| --- | --- |
+| Precio fijado al crear | El precio de venta se copia del catálogo a la línea; cambios posteriores del catálogo no alteran el pedido. |
+| Rango del plazo | El plazo configurable es un entero de 1 a 720 horas, con 24 por defecto. |
+| Vigencia del cambio de plazo | Un cambio del plazo aplica solo a pedidos creados después. |
+| Pedido confirmado sin plazo | El pedido confirmado conserva la reserva y no tiene vencimiento; la salida física aún no está definida. |
+| Datos del cliente copiados | Nombre, teléfono, identificación fiscal y dirección se copian al pedido; cambios posteriores del cliente no lo alteran. |
+| Motivo acotado | El motivo de rechazo o cancelación admite hasta 500 caracteres. |
+| Preparación y despacho | Preparación y despacho no tiene ninguna capacidad de pedidos por ahora. |
+
+### Pendiente en pedidos manuales
+
+- Pedidos web y el evento que inicia su reserva.
+- Pago que llega después del vencimiento de la reserva.
+- Pago contraentrega y pagos en línea.
+- Carga y almacenamiento de comprobantes de pago.
+- Envíos y guías.
+- Cotizaciones y su conversión en pedido.
+- Cola de preparación y seguimiento; registro de quién preparó, revisó y empacó.
+- Prioridad de pedidos urgentes.
+- Faltantes y salida física.
+- Devoluciones y reembolsos.
+- Notificaciones al personal y confirmaciones al cliente.
+
+Las rutas de la API y el mapeo de errores están en [Arquitectura](04-arquitectura.md#pedidos-backend).
 
 ## Preparación de pedidos
 
@@ -105,18 +163,20 @@ Quedan 10 globos plateados. Un cliente los pide todos por WhatsApp y dice que tr
 | Urgencia | Existen pedidos urgentes o prioritarios. |
 | Hora límite | No se trabaja con una hora límite para despachar los pedidos del día. |
 
+**Implementado en el backend:** el listado de pedidos acepta el filtro `status=confirmed`, que responde qué está pendiente de preparar; no existen cola propia, pantallas del Manager ni registro de quién preparó, revisó y empacó. Ver [Pedidos manuales](#pedidos-manuales-implementado).
+
 ### Propuesta para validar
 
 Crear una vista o cola **Pendiente de preparar** con los pedidos confirmados, visible para quien atiende y lista y para quien prepara, revisa y empaca. La cola separaría la atención comercial de la preparación física sin cambiar los roles actuales.
 
 | Ejemplo propuesto | Situación | Qué mostraría la cola |
 | --- | --- | --- |
-| Contraentrega en zona habilitada | El pedido registrado aparta stock; el cliente comparte sus datos y se acepta pago contraentrega según la ubicación. | Pedido confirmado y pendiente de preparar; el pago se concreta al entregar por medio del transportista, que cobra al cliente, entrega luego el dinero a MrConfetti y cobra una comisión adicional. Validar qué datos son obligatorios, las zonas que habilita cada transportista y cómo se registra la comisión y la remesa. |
-| Transferencia o depósito | El pedido registrado aparta stock. El cliente envía el comprobante por WhatsApp y alguien revisa la cuenta antes de confirmar la recepción. | No pasa a pendiente de preparar hasta que se valida el pago. La reserva no depende del pago para apartar, pero su plazo y su cruce con la validación siguen pendientes. |
+| Contraentrega en zona habilitada | El pedido registrado aparta stock; el cliente comparte sus datos y se acepta pago contraentrega según la ubicación. | Pedido confirmado y pendiente de preparar; el pago se concreta al entregar por medio del transportista, que cobra al cliente, entrega luego el dinero a MrConfetti y cobra una comisión adicional. Los datos obligatorios del pedido manual ya están decididos; validar las zonas que habilita cada transportista y cómo se registra la comisión y la remesa. |
+| Transferencia o depósito | El pedido registrado aparta stock. El cliente envía el comprobante por WhatsApp y alguien revisa la cuenta antes de confirmar la recepción. | No pasa a pendiente de preparar hasta que se valida el pago. La reserva no depende del pago para apartar; en revisión de pago el plazo se detiene y al confirmar se conserva. |
 | Cliente empresarial con cotización | La cotización en PDF no reserva stock. La cotización aceptada se convierte en pedido sin volver a ingresar productos. | Queda en estado de cotización hasta convertirse en pedido; falta definir en qué momento exacto inicia la reserva al convertirse y cómo se registra la aceptación. |
 | Pedido urgente | El negocio confirma que existen pedidos urgentes o prioritarios. | La cola debería distinguirlos. Falta definir cómo se marcan, quién los prioriza y cómo se ordena la cola. |
 
-**Límite de la propuesta:** la cola no fija reservas de stock, validación de pagos ni cancelaciones. Esas reglas se describen en sus secciones y varias siguen pendientes.
+**Límite de la propuesta:** la cola no fija reservas de stock, validación de pagos ni cancelaciones. Las reglas de pedidos manuales ya están decididas en [Pedidos manuales](#pedidos-manuales-implementado); las de la tienda en línea siguen pendientes.
 
 ## Envíos, contraentrega y guías
 
@@ -176,14 +236,14 @@ Crear una vista o cola **Pendiente de preparar** con los pedidos confirmados, vi
 
 | Pendiente | Qué falta definir |
 | --- | --- |
-| Reserva de stock | Duración exacta (las 2 h no son regla confirmada); evento que inicia la reserva en la tienda en línea; si el plazo se extiende o libera durante la validación del pago; qué pasa con la reserva al confirmar el pedido. |
-| Clientes y datos | Campos obligatorios; cuándo se registra un cliente y cuándo se atiende como invitado; manejo de direcciones. |
-| Validación del pago | Quién valida, cuánto demora, cómo se registra un comprobante rechazado, cómo se controla y concilia el dinero pendiente y la comisión de cada transportista, qué zonas de contraentrega cubre cada tercero y el circuito de los pagos en línea próximos. |
-| Preparación y prioridad | Cómo se marca la urgencia o prioridad, quién la asigna y cómo afecta la cola; cómo se registra quién preparó, revisó y empacó. |
+| Reserva de stock | Evento que inicia la reserva en la tienda en línea y comportamiento de los pedidos web; cómo se resuelve un pago que llega después del vencimiento. |
+| Clientes y datos | Campos obligatorios en la tienda en línea y cotizaciones; cuándo se registra un cliente fuera del pedido manual; asociación de direcciones a invitados en la tienda en línea. El pedido manual ya elige cliente registrado o invitado. |
+| Validación del pago | Cuánto demora la revisión; almacenamiento y vínculo del comprobante; registro de un pago que no coincide; control y conciliación del dinero pendiente y la comisión de cada transportista; zonas de contraentrega de cada tercero; circuito de los pagos en línea próximos. En pedidos manuales ya está decidido que solo Administración aprueba o rechaza el pago. |
+| Preparación y prioridad | Cómo se marca la urgencia o prioridad, quién la asigna y cómo afecta la cola; cómo se registra quién preparó, revisó y empacó; cola de preparación y seguimiento. |
 | Cotizaciones | Vigencia exacta; si el precio ofrecido se mantiene al cambiar el precio del producto; cómo se registra la aceptación. |
 | Envíos y guías | Tarifario exacto por transportista (zona, distancia, peso y tamaño); monto del envío gratuito; nombre de la segunda empresa de envíos; comisión de contraentrega y control de remesas; si las guías se copian o generan automáticamente, si se guarda el PDF, si se comparte seguimiento por WhatsApp, cómo se manejan varios paquetes y qué campos lleva la guía personalizada. |
 | Documentos y notificaciones | Documentos exactos a imprimir, su contenido, formato y momento de emisión; plantillas, disparadores y remitente de WhatsApp y correos; roles y canales de notificación al personal; si la factura será manual o integrada. El cumplimiento fiscal debe validarlo el asesor fiscal. |
-| Cancelaciones y no recepción | Información desconocida: no hay regla para cancelar, devolver, reembolsar ni reenviar. Solo se conoce el cobro extra por reenvío. |
-| Faltantes y salida física | Qué ocurre si falta una pieza al preparar, qué evidencia confirma la salida y cuándo se descuenta el stock. |
+| Cancelaciones y no recepción | En pedidos manuales ya está decidido que Ventas cancela mientras espera el pago, Administración en revisión o confirmado, siempre con motivo y sin reembolsos; cancelado y vencido son terminales. Siguen pendientes devoluciones, reembolsos, cancelación o no recepción en despacho y reenvíos (solo se conoce el cobro extra). |
+| Faltantes y salida física | Qué ocurre si falta una pieza al preparar, qué evidencia confirma la salida y cuándo se descuenta el stock. El pedido confirmado conserva su reserva y sin plazo hasta definir la salida física. |
 
 [Volver al índice](README.md)

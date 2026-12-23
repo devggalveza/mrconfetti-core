@@ -42,6 +42,18 @@ import {
   type InventoryMovementRecorder,
   type InventoryStockReader,
 } from "./modules/inventory";
+import {
+  registerOrdersRoutes,
+  type OrderCanceller,
+  type OrderCreator,
+  type OrderLister,
+  type OrderPaymentApprover,
+  type OrderPaymentRejecter,
+  type OrderPaymentReviewSubmitter,
+  type OrderReader,
+  type OrderSettingsReader,
+  type OrderSettingsUpdater,
+} from "./modules/orders";
 import { registerPrivateRoutes, type SessionLookup } from "./modules/private";
 import {
   registerStaffRoutes,
@@ -93,6 +105,15 @@ export type CreateAppDependencies = {
   updateCustomerAddress?: CustomerAddressUpdater;
   archiveCustomerAddress?: CustomerAddressArchiver;
   unarchiveCustomerAddress?: CustomerAddressUnarchiver;
+  createOrder?: OrderCreator;
+  listOrders?: OrderLister;
+  getOrder?: OrderReader;
+  submitOrderForPaymentReview?: OrderPaymentReviewSubmitter;
+  approveOrderPayment?: OrderPaymentApprover;
+  rejectOrderPayment?: OrderPaymentRejecter;
+  cancelOrder?: OrderCanceller;
+  getOrderSettings?: OrderSettingsReader;
+  updateOrderSettings?: OrderSettingsUpdater;
 };
 
 const denyAllStaffLookup: StaffLookup = async () => null;
@@ -119,6 +140,10 @@ const unavailableInventoryOperation = async (): Promise<never> => {
 
 const unavailableCustomerOperation = async (): Promise<never> => {
   throw new Error("Customers are unavailable");
+};
+
+const unavailableOrderOperation = async (): Promise<never> => {
+  throw new Error("Orders are unavailable");
 };
 
 function normalizeOrigin(value: string, message: string): string {
@@ -179,6 +204,15 @@ export function createApp({
   updateCustomerAddress = unavailableCustomerOperation,
   archiveCustomerAddress = unavailableCustomerOperation,
   unarchiveCustomerAddress = unavailableCustomerOperation,
+  createOrder = unavailableOrderOperation,
+  listOrders = unavailableOrderOperation,
+  getOrder = unavailableOrderOperation,
+  submitOrderForPaymentReview = unavailableOrderOperation,
+  approveOrderPayment = unavailableOrderOperation,
+  rejectOrderPayment = unavailableOrderOperation,
+  cancelOrder = unavailableOrderOperation,
+  getOrderSettings = unavailableOrderOperation,
+  updateOrderSettings = unavailableOrderOperation,
 }: CreateAppDependencies) {
   const resolvedCorsOrigin = normalizeOrigin(corsOrigin, "Invalid CORS origin");
   const resolvedManagerOrigin = normalizeOrigin(managerOrigin, "Invalid manager origin");
@@ -190,7 +224,7 @@ export function createApp({
     "/*",
     cors({
       origin: allowedOrigins,
-      allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
+      allowMethods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
       allowHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
       credentials: true,
     }),
@@ -235,6 +269,19 @@ export function createApp({
     listInventoryStock,
     listInventoryMovements,
     recordStockMovement,
+  });
+  registerOrdersRoutes(openApiApp, {
+    getSession: auth.getSession,
+    getStaffMembership,
+    createOrder,
+    listOrders,
+    getOrder,
+    submitOrderForPaymentReview,
+    approveOrderPayment,
+    rejectOrderPayment,
+    cancelOrder,
+    getOrderSettings,
+    updateOrderSettings,
   });
   registerCustomersRoutes(openApiApp, {
     getSession: auth.getSession,

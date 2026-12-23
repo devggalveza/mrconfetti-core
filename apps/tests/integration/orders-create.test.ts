@@ -96,17 +96,18 @@ async function seedPresentation(
     soldOnlyComplete: false,
     now: now + 200,
   });
+  const cost = options.cost;
   if (options.price !== null) {
     await updatePresentationPrices(database.db, {
       presentationId: presentation.id,
       sellingPriceCentavos: options.price ?? 1_234,
-      costCentavos: options.cost === undefined ? 700 : options.cost,
+      costCentavos: cost ?? 700,
       now: now + 300,
     });
-  } else if (options.cost !== undefined && options.cost !== null) {
+  } else if (cost !== undefined && cost !== null) {
     await updatePresentationPrices(database.db, {
       presentationId: presentation.id,
-      costCentavos: options.cost,
+      costCentavos: cost,
       now: now + 300,
     });
   }

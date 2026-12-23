@@ -1,6 +1,6 @@
 # Reglas de desarrollo
 
-**Etapa actual: preparación técnica.** La decisión de solo documentar ([P102](07-historial-preguntas.md#p102)) correspondía a la etapa anterior. No se implementan funcionalidades comerciales.
+**Etapa actual: preparación técnica.** La decisión de solo documentar ([P102](07-historial-preguntas.md#p102)) correspondía a la etapa anterior. Las funcionalidades comerciales implementadas se limitan a catálogo, inventario, clientes y pedidos (backend), según autorización expresa ([P110](07-historial-preguntas.md#p110)); el resto de los módulos comerciales y las pantallas del Manager para pedidos siguen pendientes de autorización.
 
 ## Resumen de decisiones
 
