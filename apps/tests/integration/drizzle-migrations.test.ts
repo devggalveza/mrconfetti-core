@@ -17,6 +17,11 @@ const EXPECTED_TABLES = [
   "customer_delivery_address",
   "inventory_movement_idempotency",
   "inventory_stock_movement",
+  "order_settings",
+  "sales_order",
+  "sales_order_event",
+  "sales_order_idempotency",
+  "sales_order_line",
   "session",
   "staff_audit_event",
   "staff_bootstrap_history",
@@ -104,7 +109,13 @@ describe("drizzle migration history", () => {
           "catalog_variant_combination_idx",
           "catalog_variant_product_idx",
           "customer_delivery_address_customer_idx",
+          "inventory_stock_movement_order_idx",
           "inventory_stock_movement_presentation_idx",
+          "sales_order_created_idx",
+          "sales_order_event_order_position_idx",
+          "sales_order_line_order_position_idx",
+          "sales_order_line_order_presentation_idx",
+          "sales_order_status_created_idx",
           "staff_audit_event_actor_idx",
           "staff_audit_event_target_invitation_idx",
           "staff_audit_event_target_user_idx",
@@ -113,7 +124,7 @@ describe("drizzle migration history", () => {
           "staff_membership_role_role_idx",
         ]),
       );
-      expect(first.migrations).toHaveLength(2);
+      expect(first.migrations).toHaveLength(3);
 
       const client = openStaffClient(database.dbPath);
       try {
