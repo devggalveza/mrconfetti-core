@@ -45,6 +45,10 @@ Las reglas detalladas están en [Reglas de desarrollo](docs/planificacion/08-des
 
 `apps/manager` usa Next.js y el preset shadcn `bbY9zaS` del [prompt original](docs/planificacion/08-desarrollo.md#prompt-del-manager). No reinicialices el proyecto. La tienda permanece en TanStack Start.
 
+El Manager y la tienda tienen sistemas de diseño independientes: cada app define sus propios tokens y componentes (`apps/manager/app/globals.css` y `apps/manager/components`; `apps/web/src/index.css` y `apps/web/src/components`). No compartas estilos, componentes ni paquetes de UI entre ambas.
+
+El Manager ofrece tema claro, oscuro y del sistema con `next-themes`; la elección se guarda en `localStorage` de cada navegador y se cambia desde el selector «Tema» de la barra superior o con la tecla `D`. Los colores nuevos se agregan como tokens en `:root` y `.dark`, nunca como colores fijos en los componentes. Los listados usan `DataTable`, `ListFilters` y `StatusBadge`.
+
 ## Puntos pendientes
 
 | Punto | Estado |

@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { API_BASE, signOut } from "@/lib/server-api";
+import { cn } from "@/lib/utils";
 
-export function LogoutButton() {
+export function LogoutButton({ className }: { className?: string }) {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,7 +41,7 @@ export function LogoutButton() {
         type="button"
         variant="outline"
         size="lg"
-        className="min-h-11"
+        className={cn("min-h-11", className)}
         onClick={handleLogout}
         disabled={busy || !mounted}
       >

@@ -1553,7 +1553,7 @@ test("shows archived products only with Mostrar archivados", async ({ page }) =>
 
   await page.getByLabel("Mostrar archivados").check();
   await page.getByRole("button", { name: "Buscar" }).click();
-  const archivedRow = page.locator("li", { hasText: "Producto archivado" });
+  const archivedRow = page.getByRole("row").filter({ hasText: "Producto archivado" });
   await expect(archivedRow).toBeVisible();
   await expect(archivedRow.getByText("Archivado", { exact: true })).toBeVisible();
   const requests = await catalogListRequests(page);
