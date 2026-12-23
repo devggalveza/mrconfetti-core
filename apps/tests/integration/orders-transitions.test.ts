@@ -34,6 +34,25 @@ const databases: OrdersTestDatabase[] = [];
 const roots: string[] = [];
 const key = () => randomUUID();
 
+const settleConcurrent = async (
+  actions: Promise<OrderView>[],
+): Promise<OrderView> => {
+  const results = await Promise.allSettled(actions);
+  const fulfilled = results.filter(
+    (result): result is PromiseFulfilledResult<OrderView> =>
+      result.status === "fulfilled",
+  );
+  const rejected = results.filter(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  expect(fulfilled).toHaveLength(1);
+  expect(rejected).toHaveLength(1);
+  const failure = rejected[0]?.reason;
+  expect(failure).toBeInstanceOf(OrderError);
+  expect((failure as OrderError).code).toBe("ORDER_STATE_CONFLICT");
+  return fulfilled[0]!.value;
+};
+
 const openDatabase = async (): Promise<OrdersTestDatabase> => {
   const database = await createOrdersTestDatabase();
   databases.push(database);
@@ -828,5 +847,79 @@ describe("orders transitions and expiry", () => {
       reserved: 2,
       available: 3,
     });
+  });
+
+  it("allows exactly one of approval and administration cancellation from review in either start order", async () => {
+    const database = await openDatabase();
+    const presentationId = await seedPresentation(database);
+    await receive(database, presentationId, 100, 2_000);
+    for (const approveFirst of [true, false]) {
+      for (let round = 0; round < 6; round += 1) {
+        const now = 10_000 + round * 1_000;
+        const order = await createGuestOrder(database, now, [{ presentationId, quantity: 2 }]);
+        await submitOrderForPaymentReview(database.db, {
+          orderId: order.id,
+          actorId: "sales-1",
+          now: now + 100,
+        });
+        const before = await stockOf(database, presentationId);
+        const approve = approveOrderPayment(database.db, {
+          orderId: order.id,
+          actorId: "admin-1",
+          now: now + 200,
+        });
+        const cancel = cancelOrder(database.db, {
+          orderId: order.id,
+          actorId: "admin-1",
+          reason: "customer request",
+          canCancelBeyondAwaitingPayment: true,
+          now: now + 300,
+        });
+        const winner = await settleConcurrent(
+          approveFirst ? [approve, cancel] : [cancel, approve],
+        );
+        const finalOrder = await getOrder(database.db, order.id);
+        expect(["confirmed", "cancelled"]).toContain(winner.status);
+        expect(finalOrder?.status).toBe(winner.status);
+        expect(finalOrder?.events).toHaveLength(3);
+        expect(finalOrder?.events.at(-1)?.toStatus).toBe(winner.status);
+        await expect(stockOf(database, presentationId)).resolves.toEqual(
+          winner.status === "confirmed"
+            ? before
+            : { onHand: before.onHand, reserved: before.reserved - 2, available: before.available + 2 },
+        );
+      }
+    }
+  });
+
+  it("allows exactly one of submission and approval from awaiting payment in either start order", async () => {
+    const database = await openDatabase();
+    const presentationId = await seedPresentation(database);
+    await receive(database, presentationId, 100, 2_000);
+    for (const approveFirst of [true, false]) {
+      for (let round = 0; round < 6; round += 1) {
+        const now = 10_000 + round * 1_000;
+        const order = await createGuestOrder(database, now, [{ presentationId, quantity: 2 }]);
+        const before = await stockOf(database, presentationId);
+        const submit = submitOrderForPaymentReview(database.db, {
+          orderId: order.id,
+          actorId: "sales-1",
+          now: now + 200,
+        });
+        const approve = approveOrderPayment(database.db, {
+          orderId: order.id,
+          actorId: "admin-1",
+          now: now + 300,
+        });
+        const winner = await settleConcurrent(
+          approveFirst ? [approve, submit] : [submit, approve],
+        );
+        const finalOrder = await getOrder(database.db, order.id);
+        expect(winner.status).toBe("payment_review");
+        expect(finalOrder?.status).toBe("payment_review");
+        expect(finalOrder?.events).toHaveLength(2);
+        await expect(stockOf(database, presentationId)).resolves.toEqual(before);
+      }
+    }
   });
 });

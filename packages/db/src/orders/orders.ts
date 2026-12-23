@@ -459,6 +459,35 @@ interface OrderTransitionPlan {
   releaseStock: boolean;
 }
 
+interface OrderVersionSnapshot {
+  status: OrderStatus;
+  lastEventPosition: number;
+}
+
+const readOrderVersionSnapshot = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  orderId: string,
+): Promise<OrderVersionSnapshot | null> => {
+  const [orderRows, eventRows] = await db.batch([
+    db
+      .select({ status: salesOrder.status })
+      .from(salesOrder)
+      .where(eq(salesOrder.id, orderId)),
+    db
+      .select({ position: salesOrderEvent.position })
+      .from(salesOrderEvent)
+      .where(eq(salesOrderEvent.orderId, orderId))
+      .orderBy(desc(salesOrderEvent.position))
+      .limit(1),
+  ]);
+  const row = orderRows[0];
+  if (row === undefined) return null;
+  return {
+    status: row.status as OrderStatus,
+    lastEventPosition: eventRows[0]?.position ?? 0,
+  };
+};
+
 const applyOrderTransitionInTransaction = async <
   TSchema extends Record<string, unknown>,
 >(
@@ -466,12 +495,27 @@ const applyOrderTransitionInTransaction = async <
   orderId: string,
   now: number,
   planFor: (row: OrderRow) => OrderTransitionPlan | null,
+  expected?: OrderVersionSnapshot | null,
 ): Promise<OrderView | null> => {
   const [row] = await transaction
     .select()
     .from(salesOrder)
     .where(eq(salesOrder.id, orderId));
   if (row === undefined) throw new OrderError("ORDER_NOT_FOUND");
+  if (expected !== undefined) {
+    if (expected === null || row.status !== expected.status) {
+      throw new OrderError("ORDER_STATE_CONFLICT");
+    }
+    const [lastEvent] = await transaction
+      .select({ position: salesOrderEvent.position })
+      .from(salesOrderEvent)
+      .where(eq(salesOrderEvent.orderId, orderId))
+      .orderBy(desc(salesOrderEvent.position))
+      .limit(1);
+    if ((lastEvent?.position ?? 0) !== expected.lastEventPosition) {
+      throw new OrderError("ORDER_STATE_CONFLICT");
+    }
+  }
   const plan = planFor(row);
   if (plan === null) return null;
   if (plan.releaseStock) {
@@ -504,8 +548,17 @@ const applyOrderTransitionInTransaction = async <
       remainingMs: plan.remainingMs,
       updatedAt: new Date(updatedAt),
     })
-    .where(eq(salesOrder.id, orderId));
-  if (update.rowsAffected !== 1) throw new OrderError("PERSISTENCE_FAILED");
+    .where(
+      and(
+        eq(salesOrder.id, orderId),
+        eq(salesOrder.status, expected?.status ?? (row.status as OrderStatus)),
+      ),
+    );
+  if (update.rowsAffected !== 1) {
+    throw new OrderError(
+      expected === undefined ? "PERSISTENCE_FAILED" : "ORDER_STATE_CONFLICT",
+    );
+  }
   await appendOrderEvent(transaction, {
     orderId,
     fromStatus: row.status as OrderStatus,
@@ -542,8 +595,14 @@ const runOrderTransition = async <TSchema extends Record<string, unknown>>(
   now: number,
   planFor: (row: OrderRow) => OrderTransitionPlan | null,
 ): Promise<OrderView> => {
+  let snapshot: OrderVersionSnapshot | null;
+  try {
+    snapshot = await readOrderVersionSnapshot(db, orderId);
+  } catch (error) {
+    throw mapError(error);
+  }
   const result = await withOrdersWriteTransaction(db, (transaction) =>
-    applyOrderTransitionInTransaction(transaction, orderId, now, planFor),
+    applyOrderTransitionInTransaction(transaction, orderId, now, planFor, snapshot),
   );
   if (result === null) throw new OrderError("ORDER_STATE_CONFLICT");
   return result;
