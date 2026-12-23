@@ -44,7 +44,6 @@ import { env, parseManagerOrigin } from "@mrconfetti-core/env/server";
 import { createApp } from "./app";
 import { createStaffLookup } from "./lib/staff-lookup";
 
-const staffClient = db.$client;
 
 const app = createApp({
   corsOrigin: env.CORS_ORIGIN,
@@ -53,10 +52,10 @@ const app = createApp({
     handler: (request) => auth.handler(request),
     getSession: (headers) => auth.api.getSession({ headers }),
   },
-  getStaffMembership: createStaffLookup(staffClient),
-  deactivateStaffMember: (input) => deactivateStaffMember(staffClient, input),
-  createStaffInvitation: (input) => createStaffInvitation(staffClient, input),
-  acceptStaffInvitation: (input) => acceptStaffInvitation(staffClient, input),
+  getStaffMembership: createStaffLookup(db),
+  deactivateStaffMember: (input) => deactivateStaffMember(db, input),
+  createStaffInvitation: (input) => createStaffInvitation(db, input),
+  acceptStaffInvitation: (input) => acceptStaffInvitation(db, input),
   listCatalog: (projection, input) =>
     projection === "administration"
       ? listCatalogForAdministration(db, input)

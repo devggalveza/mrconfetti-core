@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { createClient } from "@libsql/client";
+import { drizzle } from "drizzle-orm/libsql";
 
-import { StaffLifecycleError, bootstrapFirstAdministrator, isStaffLifecycleError, type StaffClient } from "./lifecycle";
+import { StaffLifecycleError, bootstrapFirstAdministrator, isStaffLifecycleError } from "./lifecycle";
 
 export const STAFF_BOOTSTRAP_USAGE = [
   "Usage: bun run packages/db/src/staff/bootstrap.ts --db <existing-local-sqlite-file> --user-id <verified-user-id>",
@@ -101,7 +102,7 @@ export const runStaffBootstrapCli = async (
   const databaseOption = options.get("--db");
   const userOption = options.get("--user-id");
   if (databaseOption === undefined || userOption === undefined) return failArguments(io);
-  let client: StaffClient;
+  let client: ReturnType<typeof createClient>;
   try {
     const databasePath = validateLocalDatabasePath(databaseOption);
     try {
@@ -113,7 +114,8 @@ export const runStaffBootstrapCli = async (
     return fail(io, error);
   }
   try {
-    await bootstrapFirstAdministrator(client, { userId: userOption });
+    const db = drizzle({ client });
+    await bootstrapFirstAdministrator(db, { userId: userOption });
     io.stdout("First administrator bootstrapped.");
     return 0;
   } catch (error) {

@@ -1,12 +1,26 @@
 import { randomUUID } from "node:crypto";
 
-import type { Client, Row, Transaction } from "@libsql/client";
+import { and, asc, countDistinct, eq, ne } from "drizzle-orm";
+
+import {
+  databaseErrorText,
+  ensureLocalDatabase,
+  isDatabaseConcurrencyConflict,
+  withWriteTransaction,
+  type Database,
+  type DatabaseTransaction,
+} from "../database";
+import { user } from "../schema/auth";
+import {
+  staffAuditEvent,
+  staffBootstrapHistory,
+  staffMembership,
+  staffMembershipRole,
+} from "./schema";
 
 export const STAFF_ROLES = ["administration", "sales", "fulfillment"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 export type StaffProvenance = "bootstrap" | "invitation";
-export type StaffClient = Client;
-export type StaffTransaction = Transaction;
 
 export const STAFF_ERROR_CODES = [
   "INVALID_INPUT",
@@ -25,13 +39,18 @@ export const STAFF_ERROR_CODES = [
 export type StaffErrorCode = (typeof STAFF_ERROR_CODES)[number];
 
 const ERROR_MESSAGES: Record<StaffErrorCode, string> = {
-  INVALID_INPUT: "Invalid staff operation input", INVALID_DATABASE_PATH: "Database path must be an existing local SQLite file",
-  USER_NOT_FOUND: "Staff user not found", USER_NOT_VERIFIED: "Staff user email is not verified",
-  ALREADY_BOOTSTRAPPED: "First administrator was already bootstrapped", ACTOR_NOT_AUTHORIZED: "Active verified administrator required",
-  TARGET_NOT_FOUND: "Staff target not found", TARGET_NOT_ACTIVE: "Staff target is not active",
+  INVALID_INPUT: "Invalid staff operation input",
+  INVALID_DATABASE_PATH: "Database path must be an existing local SQLite file",
+  USER_NOT_FOUND: "Staff user not found",
+  USER_NOT_VERIFIED: "Staff user email is not verified",
+  ALREADY_BOOTSTRAPPED: "First administrator was already bootstrapped",
+  ACTOR_NOT_AUTHORIZED: "Active verified administrator required",
+  TARGET_NOT_FOUND: "Staff target not found",
+  TARGET_NOT_ACTIVE: "Staff target is not active",
   LAST_VERIFIED_ADMINISTRATOR: "Cannot deactivate the last active verified administrator",
   FOREIGN_KEYS_DISABLED: "Foreign key enforcement is disabled",
-  CONCURRENCY_CONFLICT: "Staff operation conflicted with a concurrent write", PERSISTENCE_FAILED: "Staff persistence failed",
+  CONCURRENCY_CONFLICT: "Staff operation conflicted with a concurrent write",
+  PERSISTENCE_FAILED: "Staff persistence failed",
 };
 
 export class StaffLifecycleError extends Error {
@@ -65,12 +84,11 @@ export interface DeactivateStaffMemberInput {
   targetUserId: string;
   now?: number;
 }
-const activeWriteClients = new WeakSet<Client>();
 
 const isStaffRole = (value: unknown): value is StaffRole =>
   typeof value === "string" && (STAFF_ROLES as readonly string[]).includes(value);
 
-const collectRoles = (rows: Row[]): StaffRole[] => {
+const collectRoles = (rows: ReadonlyArray<{ role: unknown }>): StaffRole[] => {
   const roles: StaffRole[] = [];
   for (const row of rows) {
     if (!isStaffRole(row.role)) throw new StaffLifecycleError("PERSISTENCE_FAILED");
@@ -109,16 +127,10 @@ const readIdentity = (
 
 const mapError = (error: unknown): StaffLifecycleError => {
   if (isStaffLifecycleError(error)) return error;
-  const text =
-    error instanceof Error
-      ? `${error.name} ${String((error as { code?: unknown }).code ?? "")} ${error.message}`.toLowerCase()
-      : typeof error === "string"
-        ? error.toLowerCase()
-        : "";
-  const concurrency = ["sqlite_busy", "sqlite_locked", "database is locked", "database table is locked", "transaction_closed"];
-  if (concurrency.some((marker) => text.includes(marker))) {
+  if (isDatabaseConcurrencyConflict(error)) {
     return new StaffLifecycleError("CONCURRENCY_CONFLICT");
   }
+  const text = databaseErrorText(error);
   if (text.includes("staff bootstrap history already exists")) {
     return new StaffLifecycleError("ALREADY_BOOTSTRAPPED");
   }
@@ -131,92 +143,72 @@ const mapError = (error: unknown): StaffLifecycleError => {
   return new StaffLifecycleError("PERSISTENCE_FAILED");
 };
 
-const ensureForeignKeys = async (transaction: Transaction): Promise<void> => {
-  const result = await transaction.execute("PRAGMA foreign_keys");
-  const row = result.rows[0];
-  if (Number(row?.foreign_keys ?? row?.[0] ?? 0) !== 1) {
-    throw new StaffLifecycleError("FOREIGN_KEYS_DISABLED");
-  }
+const ensureReadable = <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+): void => {
+  ensureLocalDatabase(db, (code) => new StaffLifecycleError(code));
 };
 
-const rollbackQuietly = async (transaction: Transaction): Promise<void> => {
-  try {
-    if (!transaction.closed) await transaction.rollback();
-  } catch {
-    return;
-  }
-};
+export const withStaffWriteTransaction = async <
+  TSchema extends Record<string, unknown>,
+  T,
+>(
+  db: Database<TSchema>,
+  work: (transaction: DatabaseTransaction<TSchema>) => Promise<T>,
+): Promise<T> =>
+  withWriteTransaction(
+    db,
+    {
+      createError: (code) => new StaffLifecycleError(code),
+      mapError,
+    },
+    work,
+  );
 
-const closeQuietly = (transaction: Transaction): void => {
-  try {
-    transaction.close();
-  } catch {
-    return;
-  }
-};
-
-export const withStaffWriteTransaction = async <T>(
-  client: Client,
-  work: (transaction: Transaction) => Promise<T>,
-): Promise<T> => {
-  if (client.protocol !== "file") throw new StaffLifecycleError("INVALID_DATABASE_PATH");
-  if (activeWriteClients.has(client)) throw new StaffLifecycleError("CONCURRENCY_CONFLICT");
-  activeWriteClients.add(client);
-  try {
-    let transaction: Transaction;
-    try {
-      transaction = await client.transaction("write");
-    } catch (error) {
-      throw mapError(error);
-    }
-    try {
-      await ensureForeignKeys(transaction);
-      const result = await work(transaction);
-      await transaction.commit();
-      return result;
-    } catch (error) {
-      await rollbackQuietly(transaction);
-      throw mapError(error);
-    } finally {
-      closeQuietly(transaction);
-    }
-  } finally {
-    activeWriteClients.delete(client);
-  }
-};
-
-export const bootstrapFirstAdministrator = async (
-  client: Client,
+export const bootstrapFirstAdministrator = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: BootstrapFirstAdministratorInput,
 ): Promise<ActiveVerifiedStaff> => {
   if (typeof input !== "object" || input === null) throw new StaffLifecycleError("INVALID_INPUT");
   const userId = readExactUserId(input.userId);
   const now = readNow(input.now);
-  return withStaffWriteTransaction(client, async (transaction) => {
-    const history = await transaction.execute("SELECT singleton FROM staff_bootstrap_history WHERE singleton = 1");
-    if (history.rows.length > 0) throw new StaffLifecycleError("ALREADY_BOOTSTRAPPED");
-    const users = await transaction.execute({
-      sql: "SELECT id, email_verified FROM user WHERE id = ?",
-      args: [userId],
-    });
-    const userRow = users.rows[0];
+  return withStaffWriteTransaction(db, async (transaction) => {
+    const history = await transaction
+      .select({ singleton: staffBootstrapHistory.singleton })
+      .from(staffBootstrapHistory)
+      .where(eq(staffBootstrapHistory.singleton, 1));
+    if (history.length > 0) throw new StaffLifecycleError("ALREADY_BOOTSTRAPPED");
+    const [userRow] = await transaction
+      .select({ id: user.id, emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.id, userId));
     if (!userRow) throw new StaffLifecycleError("USER_NOT_FOUND");
-    if (Number(userRow.email_verified) !== 1) throw new StaffLifecycleError("USER_NOT_VERIFIED");
-    await transaction.execute({
-      sql: "INSERT INTO staff_bootstrap_history (singleton, user_id, bootstrapped_at) VALUES (1, ?, ?)",
-      args: [userId, now],
+    if (!userRow.emailVerified) throw new StaffLifecycleError("USER_NOT_VERIFIED");
+    await transaction.insert(staffBootstrapHistory).values({
+      singleton: 1,
+      userId,
+      bootstrappedAt: new Date(now),
     });
-    await transaction.execute({
-      sql: "INSERT INTO staff_membership (user_id, active, provenance, invitation_id, created_at, updated_at) VALUES (?, 1, 'bootstrap', NULL, ?, ?)",
-      args: [userId, now, now],
+    await transaction.insert(staffMembership).values({
+      userId,
+      active: true,
+      provenance: "bootstrap",
+      invitationId: null,
+      createdAt: new Date(now),
+      updatedAt: new Date(now),
     });
-    await transaction.execute({
-      sql: "INSERT INTO staff_membership_role (user_id, role) VALUES (?, 'administration')",
-      args: [userId],
+    await transaction.insert(staffMembershipRole).values({
+      userId,
+      role: "administration",
     });
-    await transaction.execute({
-      sql: "INSERT INTO staff_audit_event (id, event_type, actor_user_id, target_user_id, target_invitation_id, occurred_at, details) VALUES (?, 'staff.bootstrap', NULL, ?, NULL, ?, ?)",
-      args: [randomUUID(), userId, now, JSON.stringify({ active: true, provenance: "bootstrap", roles: ["administration"] })],
+    await transaction.insert(staffAuditEvent).values({
+      id: randomUUID(),
+      eventType: "staff.bootstrap",
+      actorUserId: null,
+      targetUserId: userId,
+      targetInvitationId: null,
+      occurredAt: new Date(now),
+      details: JSON.stringify({ active: true, provenance: "bootstrap", roles: ["administration"] }),
     });
     const snapshot: ActiveVerifiedStaff = {
       userId,
@@ -229,72 +221,126 @@ export const bootstrapFirstAdministrator = async (
   });
 };
 
-export const getActiveVerifiedStaff = async (
-  client: Client,
+export const getActiveVerifiedStaff = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   userId: string,
 ): Promise<ActiveVerifiedStaff | null> => {
   if (typeof userId !== "string" || userId.trim().length === 0) return null;
-  if (client.protocol !== "file") throw new StaffLifecycleError("INVALID_DATABASE_PATH");
+  ensureReadable(db);
   try {
-    const membership = await client.execute({
-      sql: "SELECT m.user_id, m.provenance, m.invitation_id, r.role FROM user AS u JOIN staff_membership AS m ON m.user_id = u.id JOIN staff_membership_role AS r ON r.user_id = m.user_id WHERE u.id = ? AND u.email_verified = 1 AND m.active = 1 ORDER BY r.role",
-      args: [userId],
-    });
-    const first = membership.rows[0];
+    const rows = await db
+      .select({
+        userId: staffMembership.userId,
+        provenance: staffMembership.provenance,
+        invitationId: staffMembership.invitationId,
+        role: staffMembershipRole.role,
+      })
+      .from(user)
+      .innerJoin(staffMembership, eq(staffMembership.userId, user.id))
+      .innerJoin(staffMembershipRole, eq(staffMembershipRole.userId, staffMembership.userId))
+      .where(
+        and(
+          eq(user.id, userId),
+          eq(user.emailVerified, true),
+          eq(staffMembership.active, true),
+        ),
+      )
+      .orderBy(asc(staffMembershipRole.role));
+    const first = rows[0];
     if (!first) return null;
-    if (typeof first.user_id !== "string" || first.user_id !== userId) return null;
-    const identity = readIdentity(first.provenance, first.invitation_id);
-    return { userId, active: true, roles: collectRoles(membership.rows), ...identity };
+    if (typeof first.userId !== "string" || first.userId !== userId) return null;
+    const identity = readIdentity(first.provenance, first.invitationId);
+    return { userId, active: true, roles: collectRoles(rows), ...identity };
   } catch (error) {
     throw mapError(error);
   }
 };
 
-export const deactivateStaffMember = async (
-  client: Client,
+export const deactivateStaffMember = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
   input: DeactivateStaffMemberInput,
 ): Promise<StaffMembershipSnapshot> => {
   if (typeof input !== "object" || input === null) throw new StaffLifecycleError("INVALID_INPUT");
   const actorUserId = readExactUserId(input.actorUserId);
   const targetUserId = readExactUserId(input.targetUserId);
   const requestedNow = readNow(input.now);
-  return withStaffWriteTransaction(client, async (transaction) => {
-    const actor = await transaction.execute({
-      sql: "SELECT m.user_id FROM staff_membership AS m JOIN user AS u ON u.id = m.user_id JOIN staff_membership_role AS r ON r.user_id = m.user_id WHERE m.user_id = ? AND m.active = 1 AND u.email_verified = 1 AND r.role = 'administration' LIMIT 1",
-      args: [actorUserId],
-    });
-    if (actor.rows.length === 0) throw new StaffLifecycleError("ACTOR_NOT_AUTHORIZED");
-    const targetResult = await transaction.execute({
-      sql: "SELECT m.active, m.provenance, m.invitation_id, m.updated_at, u.email_verified FROM staff_membership AS m JOIN user AS u ON u.id = m.user_id WHERE m.user_id = ?",
-      args: [targetUserId],
-    });
-    const target = targetResult.rows[0];
+  return withStaffWriteTransaction(db, async (transaction) => {
+    const actor = await transaction
+      .select({ userId: staffMembership.userId })
+      .from(staffMembership)
+      .innerJoin(user, eq(user.id, staffMembership.userId))
+      .innerJoin(staffMembershipRole, eq(staffMembershipRole.userId, staffMembership.userId))
+      .where(
+        and(
+          eq(staffMembership.userId, actorUserId),
+          eq(staffMembership.active, true),
+          eq(user.emailVerified, true),
+          eq(staffMembershipRole.role, "administration"),
+        ),
+      )
+      .limit(1);
+    if (actor.length === 0) throw new StaffLifecycleError("ACTOR_NOT_AUTHORIZED");
+    const [target] = await transaction
+      .select({
+        active: staffMembership.active,
+        provenance: staffMembership.provenance,
+        invitationId: staffMembership.invitationId,
+        updatedAt: staffMembership.updatedAt,
+        emailVerified: user.emailVerified,
+      })
+      .from(staffMembership)
+      .innerJoin(user, eq(user.id, staffMembership.userId))
+      .where(eq(staffMembership.userId, targetUserId))
+      .limit(1);
     if (!target) throw new StaffLifecycleError("TARGET_NOT_FOUND");
-    if (Number(target.active) !== 1) throw new StaffLifecycleError("TARGET_NOT_ACTIVE");
-    const identity = readIdentity(target.provenance, target.invitation_id);
-    const roleRows = await transaction.execute({
-      sql: "SELECT role FROM staff_membership_role WHERE user_id = ? ORDER BY role",
-      args: [targetUserId],
-    });
-    const roles = collectRoles(roleRows.rows);
-    if (Number(target.email_verified) === 1 && roles.includes("administration")) {
-      const otherAdministrators = await transaction.execute({
-        sql: "SELECT COUNT(DISTINCT m.user_id) AS total FROM staff_membership AS m JOIN user AS u ON u.id = m.user_id JOIN staff_membership_role AS r ON r.user_id = m.user_id WHERE m.active = 1 AND u.email_verified = 1 AND r.role = 'administration' AND m.user_id <> ?",
-        args: [targetUserId],
-      });
-      if (Number(otherAdministrators.rows[0]?.total ?? 0) < 1) {
+    if (!target.active) throw new StaffLifecycleError("TARGET_NOT_ACTIVE");
+    const identity = readIdentity(target.provenance, target.invitationId);
+    const roleRows = await transaction
+      .select({ role: staffMembershipRole.role })
+      .from(staffMembershipRole)
+      .where(eq(staffMembershipRole.userId, targetUserId))
+      .orderBy(asc(staffMembershipRole.role));
+    const roles = collectRoles(roleRows);
+    if (target.emailVerified && roles.includes("administration")) {
+      const [otherAdministrators] = await transaction
+        .select({ total: countDistinct(staffMembership.userId) })
+        .from(staffMembership)
+        .innerJoin(user, eq(user.id, staffMembership.userId))
+        .innerJoin(staffMembershipRole, eq(staffMembershipRole.userId, staffMembership.userId))
+        .where(
+          and(
+            eq(staffMembership.active, true),
+            eq(user.emailVerified, true),
+            eq(staffMembershipRole.role, "administration"),
+            ne(staffMembership.userId, targetUserId),
+          ),
+        );
+      if (Number(otherAdministrators?.total ?? 0) < 1) {
         throw new StaffLifecycleError("LAST_VERIFIED_ADMINISTRATOR");
       }
     }
-    const updatedAt = Math.max(requestedNow, Number(target.updated_at) + 1);
-    const update = await transaction.execute({
-      sql: "UPDATE staff_membership SET active = 0, updated_at = ? WHERE user_id = ? AND active = 1",
-      args: [updatedAt, targetUserId],
-    });
+    const updatedAt = Math.max(requestedNow, target.updatedAt.getTime() + 1);
+    const update = await transaction
+      .update(staffMembership)
+      .set({
+        active: false,
+        updatedAt: new Date(updatedAt),
+      })
+      .where(
+        and(
+          eq(staffMembership.userId, targetUserId),
+          eq(staffMembership.active, true),
+        ),
+      );
     if (update.rowsAffected !== 1) throw new StaffLifecycleError("TARGET_NOT_ACTIVE");
-    await transaction.execute({
-      sql: "INSERT INTO staff_audit_event (id, event_type, actor_user_id, target_user_id, target_invitation_id, occurred_at, details) VALUES (?, 'staff.deactivated', ?, ?, NULL, ?, ?)",
-      args: [randomUUID(), actorUserId, targetUserId, updatedAt, JSON.stringify({ active: false, provenance: identity.provenance, roles })],
+    await transaction.insert(staffAuditEvent).values({
+      id: randomUUID(),
+      eventType: "staff.deactivated",
+      actorUserId,
+      targetUserId,
+      targetInvitationId: null,
+      occurredAt: new Date(updatedAt),
+      details: JSON.stringify({ active: false, provenance: identity.provenance, roles }),
     });
     return { userId: targetUserId, active: false, roles, ...identity };
   });

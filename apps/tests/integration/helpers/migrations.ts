@@ -6,10 +6,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { setFlagsFromString } from "node:v8";
 
-import type { StaffClient } from "../../../../packages/db/src/staff/lifecycle";
+import type { Database } from "../../../../packages/db/src/database";
 
-type LibsqlModule = { createClient(config: { url: string }): StaffClient };
-type DrizzleModule = { drizzle(config: { client: StaffClient }): unknown };
+type RawClient = Database["$client"];
+type LibsqlModule = { createClient(config: { url: string }): RawClient };
+type DrizzleModule = { drizzle(config: { client: RawClient }): unknown };
 type MigratorModule = {
   migrate(database: unknown, config: { migrationsFolder: string }): Promise<void>;
 };
@@ -23,7 +24,7 @@ export const MIGRATIONS_FOLDER = fileURLToPath(
   new URL("../../../../packages/db/src/migrations", import.meta.url),
 );
 
-export async function migrateDatabase(client: StaffClient): Promise<void> {
+export async function migrateDatabase(client: RawClient): Promise<void> {
   const database = drizzle({ client });
   await migrate(database, { migrationsFolder: MIGRATIONS_FOLDER });
 }
