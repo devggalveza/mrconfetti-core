@@ -4,10 +4,10 @@
 
 ## Camino rápido
 
-1. Creá una invitación con `createStaffInvitation(client, { actorUserId, email, roles, now })` o con `POST /api/staff/invitations` usando una sesión con membresía activa, correo verificado y rol `administration`.
+1. Creá una invitación con `createStaffInvitation(db, { actorUserId, email, roles, now })` o con `POST /api/staff/invitations` usando una sesión con membresía activa, correo verificado y rol `administration`.
 2. Entregá el enlace con el token devuelto por un canal privado; el token se muestra una sola vez en el fragmento `#token=` y no se guarda en claro.
-3. La persona iniciá sesión con una cuenta existente y verificada cuyo correo coincida con el destino y acepta con `acceptStaffInvitation(client, { token, userId, now })` o con `POST /api/staff/invitations/accept`.
-4. Verificá el resultado con `getActiveVerifiedStaff(client, userId)` y consultá la auditoría local.
+3. La persona iniciá sesión con una cuenta existente y verificada cuyo correo coincida con el destino y acepta con `acceptStaffInvitation(db, { token, userId, now })` o con `POST /api/staff/invitations/accept`.
+4. Verificá el resultado con `getActiveVerifiedStaff(db, userId)` y consultá la auditoría local.
 
 ## Detalles
 
@@ -22,7 +22,7 @@
 | Auditoría | La creación registra `staff.invitation.created` y la aceptación registra `staff.invitation.accepted` en la misma transacción, sin tokens, digests ni secretos en los detalles. |
 | Errores | `StaffInvitationError` extiende `StaffLifecycleError` y conserva los códigos existentes (`INVALID_INPUT`, `ACTOR_NOT_AUTHORIZED`, `USER_NOT_FOUND`, `USER_NOT_VERIFIED`, `FOREIGN_KEYS_DISABLED`, `CONCURRENCY_CONFLICT`, `PERSISTENCE_FAILED`) y agrega solo `INVITATION_NOT_FOUND`, `INVITATION_EXPIRED`, `INVITATION_ALREADY_USED`, `EMAIL_MISMATCH` e `INVITATION_NOT_APPLICABLE`. |
 | Revocación | No se implementa todavía: la operación de revocación permanece pendiente en [Acceso interno](10-acceso-interno.md) y el servicio solo rechaza invitaciones con `revoked_at` presente. |
-| Seguridad | El token crudo nunca se guarda, registra ni devuelve en errores; el actor de creación siempre sale de la sesión y se ignora cualquier identidad del cuerpo. Los mensajes son genéricos y los códigos permitidos no exponen más allá de la existencia lógica de la invitación. El cliente solo puede ser un archivo SQLite local y se verifican claves foráneas antes de escribir. |
+| Seguridad | El token crudo nunca se guarda, registra ni devuelve en errores; el actor de creación siempre sale de la sesión y se ignora cualquier identidad del cuerpo. Los mensajes son genéricos y los códigos permitidos no exponen más allá de la existencia lógica de la invitación. La base solo puede ser un archivo SQLite local y se verifican claves foráneas antes de escribir. |
 | Rutas HTTP | `POST /api/staff/invitations` exige sesión y `staff:manage`, acepta `{ email, roles }` y devuelve 201 con `{ invitationId, expiresAt, acceptanceLink }`; el enlace es `<origen del Manager>/invitations/accept#token=<token>` y el token solo aparece en el fragmento. `POST /api/staff/invitations/accept` exige sesión pero no membresía de personal, valida `{ token }` como base64url de 43 caracteres y devuelve 200 `{ accepted: true }` exactamente; el usuario sale de la sesión. |
 | Errores HTTP | 400 para entradas inválidas antes de tocar la base; 401 sin sesión; 403 para permisos, correo distinto o cuenta no verificada; 409 para conflictos de estado; 410 compartido para token desconocido, vencido o ya usado; 500 genérico sin detalles internos. |
 | Origen del Manager | `MANAGER_ORIGIN` es obligatoria al iniciar el servidor y se valida como origen `http` o `https` exacto, sin credenciales, ruta distinta de `/`, consulta ni fragmento; si falta o es inválida el inicio falla. Define el origen usado en el enlace de aceptación, se suma a `CORS_ORIGIN` como conjunto exacto permitido en CORS con credenciales y se agrega a `trustedOrigins` de Better Auth. `createApp` mantiene `managerOrigin` inyectable para pruebas y lo valida con la misma regla; si se omite en una aplicación inyectada usa `corsOrigin`. |

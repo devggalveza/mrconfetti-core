@@ -21,6 +21,7 @@ El stack y la evidencia de sus partes se consultan en [bts.jsonc](../../bts.json
 - **Dependencias y auth:** inyectar CORS y auth mediante `createApp`; conservar el montaje `/api/auth/*` y el reenvío de cabeceras. Las respuestas deben conservar status y cuerpo declarados por el contrato.
 - **Documentación pública:** `/openapi.json` sirve el documento compartido y `/docs` la referencia Scalar. No separar la definición pública del contrato.
 - **Código y pruebas:** código en inglés y sin comentarios; documentación en español. Agregar pruebas unitarias o de integración en `apps/tests`; validar con `bun run test`, `bun run --cwd apps/tests test`, typechecks por paquete y `bun run lint`.
+- **Acceso a datos:** Drizzle es obligatorio para todo acceso a datos. Las funciones de dominio reciben la base Drizzle (`Database` de `packages/db/src/database.ts`); las escrituras pasan por `withWriteTransaction` de ese archivo; las lecturas consistentes usan `db.batch` y nunca `db.transaction`, que toma el bloqueo de escritura; los fragmentos `sql` se usan solo donde el generador no alcanza. Las migraciones se generan con `drizzle-kit generate` (los triggers con `--custom`) en un único historial; ninguna se aplica a una base real y una base local creada antes del historial debe recrearse. Oxlint rechaza importar `@libsql/client` o `libsql` fuera de los archivos exentos y rechaza `sql.raw` y `$client` fuera de `packages/db/src/database.ts` (ver [Reglas de desarrollo](08-desarrollo.md#acceso-a-datos-con-drizzle)).
 
 ## Catálogo (backend)
 
@@ -108,7 +109,7 @@ Pendientes de decisión; no son reglas de negocio ni autorizan cambios de contra
 
 ## Decisiones de negocio pendientes
 
-- **Módulos comerciales:** catálogo, inventario y clientes (backend) están autorizados e implementados; pedidos, cotizaciones, compras, precios y ventas quedan pendientes de autorización. La base técnica aislada del acceso del personal se rige por [Acceso interno](10-acceso-interno.md) y no autoriza el resto de módulos comerciales ni migraciones. No implementar lógica comercial a partir de ejemplos o del boceto.
+- **Módulos comerciales:** catálogo, inventario y clientes (backend) están autorizados e implementados; pedidos, cotizaciones, compras, precios y ventas quedan pendientes de autorización. La base técnica del acceso del personal se rige por [Acceso interno](10-acceso-interno.md) y no autoriza el resto de módulos comerciales ni migraciones de base real. No implementar lógica comercial a partir de ejemplos o del boceto.
 - **Alcance del Manager:** perfiles e invitación del personal confirmados en [Acceso interno](10-acceso-interno.md); faltan la matriz detallada de permisos, la validación de pagos por rol, el ciclo de vida de invitaciones y la creación de la primera cuenta de Administración.
 - **Operación y datos:** validar reglas de stock por canal, uso de SQLite en producción, búsqueda, almacenamiento de imágenes e integraciones según necesidades comprobadas.
 
