@@ -216,7 +216,7 @@ const UpdateOrderSettingsSchema = z.object({
 });
 
 const OrderActorSchema = z.string().trim().min(1);
-const OrderReasonSchema = z.string().trim().min(1);
+const OrderReasonSchema = z.string().trim().min(1).max(500);
 const OrderTransitionSchema = z.object({
   orderId: OpaqueIdSchema,
   actorId: OrderActorSchema,

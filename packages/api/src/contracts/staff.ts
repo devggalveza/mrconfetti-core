@@ -20,6 +20,7 @@ export const StaffCapabilitySchema = z.enum([
   "stock:manage",
   "customers:manage",
   "orders:manage",
+  "orders:administer",
   "preparation:read",
   "dispatch:read",
 ]);

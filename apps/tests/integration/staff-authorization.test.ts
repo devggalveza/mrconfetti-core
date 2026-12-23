@@ -13,7 +13,7 @@ import {
 import type { SessionLookup } from "../../server/src/modules/private";
 
 const EXPECTED_MATRIX = {
-  administration: ["staff:manage", "staff:invite", "permissions:manage", "prices:manage", "costs:read", "catalog:read", "catalog:manage", "stock:read", "stock:manage", "customers:manage", "orders:manage", "preparation:read", "dispatch:read"],
+  administration: ["staff:manage", "staff:invite", "permissions:manage", "prices:manage", "costs:read", "catalog:read", "catalog:manage", "stock:read", "stock:manage", "customers:manage", "orders:manage", "orders:administer", "preparation:read", "dispatch:read"],
   sales: ["catalog:read", "stock:read", "customers:manage", "orders:manage"],
   fulfillment: ["preparation:read", "dispatch:read"],
 } as const satisfies Record<StaffRole, readonly StaffCapability[]>;
@@ -96,7 +96,7 @@ describe("staff authorization matrix", () => {
     for (const capability of ["catalog:read", "stock:read", "customers:manage", "orders:manage", "preparation:read", "dispatch:read"]) {
       expect((await app(capability).request("/resource")).status).toBe(200);
     }
-    for (const capability of ["staff:manage", "staff:invite", "permissions:manage", "prices:manage", "costs:read", "catalog:manage", "stock:manage"]) {
+    for (const capability of ["staff:manage", "staff:invite", "permissions:manage", "prices:manage", "costs:read", "catalog:manage", "stock:manage", "orders:administer"]) {
       expect((await app(capability).request("/resource")).status).toBe(403);
     }
   });

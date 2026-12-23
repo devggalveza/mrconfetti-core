@@ -69,6 +69,28 @@ import {
   RecordInventoryMovementBodySchema,
   recordInventoryMovementRoute,
 } from "./contracts/inventory";
+import {
+  CancelOrderBodySchema,
+  CreateOrderBodySchema,
+  OrderCustomerResponseSchema,
+  OrderErrorResponseSchema,
+  OrderEventResponseSchema,
+  OrderLineResponseSchema,
+  OrderListResponseSchema,
+  OrderResponseSchema,
+  OrderSettingsResponseSchema,
+  RejectOrderPaymentBodySchema,
+  UpdateOrderSettingsBodySchema,
+  approveOrderPaymentRoute,
+  cancelOrderRoute,
+  createOrderRoute,
+  getOrderRoute,
+  getOrderSettingsRoute,
+  listOrdersRoute,
+  rejectOrderPaymentRoute,
+  submitOrderPaymentReviewRoute,
+  updateOrderSettingsRoute,
+} from "./contracts/orders";
 import { privateRoute, PrivateDataResponseSchema, UnauthorizedResponseSchema } from "./contracts/private";
 import {
   AcceptStaffInvitationBodySchema,
@@ -130,6 +152,17 @@ const componentSchemas = {
   InventoryMovementHistoryResponse: InventoryMovementHistoryResponseSchema,
   InventoryRecordMovementRequest: RecordInventoryMovementBodySchema,
   InventoryErrorResponse: InventoryErrorResponseSchema,
+  OrderCustomerResponse: OrderCustomerResponseSchema,
+  OrderLineResponse: OrderLineResponseSchema,
+  OrderEventResponse: OrderEventResponseSchema,
+  OrderResponse: OrderResponseSchema,
+  OrderListResponse: OrderListResponseSchema,
+  OrderSettingsResponse: OrderSettingsResponseSchema,
+  OrderErrorResponse: OrderErrorResponseSchema,
+  CreateOrderRequest: CreateOrderBodySchema,
+  RejectOrderPaymentRequest: RejectOrderPaymentBodySchema,
+  CancelOrderRequest: CancelOrderBodySchema,
+  UpdateOrderSettingsRequest: UpdateOrderSettingsBodySchema,
 };
 
 type ComponentSchemaName = keyof typeof componentSchemas;
@@ -646,6 +679,197 @@ function createComponents() {
   };
   return {
     schemas: {
+      OrderCustomerResponse: {
+        type: "object",
+        required: [
+          "kind",
+          "customerId",
+          "addressId",
+          "name",
+          "phone",
+          "taxIdType",
+          "taxId",
+          "addressLine",
+          "municipio",
+          "departamento",
+          "reference",
+        ],
+        properties: {
+          kind: { type: "string", enum: ["registered", "guest"] },
+          customerId: { type: ["string", "null"], minLength: 1 },
+          addressId: { type: ["string", "null"], minLength: 1 },
+          name: customerName,
+          phone: customerPhone,
+          taxIdType: customerTaxIdType,
+          taxId: customerTaxId,
+          addressLine: customerAddressLine,
+          municipio: customerMunicipio,
+          departamento: customerDepartamento,
+          reference: customerReference,
+        },
+      },
+      OrderLineResponse: {
+        type: "object",
+        required: [
+          "id",
+          "presentationId",
+          "quantity",
+          "unitPriceCentavos",
+          "lineTotalCentavos",
+        ],
+        properties: {
+          id: { type: "string", minLength: 1 },
+          presentationId: { type: "string", minLength: 1 },
+          quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+          unitPriceCentavos: { type: "integer", minimum: 0, maximum: maxSafeInteger },
+          lineTotalCentavos: { type: "integer", minimum: 0, maximum: maxSafeInteger },
+        },
+      },
+      OrderEventResponse: {
+        type: "object",
+        required: ["id", "fromStatus", "toStatus", "reason", "createdAt"],
+        properties: {
+          id: { type: "string", minLength: 1 },
+          fromStatus: {
+            type: ["string", "null"],
+            enum: [
+              "awaiting_payment",
+              "payment_review",
+              "confirmed",
+              "cancelled",
+              "expired",
+              null,
+            ],
+          },
+          toStatus: {
+            type: "string",
+            enum: ["awaiting_payment", "payment_review", "confirmed", "cancelled", "expired"],
+          },
+          reason: { type: ["string", "null"], maxLength: 500 },
+          createdAt: { type: "integer", minimum: 0, maximum: maxEpochMs },
+        },
+      },
+      OrderResponse: {
+        type: "object",
+        required: [
+          "id",
+          "status",
+          "customer",
+          "lines",
+          "totalCentavos",
+          "expiresAt",
+          "remainingMs",
+          "createdAt",
+          "updatedAt",
+          "events",
+        ],
+        properties: {
+          id: { type: "string", minLength: 1 },
+          status: {
+            type: "string",
+            enum: ["awaiting_payment", "payment_review", "confirmed", "cancelled", "expired"],
+          },
+          customer: { $ref: "#/components/schemas/OrderCustomerResponse" },
+          lines: {
+            type: "array",
+            items: { $ref: "#/components/schemas/OrderLineResponse" },
+          },
+          totalCentavos: { type: "integer", minimum: 0, maximum: maxSafeInteger },
+          expiresAt: { type: ["integer", "null"], minimum: 0, maximum: maxEpochMs },
+          remainingMs: { type: ["integer", "null"], minimum: 0, maximum: maxSafeInteger },
+          createdAt: { type: "integer", minimum: 0, maximum: maxEpochMs },
+          updatedAt: { type: "integer", minimum: 0, maximum: maxEpochMs },
+          events: {
+            type: "array",
+            items: { $ref: "#/components/schemas/OrderEventResponse" },
+          },
+        },
+      },
+      OrderListResponse: {
+        type: "array",
+        items: { $ref: "#/components/schemas/OrderResponse" },
+      },
+      OrderSettingsResponse: {
+        type: "object",
+        required: ["expiryHours"],
+        properties: {
+          expiryHours: { type: "integer", minimum: 1, maximum: 720 },
+        },
+      },
+      OrderErrorResponse: {
+        type: "object",
+        required: ["message"],
+        properties: {
+          message: { type: "string" },
+        },
+      },
+      CreateOrderRequest: {
+        type: "object",
+        required: ["customer", "lines"],
+        properties: {
+          customer: {
+            oneOf: [
+              {
+                type: "object",
+                required: ["kind", "name", "phone", "addressLine"],
+                properties: {
+                  kind: { type: "string", enum: ["guest"] },
+                  name: customerName,
+                  phone: customerPhone,
+                  addressLine: customerAddressLine,
+                  municipio: customerMunicipio,
+                  departamento: customerDepartamento,
+                  reference: customerReference,
+                  taxId: customerTaxId,
+                },
+              },
+              {
+                type: "object",
+                required: ["kind", "customerId", "addressId"],
+                properties: {
+                  kind: { type: "string", enum: ["registered"] },
+                  customerId: { type: "string", minLength: 1 },
+                  addressId: { type: "string", minLength: 1 },
+                },
+              },
+            ],
+          },
+          lines: {
+            type: "array",
+            minItems: 1,
+            maxItems: 100,
+            items: {
+              type: "object",
+              required: ["presentationId", "quantity"],
+              properties: {
+                presentationId: { type: "string", minLength: 1 },
+                quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+              },
+            },
+          },
+        },
+      },
+      RejectOrderPaymentRequest: {
+        type: "object",
+        required: ["reason"],
+        properties: {
+          reason: { type: "string", minLength: 1, maxLength: 500 },
+        },
+      },
+      CancelOrderRequest: {
+        type: "object",
+        required: ["reason"],
+        properties: {
+          reason: { type: "string", minLength: 1, maxLength: 500 },
+        },
+      },
+      UpdateOrderSettingsRequest: {
+        type: "object",
+        required: ["expiryHours"],
+        properties: {
+          expiryHours: { type: "integer", minimum: 1, maximum: 720 },
+        },
+      },
       HealthResponse: {
         type: "object",
         required: ["status"],
@@ -707,6 +931,7 @@ function createComponents() {
                 "stock:manage",
                 "customers:manage",
                 "orders:manage",
+                "orders:administer",
                 "preparation:read",
                 "dispatch:read",
               ],
@@ -1360,6 +1585,61 @@ export function createOpenApiDocument() {
           unarchiveCustomerAddressRoute,
           ["customerId", "addressId"],
         ),
+      },
+      [listOrdersRoute.path]: {
+        [listOrdersRoute.method]: createContractOperation(listOrdersRoute, [], [
+          {
+            name: "status",
+            schema: {
+              type: "string",
+              enum: ["awaiting_payment", "payment_review", "confirmed", "cancelled", "expired"],
+            },
+            description: "Filter orders by status",
+          },
+          {
+            name: "limit",
+            schema: { type: "integer", minimum: 1, maximum: 100 },
+            description: "Maximum number of orders to return, defaults to 50",
+          },
+          {
+            name: "after",
+            schema: { type: "string", minLength: 1 },
+            description: "Return orders after this order id in newest-first order",
+          },
+        ]),
+        [createOrderRoute.method]: createContractOperation(
+          createOrderRoute,
+          [],
+          [],
+          [{ name: "Idempotency-Key", schema: { type: "string", format: "uuid" } }],
+        ),
+      },
+      [getOrderSettingsRoute.path]: {
+        [getOrderSettingsRoute.method]: createContractOperation(getOrderSettingsRoute),
+        [updateOrderSettingsRoute.method]: createContractOperation(updateOrderSettingsRoute),
+      },
+      [getOrderRoute.path]: {
+        [getOrderRoute.method]: createContractOperation(getOrderRoute, ["orderId"]),
+      },
+      [submitOrderPaymentReviewRoute.path]: {
+        [submitOrderPaymentReviewRoute.method]: createContractOperation(
+          submitOrderPaymentReviewRoute,
+          ["orderId"],
+        ),
+      },
+      [approveOrderPaymentRoute.path]: {
+        [approveOrderPaymentRoute.method]: createContractOperation(
+          approveOrderPaymentRoute,
+          ["orderId"],
+        ),
+      },
+      [rejectOrderPaymentRoute.path]: {
+        [rejectOrderPaymentRoute.method]: createContractOperation(rejectOrderPaymentRoute, [
+          "orderId",
+        ]),
+      },
+      [cancelOrderRoute.path]: {
+        [cancelOrderRoute.method]: createContractOperation(cancelOrderRoute, ["orderId"]),
       },
     },
     components: createComponents(),
