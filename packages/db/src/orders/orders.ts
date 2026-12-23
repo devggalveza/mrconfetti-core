@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
@@ -16,6 +16,7 @@ import {
 } from "../database";
 import {
   isInventoryError,
+  releaseStockInTransaction,
   reserveStockInTransaction,
   type InventoryErrorCode,
 } from "../inventory/inventory";
@@ -57,6 +58,8 @@ export const ORDER_ERROR_CODES = [
   "ADDRESS_ARCHIVED",
   "ORDER_NOT_FOUND",
   "ORDER_STATE_CONFLICT",
+  "ORDER_EXPIRED",
+  "ORDER_CANCELLATION_FORBIDDEN",
   "IDEMPOTENCY_KEY_CONFLICT",
   "RELEASE_EXCEEDS_RESERVED",
   "FOREIGN_KEYS_DISABLED",
@@ -79,6 +82,8 @@ const ERROR_MESSAGES: Record<OrderErrorCode, string> = {
   ADDRESS_ARCHIVED: "Customer delivery address is archived",
   ORDER_NOT_FOUND: "Order not found",
   ORDER_STATE_CONFLICT: "Order state does not allow this operation",
+  ORDER_EXPIRED: "Order deadline has passed",
+  ORDER_CANCELLATION_FORBIDDEN: "Cancellation beyond awaiting payment requires permission",
   IDEMPOTENCY_KEY_CONFLICT: "Idempotency key already used with a different request",
   RELEASE_EXCEEDS_RESERVED: "Release exceeds currently reserved stock",
   FOREIGN_KEYS_DISABLED: "Foreign key enforcement is disabled",
@@ -210,9 +215,36 @@ const UpdateOrderSettingsSchema = z.object({
   now: TimestampSchema.optional(),
 });
 
+const OrderActorSchema = z.string().trim().min(1);
+const OrderReasonSchema = z.string().trim().min(1);
+const OrderTransitionSchema = z.object({
+  orderId: OpaqueIdSchema,
+  actorId: OrderActorSchema,
+  now: TimestampSchema.optional(),
+});
+const RejectOrderPaymentSchema = OrderTransitionSchema.extend({
+  reason: OrderReasonSchema,
+});
+const CancelOrderSchema = OrderTransitionSchema.extend({
+  reason: OrderReasonSchema,
+  canCancelBeyondAwaitingPayment: z.boolean(),
+});
+const ExpireOverdueOrdersSchema = z
+  .object({ now: TimestampSchema.optional() })
+  .optional();
+
 export type CreateOrderInput = z.infer<typeof CreateOrderSchema>;
 export type ListOrdersInput = z.infer<typeof ListOrdersSchema>;
 export type UpdateOrderSettingsInput = z.infer<typeof UpdateOrderSettingsSchema>;
+export type OrderTransitionInput = z.infer<typeof OrderTransitionSchema>;
+export type RejectOrderPaymentInput = z.infer<typeof RejectOrderPaymentSchema>;
+export type CancelOrderInput = z.infer<typeof CancelOrderSchema>;
+export type ExpireOverdueOrdersInput = z.infer<typeof ExpireOverdueOrdersSchema>;
+
+export interface ExpireOverdueOrdersResult {
+  expired: string[];
+  failed: string[];
+}
 
 export interface OrderCustomerView {
   kind: "registered" | "guest";
@@ -418,6 +450,164 @@ const appendOrderEvent = async <TSchema extends Record<string, unknown>>(
   };
 };
 
+interface OrderTransitionPlan {
+  toStatus: OrderStatus;
+  actorId: string | null;
+  reason: string | null;
+  expiresAt: Date | null;
+  remainingMs: number | null;
+  releaseStock: boolean;
+}
+
+interface OrderVersionSnapshot {
+  status: OrderStatus;
+  lastEventPosition: number;
+}
+
+const readOrderVersionSnapshot = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  orderId: string,
+): Promise<OrderVersionSnapshot | null> => {
+  const [orderRows, eventRows] = await db.batch([
+    db
+      .select({ status: salesOrder.status })
+      .from(salesOrder)
+      .where(eq(salesOrder.id, orderId)),
+    db
+      .select({ position: salesOrderEvent.position })
+      .from(salesOrderEvent)
+      .where(eq(salesOrderEvent.orderId, orderId))
+      .orderBy(desc(salesOrderEvent.position))
+      .limit(1),
+  ]);
+  const row = orderRows[0];
+  if (row === undefined) return null;
+  return {
+    status: row.status as OrderStatus,
+    lastEventPosition: eventRows[0]?.position ?? 0,
+  };
+};
+
+const applyOrderTransitionInTransaction = async <
+  TSchema extends Record<string, unknown>,
+>(
+  transaction: DatabaseTransaction<TSchema>,
+  orderId: string,
+  now: number,
+  planFor: (row: OrderRow) => OrderTransitionPlan | null,
+  expected?: OrderVersionSnapshot | null,
+): Promise<OrderView | null> => {
+  const [row] = await transaction
+    .select()
+    .from(salesOrder)
+    .where(eq(salesOrder.id, orderId));
+  if (row === undefined) throw new OrderError("ORDER_NOT_FOUND");
+  if (expected !== undefined) {
+    if (expected === null || row.status !== expected.status) {
+      throw new OrderError("ORDER_STATE_CONFLICT");
+    }
+    const [lastEvent] = await transaction
+      .select({ position: salesOrderEvent.position })
+      .from(salesOrderEvent)
+      .where(eq(salesOrderEvent.orderId, orderId))
+      .orderBy(desc(salesOrderEvent.position))
+      .limit(1);
+    if ((lastEvent?.position ?? 0) !== expected.lastEventPosition) {
+      throw new OrderError("ORDER_STATE_CONFLICT");
+    }
+  }
+  const plan = planFor(row);
+  if (plan === null) return null;
+  if (plan.releaseStock) {
+    const lineRows = await transaction
+      .select({
+        presentationId: salesOrderLine.presentationId,
+        quantity: salesOrderLine.quantity,
+      })
+      .from(salesOrderLine)
+      .where(eq(salesOrderLine.orderId, orderId))
+      .orderBy(asc(salesOrderLine.position), asc(salesOrderLine.id));
+    for (const line of lineRows) {
+      await releaseStockInTransaction(transaction, {
+        movementId: randomUUID(),
+        presentationId: line.presentationId,
+        quantity: line.quantity,
+        reason: plan.reason,
+        actorId: plan.actorId,
+        orderId,
+        createdAt: now,
+      });
+    }
+  }
+  const updatedAt = Math.max(now, row.createdAt.getTime());
+  const update = await transaction
+    .update(salesOrder)
+    .set({
+      status: plan.toStatus,
+      expiresAt: plan.expiresAt,
+      remainingMs: plan.remainingMs,
+      updatedAt: new Date(updatedAt),
+    })
+    .where(
+      and(
+        eq(salesOrder.id, orderId),
+        eq(salesOrder.status, expected?.status ?? (row.status as OrderStatus)),
+      ),
+    );
+  if (update.rowsAffected !== 1) {
+    throw new OrderError(
+      expected === undefined ? "PERSISTENCE_FAILED" : "ORDER_STATE_CONFLICT",
+    );
+  }
+  await appendOrderEvent(transaction, {
+    orderId,
+    fromStatus: row.status as OrderStatus,
+    toStatus: plan.toStatus,
+    actorId: plan.actorId,
+    reason: plan.reason,
+    createdAt: now,
+  });
+  return readOrderByIdWithExecutor(transaction, orderId);
+};
+
+const expireOrderInTransaction = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  orderId: string,
+  now: number,
+): Promise<OrderView | null> =>
+  applyOrderTransitionInTransaction(transaction, orderId, now, (row) => {
+    if (row.status !== "awaiting_payment") return null;
+    if (row.expiresAt === null) return null;
+    if (now < row.expiresAt.getTime()) return null;
+    return {
+      toStatus: "expired",
+      actorId: null,
+      reason: null,
+      expiresAt: null,
+      remainingMs: null,
+      releaseStock: true,
+    };
+  });
+
+const runOrderTransition = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  orderId: string,
+  now: number,
+  planFor: (row: OrderRow) => OrderTransitionPlan | null,
+): Promise<OrderView> => {
+  let snapshot: OrderVersionSnapshot | null;
+  try {
+    snapshot = await readOrderVersionSnapshot(db, orderId);
+  } catch (error) {
+    throw mapError(error);
+  }
+  const result = await withOrdersWriteTransaction(db, (transaction) =>
+    applyOrderTransitionInTransaction(transaction, orderId, now, planFor, snapshot),
+  );
+  if (result === null) throw new OrderError("ORDER_STATE_CONFLICT");
+  return result;
+};
+
 const readExpiryHours = async <TSchema extends Record<string, unknown>>(
   executor: ReadExecutor<TSchema>,
 ): Promise<number> => {
@@ -580,8 +770,28 @@ export const createOrder = async <TSchema extends Record<string, unknown>>(
       }
       return existing;
     }
-    const customerSnapshot = await resolveCustomer(transaction, data.customer);
     const presentationIds = data.lines.map((line) => line.presentationId);
+    const overdueHoldingRows = await transaction
+      .select({ id: salesOrder.id })
+      .from(salesOrder)
+      .where(
+        and(
+          eq(salesOrder.status, "awaiting_payment"),
+          lte(salesOrder.expiresAt, new Date(now)),
+          inArray(
+            salesOrder.id,
+            transaction
+              .select({ orderId: salesOrderLine.orderId })
+              .from(salesOrderLine)
+              .where(inArray(salesOrderLine.presentationId, presentationIds)),
+          ),
+        ),
+      )
+      .orderBy(asc(salesOrder.expiresAt), asc(salesOrder.id));
+    for (const overdue of overdueHoldingRows) {
+      await expireOrderInTransaction(transaction, overdue.id, now);
+    }
+    const customerSnapshot = await resolveCustomer(transaction, data.customer);
     const presentationRows = await transaction
       .select({
         id: catalogPresentation.id,
@@ -701,6 +911,168 @@ export const createOrder = async <TSchema extends Record<string, unknown>>(
     if (created === null) throw new OrderError("PERSISTENCE_FAILED");
     return created;
   });
+};
+
+export const submitOrderForPaymentReview = async <
+  TSchema extends Record<string, unknown>,
+>(
+  db: Database<TSchema>,
+  input: OrderTransitionInput,
+): Promise<OrderView> => {
+  const data = parseInput(OrderTransitionSchema, input);
+  const now = data.now ?? Date.now();
+  return runOrderTransition(db, data.orderId, now, (row) => {
+    if (row.status !== "awaiting_payment") {
+      throw new OrderError("ORDER_STATE_CONFLICT");
+    }
+    if (row.expiresAt === null) throw new OrderError("PERSISTENCE_FAILED");
+    const deadline = row.expiresAt.getTime();
+    if (now >= deadline) throw new OrderError("ORDER_EXPIRED");
+    return {
+      toStatus: "payment_review",
+      actorId: data.actorId,
+      reason: null,
+      expiresAt: null,
+      remainingMs: deadline - now,
+      releaseStock: false,
+    };
+  });
+};
+
+export const approveOrderPayment = async <
+  TSchema extends Record<string, unknown>,
+>(
+  db: Database<TSchema>,
+  input: OrderTransitionInput,
+): Promise<OrderView> => {
+  const data = parseInput(OrderTransitionSchema, input);
+  const now = data.now ?? Date.now();
+  return runOrderTransition(db, data.orderId, now, (row) => {
+    if (row.status !== "payment_review") {
+      throw new OrderError("ORDER_STATE_CONFLICT");
+    }
+    return {
+      toStatus: "confirmed",
+      actorId: data.actorId,
+      reason: null,
+      expiresAt: null,
+      remainingMs: null,
+      releaseStock: false,
+    };
+  });
+};
+
+export const rejectOrderPayment = async <
+  TSchema extends Record<string, unknown>,
+>(
+  db: Database<TSchema>,
+  input: RejectOrderPaymentInput,
+): Promise<OrderView> => {
+  const data = parseInput(RejectOrderPaymentSchema, input);
+  const now = data.now ?? Date.now();
+  return runOrderTransition(db, data.orderId, now, (row) => {
+    if (row.status !== "payment_review") {
+      throw new OrderError("ORDER_STATE_CONFLICT");
+    }
+    if (row.remainingMs === null || row.remainingMs <= 0) {
+      throw new OrderError("PERSISTENCE_FAILED");
+    }
+    const createdAt = row.createdAt.getTime();
+    const resumedExpiresAt = Math.max(now + row.remainingMs, createdAt + 1);
+    return {
+      toStatus: "awaiting_payment",
+      actorId: data.actorId,
+      reason: data.reason,
+      expiresAt: new Date(resumedExpiresAt),
+      remainingMs: null,
+      releaseStock: false,
+    };
+  });
+};
+
+export const cancelOrder = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  input: CancelOrderInput,
+): Promise<OrderView> => {
+  const data = parseInput(CancelOrderSchema, input);
+  const now = data.now ?? Date.now();
+  return runOrderTransition(db, data.orderId, now, (row) => {
+    if (row.status === "cancelled" || row.status === "expired") {
+      throw new OrderError("ORDER_STATE_CONFLICT");
+    }
+    if (row.status === "awaiting_payment") {
+      if (row.expiresAt === null) throw new OrderError("PERSISTENCE_FAILED");
+      if (now >= row.expiresAt.getTime()) throw new OrderError("ORDER_EXPIRED");
+    } else if (!data.canCancelBeyondAwaitingPayment) {
+      throw new OrderError("ORDER_CANCELLATION_FORBIDDEN");
+    }
+    return {
+      toStatus: "cancelled",
+      actorId: data.actorId,
+      reason: data.reason,
+      expiresAt: null,
+      remainingMs: null,
+      releaseStock: true,
+    };
+  });
+};
+
+const EXPIRE_SWEEP_BATCH_SIZE = 50;
+
+export const expireOverdueOrders = async <
+  TSchema extends Record<string, unknown>,
+>(
+  db: Database<TSchema>,
+  input?: ExpireOverdueOrdersInput,
+): Promise<ExpireOverdueOrdersResult> => {
+  ensureReadable(db);
+  const data = parseInput(ExpireOverdueOrdersSchema, input);
+  const now = data?.now ?? Date.now();
+  const expired: string[] = [];
+  const failed: string[] = [];
+  let cursor: { expiresAt: Date; id: string } | null = null;
+  for (;;) {
+    const conditions: SQL[] = [
+      eq(salesOrder.status, "awaiting_payment"),
+      lte(salesOrder.expiresAt, new Date(now)),
+    ];
+    if (cursor !== null) {
+      const afterCursor = or(
+        gt(salesOrder.expiresAt, cursor.expiresAt),
+        and(
+          eq(salesOrder.expiresAt, cursor.expiresAt),
+          gt(salesOrder.id, cursor.id),
+        ),
+      );
+      if (afterCursor !== undefined) conditions.push(afterCursor);
+    }
+    let batch: Array<{ id: string; expiresAt: Date | null }>;
+    try {
+      batch = await db
+        .select({ id: salesOrder.id, expiresAt: salesOrder.expiresAt })
+        .from(salesOrder)
+        .where(and(...conditions))
+        .orderBy(asc(salesOrder.expiresAt), asc(salesOrder.id))
+        .limit(EXPIRE_SWEEP_BATCH_SIZE);
+    } catch (error) {
+      throw mapError(error);
+    }
+    if (batch.length === 0) break;
+    for (const row of batch) {
+      try {
+        const result = await withOrdersWriteTransaction(db, (transaction) =>
+          expireOrderInTransaction(transaction, row.id, now),
+        );
+        if (result !== null) expired.push(row.id);
+      } catch {
+        failed.push(row.id);
+      }
+    }
+    const last = batch[batch.length - 1];
+    if (last === undefined || last.expiresAt === null) break;
+    cursor = { expiresAt: last.expiresAt, id: last.id };
+  }
+  return { expired, failed };
 };
 
 export const getOrder = async <TSchema extends Record<string, unknown>>(
