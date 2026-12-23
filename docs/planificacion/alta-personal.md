@@ -1,10 +1,10 @@
 # Alta local del primer administrador y ciclo de vida del personal
 
-**Estado: base técnica local, sin datos reales.** El primer administrador verificado se crea una sola vez con un comando local de Bun sobre un archivo SQLite de desarrollo existente. La API transaccional de `packages/db/src/staff/lifecycle.ts` resuelve la consulta de personal activo verificado y la baja administrativa con auditoría atómica. No hay endpoint público, no se editan perfiles ni se reactiva directamente: los cambios de perfiles y la reactivación pasan por una invitación nueva de T4. Esta base no demuestra ni reemplaza protección de producción.
+**Estado: base técnica local, sin datos reales.** El primer administrador verificado se crea una sola vez con un comando local de Bun sobre un archivo SQLite de desarrollo existente. La API transaccional de `packages/db/src/staff/lifecycle.ts` resuelve la consulta de personal activo verificado y la baja administrativa con auditoría atómica. No hay endpoint público, no se editan perfiles ni se reactiva directamente: los cambios de perfiles y la reactivación pasan por una invitación nueva de T4. Esta base no demuestra ni reemplaza protección de producción. Ninguna migración se aplicó a una base real.
 
 ## Camino rápido
 
-1. Usá solo un archivo SQLite local sintético y descartable, ya existente, con las tablas `user` y `staff_*` de `packages/db/src/staff/001-staff.sql`.
+1. Usá solo un archivo SQLite local sintético y descartable, ya existente, creado con el historial de migraciones de `packages/db/src/migrations/`, que incluye las tablas `user` y `staff_*`. Una base local creada antes sin este historial debe recrearse.
 2. Elegí el ID exacto de una cuenta con `email_verified = 1`; el comando no busca por correo ni normaliza el ID.
 3. Consultá la ayuda: `bun run packages/db/src/staff/bootstrap.ts --help`.
 4. Ejecutá el alta única con ruta y usuario explícitos: `bun run packages/db/src/staff/bootstrap.ts --db <archivo-sqlite-local-existente> --user-id <id-exacto-verificado>`.
@@ -25,7 +25,7 @@
 | Auditoría | Cada alta o baja inserta un evento sin tokens, secretos, contraseñas ni datos crudos; si la auditoría falla, se revierte toda la operación. |
 | Transacción y T4 | `withStaffWriteTransaction(client, work)` usa una transacción nativa de escritura de `@libsql/client`, rechaza clientes que no sean `file` antes de emitir sentencias, verifica `PRAGMA foreign_keys = 1` sin cambiar su valor, revierte y cierra siempre, y mapea conflictos de bloqueo o solapamiento al mismo cliente a `CONCURRENCY_CONFLICT`. T4 reutiliza este helper para invitaciones y membresías aceptadas. |
 | Errores estables | `StaffLifecycleError` expone solo `code` y mensaje genérico: `INVALID_INPUT`, `INVALID_DATABASE_PATH`, `USER_NOT_FOUND`, `USER_NOT_VERIFIED`, `ALREADY_BOOTSTRAPPED`, `ACTOR_NOT_AUTHORIZED`, `TARGET_NOT_FOUND`, `TARGET_NOT_ACTIVE`, `LAST_VERIFIED_ADMINISTRATOR`, `FOREIGN_KEYS_DISABLED`, `CONCURRENCY_CONFLICT` y `PERSISTENCE_FAILED`. |
-| Esquema | No se editan `packages/db/src/staff/schema.ts` ni `001-staff.sql`; las reglas de invitación y reactivación siguen en los disparadores existentes. |
+| Esquema | El esquema del personal vive en `packages/db/src/staff/schema.ts` y sus disparadores en `packages/db/src/migrations/0001_staff_triggers.sql`; las reglas de invitación y reactivación siguen en los disparadores existentes. |
 
 ## Verificación local
 

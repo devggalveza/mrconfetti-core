@@ -13,6 +13,7 @@
 | Playwright | Herramienta para pruebas de interfaz y end-to-end. | Playwright en `apps/tests` |
 | Cantidad de pruebas | Sin cuota fija de 1000: crear pruebas y recortar de forma continua para conservar solo las vitales y útiles para el equilibrio y la mejora del sistema. | Confirmado en [P101](07-historial-preguntas.md#p101) |
 | Linter | Validar el código con linter; agregar los controles de calidad al linter en lugar de crear skills. | Oxlint en la raíz |
+| Acceso a datos | Drizzle es obligatorio para todo acceso a datos; el detalle está en [Acceso a datos con Drizzle](#acceso-a-datos-con-drizzle). | Confirmado en [P109](07-historial-preguntas.md#p109) |
 | Flujo de trabajo | Cada agente o tarea trabaja en su propio worktree, luego hace commit y sube un PR para su aprobación. | Confirmado; aplica desde el desarrollo ([P103](07-historial-preguntas.md#p103)) |
 | Manager | Crear el proyecto Manager con el prompt exacto de shadcn registrado abajo. | `apps/manager` |
 | Resumen para agentes | Los puntos importantes se registran en `AGENTS.md` y en otros `.md`. | Confirmado; ver [AGENTS.md](../../AGENTS.md) |
@@ -29,6 +30,19 @@ La respuesta original pedía «1000 test» y, a la vez, recortar hasta dejar sol
 - **Sin cuota numérica:** no hay objetivo de 1000 pruebas ni otro número fijo. Cada avance recorta las pruebas que aportan poco y conserva las vitales.
 - **Linter en vez de skills:** los errores de código y las convenciones se detectan con el linter. No se crean skills para reemplazar esas validaciones.
 - **Sin comentarios:** el código no lleva comentarios de ningún tipo.
+
+## Acceso a datos con Drizzle
+
+Regla confirmada en [P109](07-historial-preguntas.md#p109): Drizzle es obligatorio para todo acceso a datos. Aplica a cualquier persona o agente que modifique el código.
+
+- **Tablas:** cada módulo define sus tablas en su propio `schema.ts` y las consultas parten de esos esquemas.
+- **Consultas:** se escriben con el generador de consultas de Drizzle.
+- **Fragmentos `sql`:** se permiten solo dentro de Drizzle, para expresiones que el generador no puede expresar.
+- **SQL escrito a mano:** prohibido; no se arman cadenas SQL ni se consulta `@libsql/client` directamente.
+- **Migraciones:** se generan con `drizzle-kit`; los triggers, que Drizzle no modela, van en una migración personalizada de `drizzle-kit` dentro del mismo historial.
+- **Registro:** la regla se publica en el [README](../../README.md) y en [AGENTS.md](../../AGENTS.md) para que otros agentes la conozcan.
+
+Los módulos existentes de catálogo, inventario, clientes y personal se están migrando a Drizzle en esta rama.
 
 ## Flujo de trabajo por agente o tarea
 

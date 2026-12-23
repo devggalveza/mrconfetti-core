@@ -1,6 +1,6 @@
 # Historial de preguntas y respuestas
 
-**Cómo leer este documento:** registro cronológico de las 100 preguntas realizadas durante el descubrimiento, de las 3 aclaraciones sobre reglas de desarrollo y de las autorizaciones comerciales posteriores. Sirve como historial de conversación; las reglas vigentes viven en [Negocio y alcance](01-negocio.md), [Catálogo e inventario](02-inventario.md), [Del pedido al despacho](03-pedidos.md), [Compras y precios](06-compras-precios.md), [Plan por etapas](05-plan.md) y [Reglas de desarrollo](08-desarrollo.md).
+**Cómo leer este documento:** registro cronológico de las 100 preguntas realizadas durante el descubrimiento, de las 4 aclaraciones sobre reglas de desarrollo y de las autorizaciones comerciales posteriores. Sirve como historial de conversación; las reglas vigentes viven en [Negocio y alcance](01-negocio.md), [Catálogo e inventario](02-inventario.md), [Del pedido al despacho](03-pedidos.md), [Compras y precios](06-compras-precios.md), [Plan por etapas](05-plan.md) y [Reglas de desarrollo](08-desarrollo.md).
 
 Este registro conserva el sentido de las respuestas y las opciones elegidas. Algunas preguntas se abreviaron y se ajustó la puntuación. **Resumen de evolución** identifica una aclaración posterior y **Sin respuesta registrada** no equivale a «No».
 
@@ -17,9 +17,9 @@ Para registrar un cambio, agregá una nueva entrada con el siguiente número y u
 | 4. Pedidos, pagos y preparación | 10 | [Ir a la sección 4](#seccion-4) |
 | 5. Caso de los 10 globos y reglas de pedidos | 24 | [Ir a la sección 5](#seccion-5) |
 | 6. Transportistas, guías y facturación | 29 | [Ir a la sección 6](#seccion-6) |
-| 7. Reglas de desarrollo | 3 | [Ir a la sección 7](#seccion-7) |
+| 7. Reglas de desarrollo | 4 | [Ir a la sección 7](#seccion-7) |
 | 8. Autorización comercial | 5 | [Ir a la sección 8](#seccion-8) |
-| **Total** | **108** | |
+| **Total** | **109** | |
 
 <a id="seccion-1"></a>
 ## 1. Cuestionario inicial
@@ -172,13 +172,14 @@ Para registrar un cambio, agregá una nueva entrada con el siguiente número y u
 <a id="seccion-7"></a>
 ## 7. Reglas de desarrollo
 
-La respuesta original del usuario sobre desarrollo se registró con sus puntos en [Reglas de desarrollo](08-desarrollo.md). Estas tres preguntas son aclaraciones posteriores; las 100 preguntas anteriores se conservan sin cambios.
+La respuesta original del usuario sobre desarrollo se registró con sus puntos en [Reglas de desarrollo](08-desarrollo.md). Estas cuatro preguntas son aclaraciones posteriores; las 100 preguntas anteriores se conservan sin cambios.
 
 | # | Pregunta | Respuesta |
 | ---: | --- | --- |
 | <a id="p101"></a>101 | La respuesta pidió «1000 test» y a la vez conservar únicamente las pruebas vitales; ¿cómo se interpreta esa cantidad? | **Sin cuota fija (recomendado):** crear pruebas unitarias, de integración y end-to-end, y recortar de forma continua para conservar solo las vitales; no hay meta numérica. |
 | <a id="p102"></a>102 | ¿Qué hacer en esta etapa? | **Solo documentar las reglas:** registrarlas en la documentación; no instalar, crear proyectos, configurar herramientas ni modificar código. |
 | <a id="p103"></a>103 | ¿Desde cuándo aplica el flujo de worktree, commit y PR? | **Desde el desarrollo:** cada agente o tarea trabaja en su propio worktree, hace commit y sube un PR para aprobación desde que empieza el desarrollo; no aplica a esta etapa de descubrimiento. |
+| <a id="p109"></a>109 | ¿Con qué se accede a los datos y dónde se registra? | **2026-12-22.** «necesito que todo este con drizzle y agregalo en readme para que otros agentes tambien sepa que es obligatorio». Decisión: Drizzle es obligatorio para todo acceso a datos y la regla se publica en el README para que otros agentes la conozcan. El detalle operativo está en [Reglas de desarrollo](08-desarrollo.md#acceso-a-datos-con-drizzle). |
 
 [Volver al contenido](#contenido)
 

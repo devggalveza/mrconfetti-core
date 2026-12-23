@@ -57,10 +57,10 @@ export const catalogVariant = sqliteTable(
     ),
     uniqueIndex("catalog_variant_combination_idx").on(
       table.productId,
-      sql`coalesce(${table.size}, '')`,
-      sql`coalesce(${table.color}, '')`,
-      sql`coalesce(${table.design}, '')`,
-      sql`coalesce(${table.material}, '')`,
+      sql`case when ${table.size} is null then '' else ${table.size} end`,
+      sql`case when ${table.color} is null then '' else ${table.color} end`,
+      sql`case when ${table.design} is null then '' else ${table.design} end`,
+      sql`case when ${table.material} is null then '' else ${table.material} end`,
     ),
     check("catalog_variant_id_check", sql`length(trim(${table.id})) > 0`),
     check(
@@ -86,7 +86,7 @@ export const catalogPresentation = sqliteTable(
       .references(() => catalogVariant.id, restrictReference),
     packagingType: text("packaging_type").notNull(),
     unitsPerPresentation: integer("units_per_presentation").notNull(),
-    soldOnlyComplete: integer("sold_only_complete", { mode: "boolean" }).default(false).notNull(),
+    soldOnlyComplete: integer("sold_only_complete", { mode: "boolean" }).default(sql`0`).notNull(),
     sellingPriceCentavos: integer("selling_price_centavos"),
     costCentavos: integer("cost_centavos"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),

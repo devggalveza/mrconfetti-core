@@ -28,7 +28,7 @@
 
 **Pendiente:** qué datos son obligatorios en cada caso, cuándo se registra un cliente y cuándo se atiende como invitado, y cómo se asocian las direcciones a un cliente registrado o a un invitado.
 
-**Implementado en desarrollo aislado:** la persistencia de clientes y direcciones de entrega vive en `packages/db/src/customers/`: tipo `individual` o `business`, nombre, teléfono, NIT o consumidor final, varias direcciones por cliente y archivo lógico reversible en lugar de borrado. Las rutas de clientes permiten archivar y desarchivar clientes y direcciones; desarchivar limpia solo la marca propia sin borrar datos. No vincula cuentas de la tienda ni usuarios internos y no fija los datos obligatorios ni el manejo de invitados, que siguen pendientes.
+**Implementado en desarrollo aislado:** la persistencia de clientes y direcciones de entrega vive en `packages/db/src/customers/`: tipo `individual` o `business`, nombre, teléfono, NIT o consumidor final, varias direcciones por cliente y archivo lógico reversible en lugar de borrado. Las rutas de clientes permiten archivar y desarchivar clientes y direcciones; desarchivar limpia solo la marca propia sin borrar datos. No vincula cuentas de la tienda ni usuarios internos y no fija los datos obligatorios ni el manejo de invitados, que siguen pendientes. La persistencia de clientes forma parte del historial Drizzle de `packages/db/src/migrations/`; ninguna migración se aplicó a una base real y una base local creada antes sin ese historial debe recrearse.
 
 ## Cotizaciones
 

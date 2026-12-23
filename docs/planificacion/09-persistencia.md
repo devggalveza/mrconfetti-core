@@ -1,13 +1,14 @@
 # Persistencia: modelo y convenciones
 
-**Estado: preparación técnica.** Ya están definidas y probadas las convenciones de valores y las reglas técnicas de integridad en SQLite. El acceso interno del personal, el catálogo, el inventario y los clientes suman esquemas Drizzle y migraciones SQL de desarrollo aislados en `packages/db/src/staff/`, `packages/db/src/catalog/`, `packages/db/src/inventory/` y `packages/db/src/customers/`, sin historial de migraciones aplicado, ni base de datos real. Pedidos, compras, precios y ventas siguen sin tablas. Este documento describe lo implementado; no es una política de negocio.
+**Estado: preparación técnica.** Ya están definidas y probadas las convenciones de valores y las reglas técnicas de integridad en SQLite. El acceso interno del personal, el catálogo, el inventario y los clientes suman esquemas Drizzle y un único historial de migraciones generado con `drizzle-kit` en `packages/db/src/migrations/`, sin haberse aplicado a una base real. Una base SQLite local creada antes con los archivos SQL por módulo no tiene este historial y debe recrearse. Pedidos, compras, precios y ventas siguen sin tablas. Este documento describe lo implementado; no es una política de negocio.
 
 ## Camino rápido
 
 1. Importá los esquemas de valores desde `@mrconfetti-core/db/conventions`.
 2. Usá `@mrconfetti-core/db` solo si el entorno está configurado; importarlo valida `DATABASE_URL` y el resto del entorno del servidor.
 3. Para los esquemas Drizzle existentes importá los archivos concretos (`@mrconfetti-core/db/schema/task`, `@mrconfetti-core/db/schema/auth`), el esquema aislado del personal desde `@mrconfetti-core/db/staff/schema`, el del catálogo desde `@mrconfetti-core/db/catalog/schema`, el del inventario desde `@mrconfetti-core/db/inventory/schema` y el de clientes desde `@mrconfetti-core/db/customers/schema`.
-4. Comprobá el comportamiento con las pruebas de `apps/tests` (ver [Pruebas que sostienen estas reglas](#pruebas-que-sostienen-estas-reglas)).
+4. El historial de migraciones vive en `packages/db/src/migrations/` y `packages/db/drizzle.config.ts` incluye todos los archivos de esquema. Generá cambios con `bun run --cwd packages/db db:generate` y no apliques migraciones a una base real.
+5. Comprobá el comportamiento con las pruebas de `apps/tests` (ver [Pruebas que sostienen estas reglas](#pruebas-que-sostienen-estas-reglas)).
 
 ## Convenciones de valores (implementadas)
 
@@ -60,7 +61,8 @@ El índice `packages/db/src/schema/index.ts` existe pero no es un subpath públi
 
 | Archivo | Rol |
 | --- | --- |
-| `packages/db/src/staff/001-staff.sql` | Migración SQL aditiva e idempotente para SQLite/libSQL de desarrollo; no es historial Drizzle ni se aplicó a una base real. |
+| `packages/db/src/migrations/0000_init.sql` | Migración inicial generada por `drizzle-kit generate` desde todos los esquemas (`auth`, `task`, `catalog`, `inventory`, `customers`, `staff`); crea tablas, restricciones e índices; no se aplicó a una base real. |
+| `packages/db/src/migrations/0001_staff_triggers.sql` | Migración personalizada generada con `drizzle-kit generate --custom` que agrega los disparadores del personal con sus cuerpos copiados sin cambios; tampoco se aplicó a una base real. |
 | `packages/db/src/staff/schema.ts` | Esquema Drizzle tipado de las tablas nuevas; referencia `user` existente y no modifica `auth` ni `task`. |
 
 Tablas: `staff_bootstrap_history` (registro único e inmutable del primer alta, que exige cuenta verificada), `staff_invitation` y `staff_invitation_role`, `staff_membership` y `staff_membership_role`, `staff_audit_event`. Las referencias usan `ON DELETE RESTRICT`; las invitaciones vencen a las 24 horas, guardan solo el digest único y se aceptan con el correo verificado de destino. Reactivar un acceso inactivo exige atómicamente una invitación distinta aceptada después de la desactivación; no se permite cambiar procedencia ni invitación mientras sigue inactivo. El detalle de acceso está en [Acceso interno](10-acceso-interno.md).
@@ -69,8 +71,7 @@ Tablas: `staff_bootstrap_history` (registro único e inmutable del primer alta, 
 
 | Archivo | Rol |
 | --- | --- |
-| `packages/db/src/catalog/001-catalog.sql` | Migración SQL aditiva e idempotente para SQLite/libSQL de desarrollo; no es historial Drizzle ni se aplicó a una base real. |
-| `packages/db/src/catalog/002-catalog-archive.sql` | Migración SQL aditiva e idempotente que agrega `archived_at` nullable con `CHECK` a producto, variante y presentación; se aplica después de `001-catalog.sql` y tampoco se aplicó a una base real. |
+| `packages/db/src/migrations/0000_init.sql` | Incluye las tablas, restricciones e índices del catálogo, con `archived_at` nullable y su `CHECK` en producto, variante y presentación; no se aplicó a una base real. |
 | `packages/db/src/catalog/schema.ts` | Esquema Drizzle tipado de las tablas del catálogo. |
 | `packages/db/src/catalog/catalog.ts` | Operaciones de dominio con validación Zod, transacciones explícitas, `PRAGMA foreign_keys` y códigos de error tipados. |
 
@@ -80,8 +81,7 @@ Tablas: `catalog_product` (nombre descriptivo), `catalog_variant` (tamaño, colo
 
 | Archivo | Rol |
 | --- | --- |
-| `packages/db/src/inventory/001-inventory.sql` | Migración SQL aditiva e idempotente para SQLite/libSQL de desarrollo; no es historial Drizzle ni se aplicó a una base real. |
-| `packages/db/src/inventory/002-movement-idempotency.sql` | Migración SQL aditiva e idempotente para la clave de idempotencia de movimientos; se aplica después de `001-inventory.sql`. |
+| `packages/db/src/migrations/0000_init.sql` | Incluye las tablas, restricciones e índices del inventario, con la clave de idempotencia única y las referencias restrictivas al catálogo y a los movimientos; no se aplicó a una base real. |
 | `packages/db/src/inventory/schema.ts` | Esquema Drizzle tipado de las tablas del inventario. |
 | `packages/db/src/inventory/inventory.ts` | Operaciones de dominio con validación Zod, transacciones explícitas, `PRAGMA foreign_keys` y códigos de error tipados. |
 
@@ -91,7 +91,7 @@ Tablas: `inventory_stock_movement` (libro de movimientos de solo agregado con re
 
 | Archivo | Rol |
 | --- | --- |
-| `packages/db/src/customers/001-customers.sql` | Migración SQL aditiva e idempotente para SQLite/libSQL de desarrollo; no es historial Drizzle ni se aplicó a una base real. |
+| `packages/db/src/migrations/0000_init.sql` | Incluye las tablas, restricciones e índices de clientes, con archivo lógico reversible y referencias restrictivas; no se aplicó a una base real. |
 | `packages/db/src/customers/schema.ts` | Esquema Drizzle tipado de las tablas de clientes. |
 | `packages/db/src/customers/customers.ts` | Operaciones de dominio con validación Zod, transacciones explícitas, `PRAGMA foreign_keys` y códigos de error tipados. |
 
@@ -151,7 +151,7 @@ Reglas técnicas acordadas en el ejemplo:
 | Tema | Estado |
 | --- | --- |
 | Producción | El ejemplo aislado en `:memory:` no demuestra el comportamiento del cliente libsql/Turso ni de una base real. |
-| Migraciones | No hay historial de migraciones aplicado ni se ejecutaron `db:generate`, `db:push` o `db:migrate`. Existen migraciones SQL de desarrollo aisladas del personal en `packages/db/src/staff/001-staff.sql`, del catálogo en `packages/db/src/catalog/001-catalog.sql` y `packages/db/src/catalog/002-catalog-archive.sql`, del inventario en `packages/db/src/inventory/001-inventory.sql` y `packages/db/src/inventory/002-movement-idempotency.sql`, y de clientes en `packages/db/src/customers/001-customers.sql`, no aplicadas a una base real. |
+| Migraciones | Existe un único historial generado con `drizzle-kit` en `packages/db/src/migrations/`: `0000_init.sql` cubre todos los esquemas y `0001_staff_triggers.sql` agrega los disparadores del personal. No se aplicó ninguna migración a una base real ni se ejecutaron `db:push` o `db:migrate` contra una base configurada; solo se generó el historial y se migraron bases SQLite temporales en pruebas. Una base local creada antes sin este historial debe recrearse. |
 | Políticas comerciales | La persistencia de catálogo, inventario y clientes está implementada como desarrollo aislado; pedidos, compras, precios y ventas siguen pendientes; estas convenciones no fijan reglas de negocio. |
 | Redondeo | **Pendiente.** `decimalStringToCentavos` no redondea: rechaza más de dos decimales. Las fórmulas y el redondeo de precios siguen abiertos ([Compras y precios](06-compras-precios.md)). |
 | Zona horaria | **Pendiente.** Se guardan instantes UTC y fechas de calendario sin zona; no hay regla confirmada sobre la zona horaria de negocio (vencimientos, cortes diarios ni reservas). |
@@ -163,14 +163,17 @@ Reglas técnicas acordadas en el ejemplo:
 | --- | --- |
 | `apps/tests/unit/persistence-conventions.test.ts` | Identificadores, centavos, conversión decimal, epoch en milisegundos y fechas de calendario, con casos válidos e inválidos |
 | `apps/tests/integration/persistence-integrity.test.ts` | Claves foráneas explícitas, hijos huérfanos, `RESTRICT`, `unique`, `check`, reversión y confirmación de transacciones en SQLite `:memory:` |
-| `apps/tests/integration/staff-schema.test.ts` | Migración aislada del personal: preservación, paridad Drizzle/SQL, historial bootstrap inmutable con cuenta verificada, invitaciones de 24 horas, reactivación con invitación nueva aceptada tras la baja, roles y auditoría sin tokens en SQLite `:memory:` |
-| `apps/tests/integration/catalog-schema.test.ts` | Migración aislada del catálogo: preservación, paridad Drizzle/SQL de `001-catalog.sql` y `002-catalog-archive.sql`, restricciones `check`, combinación única de variantes y claves foráneas `RESTRICT` en SQLite `:memory:` |
+| `apps/tests/integration/drizzle-migrations.test.ts` | Historial Drizzle en SQLite temporal: migración de base vacía desde `packages/db/src/migrations/`, segunda aplicación sin cambios, tablas, índices y disparadores del personal |
+| `apps/tests/integration/staff-schema.test.ts` | Historial Drizzle del personal en SQLite temporal: restricciones, historial bootstrap inmutable con cuenta verificada, invitaciones de 24 horas, reactivación con invitación nueva aceptada tras la baja, roles y auditoría sin tokens |
+| `apps/tests/integration/catalog-schema.test.ts` | Restricciones del catálogo en SQLite temporal: `check`, combinación única de variantes, claves foráneas `RESTRICT` y marcas de archivo |
 | `apps/tests/integration/catalog-products.test.ts` | Dominio del catálogo sobre SQLite temporal: productos, variantes, presentaciones, precio y costo, proyecciones sin costo para ventas, validación Zod y duplicados |
 | `apps/tests/integration/catalog-archive.test.ts` | API de archivo y desarchivo del catálogo sobre SQLite temporal: marca propia frente a archivo efectivo, ocultamiento por defecto y rechazos 409 de edición, precios y altas hijas sobre registros archivados |
-| `apps/tests/integration/inventory-schema.test.ts` | Migración aislada del inventario: preservación, paridad Drizzle/SQL, restricciones `check`, clave de idempotencia única y claves foráneas `RESTRICT` en SQLite `:memory:` |
+| `apps/tests/integration/inventory-schema.test.ts` | Restricciones del inventario en SQLite temporal: `check`, clave de idempotencia única y claves foráneas `RESTRICT` |
 | `apps/tests/integration/inventory-movements.test.ts` | Dominio del inventario sobre SQLite temporal: libro de movimientos, existencias derivadas, invariantes, idempotencia por clave y reintentos concurrentes |
-| `apps/tests/integration/customers-schema.test.ts` | Migración aislada de clientes: preservación, paridad Drizzle/SQL, `check`, reglas de NIT o consumidor final, referencias `RESTRICT` y ausencia de unicidad no confirmada en SQLite `:memory:` |
+| `apps/tests/integration/customers-schema.test.ts` | Restricciones de clientes en SQLite temporal: `check`, reglas de NIT o consumidor final, referencias `RESTRICT` y ausencia de unicidad no confirmada |
 | `apps/tests/integration/customers-records.test.ts` | Dominio de clientes sobre SQLite temporal: personas y empresas, consumidor final y NIT, varias direcciones, archivo reversible, rechazo de ediciones y desarchivos sobre clientes archivados, búsqueda acotada por nombre, teléfono o NIT, validación Zod y límites |
+
+Las pruebas construyen sus bases SQLite temporales con el migrador de Drizzle a partir de `packages/db/src/migrations/`, sin leer archivos `.sql` por módulo ni repetir DDL.
 
 Se ejecutan con `bun run --cwd apps/tests test` (Vitest).
 

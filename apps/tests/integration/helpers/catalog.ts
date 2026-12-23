@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -6,27 +5,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { CatalogClient } from "../../../../packages/db/src/catalog/catalog";
+import { migrateDatabase } from "./migrations";
 import { collectGarbage } from "./staff";
 
 type LibsqlModule = { createClient(config: { url: string }): CatalogClient };
 const requireFromDb = createRequire(new URL("../../../../packages/db/package.json", import.meta.url));
 const { createClient } = requireFromDb("@libsql/client") as LibsqlModule;
-const MIGRATION_SQL = readFileSync(
-  new URL("../../../../packages/db/src/catalog/001-catalog.sql", import.meta.url),
-  "utf8",
-);
-const ARCHIVE_SQL = readFileSync(
-  new URL("../../../../packages/db/src/catalog/002-catalog-archive.sql", import.meta.url),
-  "utf8",
-);
-const INVENTORY_SQL = readFileSync(
-  new URL("../../../../packages/db/src/inventory/001-inventory.sql", import.meta.url),
-  "utf8",
-);
-const INVENTORY_IDEMPOTENCY_SQL = readFileSync(
-  new URL("../../../../packages/db/src/inventory/002-movement-idempotency.sql", import.meta.url),
-  "utf8",
-);
 export interface CatalogTestDatabase {
   root: string;
   dbPath: string;
@@ -38,10 +22,7 @@ export async function createCatalogTestDatabase(): Promise<CatalogTestDatabase> 
   const root = await mkdtemp(join(tmpdir(), "catalog-"));
   const dbPath = join(root, "test.sqlite");
   const client = createClient({ url: pathToFileURL(dbPath).href });
-  await client.executeMultiple(MIGRATION_SQL);
-  await client.executeMultiple(ARCHIVE_SQL);
-  await client.executeMultiple(INVENTORY_SQL);
-  await client.executeMultiple(INVENTORY_IDEMPOTENCY_SQL);
+  await migrateDatabase(client);
   return {
     root,
     dbPath,

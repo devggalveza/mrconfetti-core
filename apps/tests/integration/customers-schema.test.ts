@@ -1,31 +1,18 @@
-import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { getTableConfig } from "../../../packages/db/node_modules/drizzle-orm/sqlite-core/index.js";
 import {
-  customer,
-  customerDeliveryAddress,
-} from "../../../packages/db/src/customers/schema";
+  createMigratedDatabaseFile,
+  type MigratedDatabaseFile,
+} from "./helpers/migrations";
 
-const MIGRATION_SQL = readFileSync(
-  new URL("../../../packages/db/src/customers/001-customers.sql", import.meta.url),
-  "utf8",
-);
 const CUSTOMER_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_CUSTOMER_ID = "22222222-2222-4222-8222-222222222222";
 const ADDRESS_ID = "33333333-3333-4333-8333-333333333333";
 const NIT = "12345678-9";
 
 type SqlValue = string | number | null;
-
-function createDatabase(): DatabaseSync {
-  const db = new DatabaseSync(":memory:");
-  db.exec("PRAGMA foreign_keys = ON");
-  db.exec(MIGRATION_SQL);
-  return db;
-}
 
 function run(db: DatabaseSync, sql: string, ...values: SqlValue[]): void {
   db.prepare(sql).run(...values);
@@ -91,100 +78,17 @@ function insertAddress(
 
 describe("customers development schema migration", () => {
   let db: DatabaseSync;
+  let databaseFile: MigratedDatabaseFile;
 
-  beforeEach(() => {
-    db = createDatabase();
+  beforeEach(async () => {
+    databaseFile = await createMigratedDatabaseFile("customers-schema-");
+    db = new DatabaseSync(databaseFile.dbPath);
+    db.exec("PRAGMA foreign_keys = ON");
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     db.close();
-  });
-
-  it("reapplies safely and preserves customer rows", () => {
-    insertCustomer(db);
-    insertAddress(db);
-    const customersBefore = rows(db, "SELECT * FROM customer ORDER BY id");
-    const addressesBefore = rows(db, "SELECT * FROM customer_delivery_address ORDER BY id");
-
-    db.exec(MIGRATION_SQL);
-
-    expect(rows(db, "SELECT * FROM customer ORDER BY id")).toEqual(customersBefore);
-    expect(rows(db, "SELECT * FROM customer_delivery_address ORDER BY id")).toEqual(addressesBefore);
-    expect(
-      rows(
-        db,
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'customer%' ORDER BY name",
-      ).map((row) => String(row.name)),
-    ).toEqual(["customer", "customer_delivery_address"]);
-  });
-
-  it("keeps Drizzle tables aligned with SQL columns, primary keys, references and indexes", () => {
-    const definitions = [customer, customerDeliveryAddress].map((table) => getTableConfig(table));
-
-    for (const definition of definitions) {
-      const columns = rows(db, `PRAGMA table_info(${definition.name})`);
-      expect(
-        columns.map((row) => [
-          String(row.name),
-          String(row.type),
-          Number(row.notnull) === 1,
-          Number(row.pk) > 0,
-        ]),
-      ).toEqual(
-        definition.columns.map((column) => [
-          column.name,
-          column.dataType === "string" ? "TEXT" : "INTEGER",
-          column.notNull,
-          column.primary,
-        ]),
-      );
-      expect(
-        columns
-          .filter((row) => Number(row.pk) > 0)
-          .map((row) => String(row.name)),
-      ).toEqual(definition.columns.filter((column) => column.primary).map((column) => column.name));
-
-      const actualForeignKeys = rows(db, `PRAGMA foreign_key_list(${definition.name})`)
-        .map((row) => [
-          String(row.from),
-          String(row.table),
-          String(row.to),
-          String(row.on_delete),
-          String(row.on_update),
-        ])
-        .sort();
-      const expectedForeignKeys = definition.foreignKeys
-        .map((foreignKey) => {
-          const reference = foreignKey.reference();
-          return [
-            reference.columns[0]?.name ?? "",
-            getTableConfig(reference.foreignTable).name,
-            reference.foreignColumns[0]?.name ?? "",
-            (foreignKey.onDelete ?? "no action").toUpperCase(),
-            (foreignKey.onUpdate ?? "no action").toUpperCase(),
-          ];
-        })
-        .sort();
-      expect(actualForeignKeys).toEqual(expectedForeignKeys);
-
-      expect(
-        rows(db, `PRAGMA index_list(${definition.name})`)
-          .filter((row) => String(row.name).endsWith("_idx"))
-          .map((row) => [String(row.name), Number(row.unique) === 1])
-          .sort(),
-      ).toEqual(
-        definition.indexes.map((index) => [index.config.name, index.config.unique] as const).sort(),
-      );
-      for (const index of definition.indexes) {
-        const simpleColumns = index.config.columns.filter((column) => "name" in column);
-        if (simpleColumns.length === index.config.columns.length) {
-          expect(
-            rows(db, `PRAGMA index_info(${index.config.name})`).map((row) => String(row.name)),
-          ).toEqual(simpleColumns.map((column) => column.name));
-        }
-      }
-      expect(definition.checks.length).toBeGreaterThan(0);
-    }
+    await databaseFile.dispose();
   });
 
   it("enforces checks, tax id rules, restrictive references and deliberate non-uniqueness", () => {
