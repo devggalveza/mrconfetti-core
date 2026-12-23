@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { db } from "./index";
 import { user } from "./schema/auth";
-import { bootstrapFirstAdministrator, isStaffLifecycleError } from "./staff/lifecycle";
+import { bootstrapFirstAdministrator, getActiveVerifiedStaff, isStaffLifecycleError } from "./staff/lifecycle";
 import type { ActiveVerifiedStaff } from "./staff/lifecycle";
 
 const MIGRATIONS_FOLDER = fileURLToPath(new URL("./migrations", import.meta.url));
@@ -29,7 +29,11 @@ export const bootstrapLocalAdministrator = async (
     return await bootstrapFirstAdministrator(db, { userId });
   } catch (error) {
     if (isStaffLifecycleError(error) && error.code === "ALREADY_BOOTSTRAPPED") {
-      return "already_bootstrapped";
+      const staff = await getActiveVerifiedStaff(db, userId);
+      if (staff !== null && staff.roles.includes("administration")) {
+        return "already_bootstrapped";
+      }
+      throw new Error("Local administrator account is not an active verified administrator");
     }
     throw error;
   }
