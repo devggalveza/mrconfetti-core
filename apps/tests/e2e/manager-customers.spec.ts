@@ -520,7 +520,7 @@ test("archives a customer with confirmation and lists it only with includeArchiv
   await expect(page.getByRole("link", { name: "María López" })).toHaveCount(0);
   await page.getByLabel("Incluir archivados").check();
   await page.getByRole("button", { name: "Buscar" }).click();
-  const archivedRow = page.locator("li", { hasText: "María López" });
+  const archivedRow = page.getByRole("row").filter({ hasText: "María López" });
   await expect(archivedRow).toBeVisible();
   await expect(archivedRow.getByText("Archivado")).toBeVisible();
   const log = await api.fetchLog();

@@ -2,9 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Plus, User } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CatalogDenied, CatalogFormAlert, CatalogRetry } from "@/components/catalog-states";
+import { DataTable, DataTableCell, DataTableTitle } from "@/components/data-table";
+import { ListFilters } from "@/components/list-filters";
 import { useStaffProfile } from "@/components/manager-access-guard";
+import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   customerTaxIdLabel,
@@ -133,127 +137,102 @@ export function CustomerList() {
           Clientes
         </h1>
         {canManage ? (
-          <Link href="/clientes/nuevo" className={buttonVariants({ size: "sm" })}>
+          <Link href="/clientes/nuevo" className={buttonVariants()}>
+            <Plus aria-hidden="true" />
             Nuevo cliente
           </Link>
         ) : null}
       </div>
 
-      <form
-        aria-label="Filtrar clientes"
-        className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4 text-card-foreground"
-        onSubmit={handleSearch}
-      >
-        <div className="min-w-56 flex-1 space-y-2">
-          <label htmlFor="customer-search" className="text-sm font-medium">
-            Buscar clientes
-          </label>
-          <input
-            id="customer-search"
-            name="query"
-            type="search"
-            autoComplete="off"
-            value={queryInput}
-            onChange={(event) => setQueryInput(event.target.value)}
-            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          />
-        </div>
-        <div className="flex items-center gap-2 pb-2">
-          <input
-            id="customer-include-archived"
-            name="includeArchived"
-            type="checkbox"
-            checked={includeArchivedInput}
-            onChange={(event) => setIncludeArchivedInput(event.target.checked)}
-            className="size-4 rounded border border-input accent-primary"
-          />
-          <label htmlFor="customer-include-archived" className="text-sm font-medium">
-            Incluir archivados
-          </label>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="submit"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            Buscar
-          </button>
-          <button
-            type="button"
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-            onClick={handleClear}
-          >
-            Limpiar
-          </button>
-        </div>
-      </form>
-
-      {state.phase === "loading" ? (
-        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-          Cargando clientes…
-        </p>
-      ) : null}
-
-      {state.phase === "denied" ? (
-        <CatalogDenied message="No tenés permiso para consultar los clientes." />
-      ) : null}
-
-      {state.phase === "invalid" ? (
-        <CatalogFormAlert message="El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." />
-      ) : null}
-
-      {state.phase === "not-found" ? (
-        <p
-          role="status"
-          className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground"
-        >
-          No encontramos el listado de clientes.
-        </p>
-      ) : null}
-
-      {state.phase === "error" ? (
-        <CatalogRetry
-          message="No pudimos cargar los clientes. Intentá nuevamente."
-          onRetry={handleRetry}
+      <div className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground">
+        <ListFilters
+          idPrefix="customer"
+          label="Filtrar clientes"
+          searchLabel="Buscar clientes"
+          archivedLabel="Incluir archivados"
+          query={queryInput}
+          includeArchived={includeArchivedInput}
+          onQueryChange={setQueryInput}
+          onIncludeArchivedChange={setIncludeArchivedInput}
+          onSubmit={handleSearch}
+          onClear={handleClear}
         />
-      ) : null}
 
-      {state.phase === "ready" && state.customers.length === 0 ? (
-        <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-          {filtered
-            ? "No encontramos clientes con esos criterios."
-            : "Todavía no hay clientes registrados."}
-        </p>
-      ) : null}
+        {state.phase === "loading" ? (
+          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+            Cargando clientes…
+          </p>
+        ) : null}
 
-      {state.phase === "ready" && state.customers.length > 0 ? (
-        <ul className="divide-y overflow-hidden rounded-xl border bg-card text-card-foreground">
-          {state.customers.map((customer) => (
-            <li
-              key={customer.id}
-              className="flex flex-wrap items-start justify-between gap-3 px-4 py-4"
-            >
-              <div className="min-w-0 space-y-1">
-                <Link
-                  href={`/clientes/${customer.id}`}
-                  className="font-medium underline-offset-4 hover:underline"
-                >
-                  {customer.name}
-                </Link>
-                <p className="text-sm text-muted-foreground">
-                  {customerTypeLabel(customer.type)} · {customerTaxIdLabel(customer)}
-                  {customer.phone ? ` · ${customer.phone}` : ""}
-                </p>
-              </div>
-              {customer.archivedAt !== null ? (
-                <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-                  Archivado
-                </span>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+        {state.phase === "denied" ? (
+          <CatalogDenied message="No tenés permiso para consultar los clientes." />
+        ) : null}
+
+        {state.phase === "invalid" ? (
+          <CatalogFormAlert message="El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." />
+        ) : null}
+
+        {state.phase === "not-found" ? (
+          <p
+            role="status"
+            className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground"
+          >
+            No encontramos el listado de clientes.
+          </p>
+        ) : null}
+
+        {state.phase === "error" ? (
+          <CatalogRetry
+            message="No pudimos cargar los clientes. Intentá nuevamente."
+            onRetry={handleRetry}
+          />
+        ) : null}
+
+        {state.phase === "ready" && state.customers.length === 0 ? (
+          <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+            {filtered
+              ? "No encontramos clientes con esos criterios."
+              : "Todavía no hay clientes registrados."}
+          </p>
+        ) : null}
+
+        {state.phase === "ready" && state.customers.length > 0 ? (
+          <DataTable
+            label="Listado de clientes"
+            className="min-w-2xl"
+            columns={[
+              { label: "Cliente" },
+              { label: "Tipo" },
+              { label: "Identificación fiscal" },
+              { label: "Teléfono" },
+              { label: "Estado" },
+            ]}
+          >
+            {state.customers.map((customer) => (
+              <tr key={customer.id}>
+                <DataTableTitle icon={<User />}>
+                  <Link
+                    href={`/clientes/${customer.id}`}
+                    className="underline-offset-4 hover:underline"
+                  >
+                    {customer.name}
+                  </Link>
+                </DataTableTitle>
+                <DataTableCell>{customerTypeLabel(customer.type)}</DataTableCell>
+                <DataTableCell>{customerTaxIdLabel(customer)}</DataTableCell>
+                <DataTableCell>{customer.phone ? customer.phone : "—"}</DataTableCell>
+                <DataTableCell>
+                  {customer.archivedAt !== null ? (
+                    <StatusBadge tone="neutral">Archivado</StatusBadge>
+                  ) : (
+                    <StatusBadge tone="success">Activo</StatusBadge>
+                  )}
+                </DataTableCell>
+              </tr>
+            ))}
+          </DataTable>
+        ) : null}
+      </div>
     </section>
   );
 }

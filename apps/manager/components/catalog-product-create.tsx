@@ -109,7 +109,7 @@ export function CatalogProductCreate() {
             aria-invalid={errors.name ? "true" : undefined}
             aria-describedby={errors.name ? "product-name-error" : undefined}
             onChange={(event) => setName(event.target.value)}
-            className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
+            className="h-11 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
           />
           {errors.name ? (
             <p id="product-name-error" role="alert" className="text-sm text-destructive">

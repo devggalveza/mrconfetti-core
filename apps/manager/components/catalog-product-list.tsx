@@ -2,9 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Package, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CatalogDenied, CatalogFormAlert, CatalogRetry } from "@/components/catalog-states";
+import { DataTable, DataTableCell, DataTableTitle } from "@/components/data-table";
+import { ListFilters } from "@/components/list-filters";
 import { useStaffProfile } from "@/components/manager-access-guard";
+import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   listCatalogProducts,
@@ -210,157 +214,131 @@ export function CatalogProductList() {
           Catálogo
         </h1>
         {canManage ? (
-          <Link href="/catalogo/nuevo" className={buttonVariants({ size: "sm" })}>
+          <Link href="/catalogo/nuevo" className={buttonVariants()}>
+            <Plus aria-hidden="true" />
             Nuevo producto
           </Link>
         ) : null}
       </div>
 
-      <form
-        aria-label="Filtrar catálogo"
-        className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4 text-card-foreground"
-        onSubmit={handleSearch}
-      >
-        <div className="min-w-56 flex-1 space-y-2">
-          <label htmlFor="catalog-search" className="text-sm font-medium">
-            Buscar productos
-          </label>
-          <input
-            id="catalog-search"
-            name="query"
-            type="search"
-            autoComplete="off"
-            value={queryInput}
-            onChange={(event) => setQueryInput(event.target.value)}
-            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          />
-        </div>
-        <div className="flex items-center gap-2 pb-2">
-          <input
-            id="catalog-include-archived"
-            name="includeArchived"
-            type="checkbox"
-            checked={includeArchivedInput}
-            onChange={(event) => setIncludeArchivedInput(event.target.checked)}
-            className="size-4 rounded border border-input accent-primary"
-          />
-          <label htmlFor="catalog-include-archived" className="text-sm font-medium">
-            Mostrar archivados
-          </label>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="submit"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            Buscar
-          </button>
-          <button
-            type="button"
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-            onClick={handleClear}
-          >
-            Limpiar
-          </button>
-        </div>
-      </form>
-
-      {state.phase === "loading" ? (
-        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-          Cargando catálogo…
-        </p>
-      ) : null}
-
-      {state.phase === "denied" ? (
-        <CatalogDenied message="No tenés permiso para consultar el catálogo." />
-      ) : null}
-
-      {state.phase === "invalid" ? (
-        <CatalogFormAlert message="El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." />
-      ) : null}
-
-      {state.phase === "error" ? (
-        <CatalogRetry
-          message="No pudimos cargar el catálogo. Intentá nuevamente."
-          onRetry={handleRetry}
+      <div className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground">
+        <ListFilters
+          idPrefix="catalog"
+          label="Filtrar catálogo"
+          searchLabel="Buscar productos"
+          archivedLabel="Mostrar archivados"
+          query={queryInput}
+          includeArchived={includeArchivedInput}
+          onQueryChange={setQueryInput}
+          onIncludeArchivedChange={setIncludeArchivedInput}
+          onSubmit={handleSearch}
+          onClear={handleClear}
         />
-      ) : null}
 
-      {state.phase === "ready" && state.products.length === 0 ? (
-        <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-          {filtered
-            ? "No encontramos productos con esos criterios."
-            : "Todavía no hay productos en el catálogo."}
-        </p>
-      ) : null}
+        {state.phase === "loading" ? (
+          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+            Cargando catálogo…
+          </p>
+        ) : null}
 
-      {state.phase === "ready" && state.products.length > 0 ? (
-        <ul className="divide-y overflow-hidden rounded-xl border bg-card text-card-foreground">
-          {state.products.map((product) => {
-            const presentationCount = product.variants.reduce(
-              (total, variant) => total + variant.presentations.length,
-              0,
-            );
-            return (
-              <li
-                key={product.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-4"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/catalogo/${product.id}`}
-                      className="font-medium underline-offset-4 hover:underline"
-                    >
-                      {product.name}
-                    </Link>
-                    {product.archivedAt !== null ? (
-                      <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-                        Archivado
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {product.variants.length} variantes · {presentationCount} presentaciones
-                  </p>
-                </div>
-                {canManage ? (
+        {state.phase === "denied" ? (
+          <CatalogDenied message="No tenés permiso para consultar el catálogo." />
+        ) : null}
+
+        {state.phase === "invalid" ? (
+          <CatalogFormAlert message="El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." />
+        ) : null}
+
+        {state.phase === "error" ? (
+          <CatalogRetry
+            message="No pudimos cargar el catálogo. Intentá nuevamente."
+            onRetry={handleRetry}
+          />
+        ) : null}
+
+        {state.phase === "ready" && state.products.length === 0 ? (
+          <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+            {filtered
+              ? "No encontramos productos con esos criterios."
+              : "Todavía no hay productos en el catálogo."}
+          </p>
+        ) : null}
+
+        {state.phase === "ready" && state.products.length > 0 ? (
+          <DataTable
+            label="Productos del catálogo"
+            className="min-w-2xl"
+            columns={[
+              { label: "Producto" },
+              { label: "Variantes", align: "end" },
+              { label: "Presentaciones", align: "end" },
+              { label: "Estado" },
+              ...(canManage ? [{ label: "Acción", align: "end" as const }] : []),
+            ]}
+          >
+            {state.products.map((product) => (
+              <tr key={product.id}>
+                <DataTableTitle icon={<Package />}>
                   <Link
                     href={`/catalogo/${product.id}`}
-                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                    className="underline-offset-4 hover:underline"
                   >
-                    Editar
+                    {product.name}
                   </Link>
+                </DataTableTitle>
+                <DataTableCell align="end">{product.variants.length}</DataTableCell>
+                <DataTableCell align="end">
+                  {product.variants.reduce(
+                    (total, variant) => total + variant.presentations.length,
+                    0,
+                  )}
+                </DataTableCell>
+                <DataTableCell>
+                  {product.archivedAt !== null ? (
+                    <StatusBadge tone="neutral">Archivado</StatusBadge>
+                  ) : (
+                    <StatusBadge tone="success">Activo</StatusBadge>
+                  )}
+                </DataTableCell>
+                {canManage ? (
+                  <DataTableCell align="end">
+                    <Link
+                      href={`/catalogo/${product.id}`}
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                    >
+                      Editar
+                    </Link>
+                  </DataTableCell>
                 ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
+              </tr>
+            ))}
+          </DataTable>
+        ) : null}
 
-      {state.phase === "ready" && state.products.length > 0 && !state.end ? (
-        loadMoreState === "failed" ? (
-          <CatalogRetry
-            message="No pudimos cargar más productos. Intentá nuevamente."
-            onRetry={() => {
-              void handleLoadMore();
-            }}
-          />
-        ) : (
-          <div className="flex justify-center">
-            <button
-              type="button"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              disabled={loadMoreState === "pending"}
-              onClick={() => {
+        {state.phase === "ready" && state.products.length > 0 && !state.end ? (
+          loadMoreState === "failed" ? (
+            <CatalogRetry
+              message="No pudimos cargar más productos. Intentá nuevamente."
+              onRetry={() => {
                 void handleLoadMore();
               }}
-            >
-              {loadMoreState === "pending" ? "Cargando más…" : "Cargar más"}
-            </button>
-          </div>
-        )
-      ) : null}
+            />
+          ) : (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                disabled={loadMoreState === "pending"}
+                onClick={() => {
+                  void handleLoadMore();
+                }}
+              >
+                {loadMoreState === "pending" ? "Cargando más…" : "Cargar más"}
+              </button>
+            </div>
+          )
+        ) : null}
+      </div>
     </section>
   );
 }

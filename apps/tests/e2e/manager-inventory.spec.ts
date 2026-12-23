@@ -187,9 +187,19 @@ test("lists presentations from the inventory endpoint without actions or cost", 
   await expect(
     page.getByText("Talla: #5 · Color: Rojo · Diseño: Liso · Material: Látex"),
   ).toBeVisible();
-  await expect(page.getByText(/Existencia: 8/)).toBeVisible();
-  await expect(page.getByText(/Reservado: 2/)).toBeVisible();
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  const stockRow = page.getByRole("row", { name: /Globo metálico/ });
+  await expect(page.getByRole("columnheader")).toHaveText([
+    "Producto",
+    "Empaque",
+    "Existencia",
+    "Reservado",
+    "Disponible",
+    "Estado",
+  ]);
+  await expect(stockRow.getByRole("cell").nth(1)).toHaveText("8");
+  await expect(stockRow.getByRole("cell").nth(2)).toHaveText("2");
+  await expect(stockRow.getByRole("cell").nth(3)).toHaveText("6");
+  await expect(stockRow.getByRole("cell").nth(4)).toHaveText("Con disponible");
   await expect(page.getByRole("link", { name: "Registrar movimiento" })).toHaveCount(0);
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
   const requests = await inventoryListRequests(page);
@@ -371,7 +381,7 @@ test("shows archived presentations marked only with Mostrar archivados", async (
   await page.getByLabel("Mostrar archivados").check();
   await page.getByRole("button", { name: "Buscar" }).click();
   for (const name of ["Producto archivado", "Variante archivada", "Presentación archivada"]) {
-    const row = page.locator("li", { hasText: name });
+    const row = page.getByRole("row").filter({ hasText: name });
     await expect(row).toBeVisible();
     await expect(row.getByText("Archivado", { exact: true })).toBeVisible();
     await expect(row.getByRole("link", { name: "Registrar movimiento" })).toHaveCount(0);

@@ -69,7 +69,7 @@ export default function LoginPage() {
               disabled={!mounted}
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              className="mt-2 h-11 w-full rounded-lg border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="mt-2 h-11 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             />
           </div>
           <div>
@@ -85,7 +85,7 @@ export default function LoginPage() {
               disabled={!mounted}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              className="mt-2 h-11 w-full rounded-lg border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="mt-2 h-11 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             />
           </div>
           {message ? (
