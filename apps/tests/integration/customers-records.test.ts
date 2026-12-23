@@ -644,7 +644,7 @@ describe("customers write transaction contract", () => {
   it("maps lock conflicts to concurrency conflicts", async () => {
     const database = await openDatabase();
     const blocker = database.open(1);
-    await blocker.execute("BEGIN IMMEDIATE");
+    const blockerTransaction = await blocker.transaction();
     try {
       await expectCode(
         createCustomer(database.db, {
@@ -656,7 +656,7 @@ describe("customers write transaction contract", () => {
         "CONCURRENCY_CONFLICT",
       );
     } finally {
-      await blocker.execute("ROLLBACK");
+      await blockerTransaction.rollback();
       blocker.close();
     }
     const rows = await listCustomers(database.db, { includeArchived: true });
