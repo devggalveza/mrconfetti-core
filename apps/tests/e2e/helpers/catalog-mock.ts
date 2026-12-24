@@ -68,6 +68,7 @@ export type MockCatalogOptions = {
   staffFailures?: number[];
   sessionGate?: Promise<void>;
   stallCreate?: boolean;
+  listGates?: (Promise<void> | undefined)[];
   productGetGates?: (Promise<void> | undefined)[];
   presentationsWithStockMovements?: string[];
 };
@@ -294,6 +295,7 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
   };
   const includeCost = profile.capabilities.includes("costs:read");
   const staffFailures = [...(options.staffFailures ?? [])];
+  const listGates = [...(options.listGates ?? [])];
   const productGetGates = [...(options.productGetGates ?? [])];
   let sequence = products.length + 10;
 
@@ -443,11 +445,14 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         return needle.length === 0 || item.name.toLowerCase().includes(needle);
       });
       const page = limit === null ? filtered : filtered.slice(0, limit);
-      await fulfillJson(
-        route,
-        200,
-        page.map((item) => projectProductForListing(item, includeCost, includeArchived)),
+      const payload = page.map((item) =>
+        projectProductForListing(item, includeCost, includeArchived),
       );
+      const gate = listGates.shift();
+      if (gate) {
+        await gate;
+      }
+      await fulfillJson(route, 200, payload);
       return;
     }
 

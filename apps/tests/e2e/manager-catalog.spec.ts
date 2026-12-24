@@ -290,6 +290,25 @@ test("lists products for administration and shows the create action", async ({ p
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
 });
 
+test("matches the Nuevo producto action size to Crear producto", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN });
+
+  await page.goto("/catalogo");
+  const listAction = page.getByRole("link", { name: "Nuevo producto" });
+  await expect(listAction).toBeVisible();
+  const listBox = await listAction.boundingBox();
+
+  await page.goto("/catalogo/nuevo");
+  const createAction = page.getByRole("button", { name: "Crear producto" });
+  await expect(createAction).toBeVisible();
+  const createBox = await createAction.boundingBox();
+
+  expect(listBox).not.toBeNull();
+  expect(createBox).not.toBeNull();
+  expect(listBox?.height).toBe(createBox?.height);
+  expect(listBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+});
+
 test("shows a retryable error on transient catalog list failure", async ({ page }) => {
   await openCatalogApi(page, {
     profile: SALES,
@@ -1485,35 +1504,37 @@ test("allows editing only Se vende completo when the presentation has stock move
   );
 });
 
-test("searches catalog products, validates the query and shows filtered empty state", async ({ page }) => {
+test("searches catalog products after debounced typing without search or clear buttons", async ({ page }) => {
   const api = await openCatalogApi(page, { profile: SALES, products: listingSeed() });
 
   await page.goto("/catalogo");
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Producto archivado" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Buscar" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Limpiar" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Cargar más" })).toHaveCount(0);
+  await expect(page.getByLabel("Mostrar archivados")).toBeVisible();
 
   const initialRequests = await catalogListRequests(page);
   expect(initialRequests).toHaveLength(1);
   const initialUrl = new URL(initialRequests[0]?.url ?? "");
-  expect(initialUrl.searchParams.get("limit")).toBe("20");
+  expect(initialUrl.searchParams.get("limit")).toBe("21");
   expect(initialUrl.searchParams.has("query")).toBe(false);
   expect(initialUrl.searchParams.has("includeArchived")).toBe(false);
 
-  await page.getByLabel("Buscar productos").fill("serpentina");
-  await page.getByRole("button", { name: "Buscar" }).click();
+  await page.getByLabel("Buscar productos").pressSequentially("serp", { delay: 20 });
   await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
-  const searchRequests = await catalogListRequests(page);
-  const searchUrl = new URL(searchRequests[searchRequests.length - 1]?.url ?? "");
-  expect(searchUrl.searchParams.get("query")).toBe("serpentina");
-  expect(searchUrl.searchParams.get("limit")).toBe("20");
-  expect(page.url()).not.toContain("serpentina");
+  const searchRequests = (await catalogListRequests(page)).slice(initialRequests.length);
+  expect(searchRequests).toHaveLength(1);
+  const searchUrl = new URL(searchRequests[0]?.url ?? "");
+  expect(searchUrl.searchParams.get("query")).toBe("serp");
+  expect(searchUrl.searchParams.get("limit")).toBe("21");
+  expect(page.url()).not.toContain("serp");
 
   const beforeInvalid = (await catalogListRequests(page)).length;
   await page.getByLabel("Buscar productos").fill("x".repeat(101));
-  await page.getByRole("button", { name: "Buscar" }).click();
   await expect(
     page
       .getByRole("alert")
@@ -1523,7 +1544,6 @@ test("searches catalog products, validates the query and shows filtered empty st
   expect((await catalogListRequests(page)).length).toBe(beforeInvalid);
 
   await page.getByLabel("Buscar productos").fill("No existe");
-  await page.getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByText("No encontramos productos con esos criterios.")).toBeVisible();
   expect(api.products).toHaveLength(3);
 });
@@ -1541,56 +1561,211 @@ test("maps a catalog list 400 to inline invalid correction without retry", async
   await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
 
   await page.getByLabel("Buscar productos").fill("Globo");
-  await page.getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
 });
 
-test("shows archived products only with Mostrar archivados", async ({ page }) => {
+test("shows archived products immediately with Mostrar archivados", async ({ page }) => {
   await openCatalogApi(page, { profile: SALES, products: listingSeed() });
 
   await page.goto("/catalogo");
   await expect(page.getByRole("link", { name: "Producto archivado" })).toHaveCount(0);
 
   await page.getByLabel("Mostrar archivados").check();
-  await page.getByRole("button", { name: "Buscar" }).click();
   const archivedRow = page.getByRole("row").filter({ hasText: "Producto archivado" });
   await expect(archivedRow).toBeVisible();
   await expect(archivedRow.getByText("Archivado", { exact: true })).toBeVisible();
   const requests = await catalogListRequests(page);
   const archivedUrl = new URL(requests[requests.length - 1]?.url ?? "");
   expect(archivedUrl.searchParams.get("includeArchived")).toBe("true");
-  expect(archivedUrl.searchParams.get("limit")).toBe("20");
+  expect(archivedUrl.searchParams.get("limit")).toBe("21");
+  expect(archivedUrl.searchParams.has("after")).toBe(false);
 
-  await page.getByRole("button", { name: "Limpiar" }).click();
+  await page.getByLabel("Mostrar archivados").uncheck();
   await expect(page.getByLabel("Mostrar archivados")).not.toBeChecked();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Producto archivado" })).toHaveCount(0);
+  const afterUncheck = await catalogListRequests(page);
+  const lastUrl = new URL(afterUncheck[afterUncheck.length - 1]?.url ?? "");
+  expect(lastUrl.searchParams.has("includeArchived")).toBe(false);
 });
 
-test("loads catalog pages with limit and after until a short page", async ({ page }) => {
-  await openCatalogApi(page, { profile: SALES, products: manyProducts(21) });
+test("shows an accessible skeleton while the catalog list loads", async ({ page }) => {
+  const gate = deferred();
+  await openCatalogApi(page, { profile: SALES, listGates: [gate.promise] });
+  const listRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      new URL(request.url()).pathname === "/api/catalog/products",
+  );
 
   await page.goto("/catalogo");
+  await listRequest;
+  const status = page.getByRole("status", { name: "Cargando catálogo" });
+  await expect(status).toBeVisible();
+  await expect(status).toHaveAttribute("aria-busy", "true");
+  await expect(status.locator("[aria-hidden=\"true\"]")).not.toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
+
+  gate.resolve();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(status).toHaveCount(0);
+});
+
+test("shows the skeleton while a debounced search is loading", async ({ page }) => {
+  const gate = deferred();
+  await openCatalogApi(page, {
+    profile: SALES,
+    products: listingSeed(),
+    listGates: [undefined, gate.promise],
+  });
+
+  await page.goto("/catalogo");
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await page.getByLabel("Buscar productos").fill("serpentina");
+  const status = page.getByRole("status", { name: "Cargando catálogo" });
+  await expect(status).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
+
+  gate.resolve();
+  await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
+  await expect(status).toHaveCount(0);
+});
+
+test("paginates with a cursor stack using lookahead rows and Anterior and Siguiente", async ({ page }) => {
+  await openCatalogApi(page, { profile: SALES, products: manyProducts(45) });
+
+  await page.goto("/catalogo");
+  const nav = page.getByRole("navigation", { name: "Paginación del catálogo" });
   await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Producto 20", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Cargar más" })).toBeVisible();
+  await expect(nav.getByText("Página 1", { exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Anterior" })).toBeDisabled();
+  await expect(nav.getByRole("button", { name: "Siguiente" })).toBeEnabled();
 
-  await page.getByRole("button", { name: "Cargar más" }).click();
+  await nav.getByRole("button", { name: "Siguiente" }).click();
   await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Cargar más" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Producto 40", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto 41", exact: true })).toHaveCount(0);
+  await expect(nav.getByText("Página 2", { exact: true })).toBeVisible();
+
+  await nav.getByRole("button", { name: "Siguiente" }).click();
+  await expect(page.getByRole("link", { name: "Producto 41", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto 45", exact: true })).toBeVisible();
+  await expect(nav.getByText("Página 3", { exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+
+  await nav.getByRole("button", { name: "Anterior" }).click();
+  await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeVisible();
+  await expect(nav.getByText("Página 2", { exact: true })).toBeVisible();
+
+  await nav.getByRole("button", { name: "Anterior" }).click();
+  await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toBeVisible();
+  await expect(nav.getByText("Página 1", { exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Anterior" })).toBeDisabled();
 
   const requests = await catalogListRequests(page);
-  expect(requests).toHaveLength(2);
-  const firstUrl = new URL(requests[0]?.url ?? "");
-  const secondUrl = new URL(requests[1]?.url ?? "");
-  expect(firstUrl.searchParams.get("limit")).toBe("20");
-  expect(firstUrl.searchParams.has("after")).toBe(false);
-  expect(secondUrl.searchParams.get("limit")).toBe("20");
-  expect(secondUrl.searchParams.get("after")).toBe("product-20");
+  expect(requests).toHaveLength(5);
+  const afters = requests.map((request) => new URL(request.url).searchParams.get("after"));
+  const limits = requests.map((request) => new URL(request.url).searchParams.get("limit"));
+  expect(afters).toEqual([null, "product-20", "product-40", "product-20", null]);
+  expect(limits).toEqual(["21", "21", "21", "21", "21"]);
 });
 
-test("retries a catalog page after a 409 conflict", async ({ page }) => {
+test("offers 10, 20 and 50 page sizes and resets the cursor on size change", async ({ page }) => {
+  await openCatalogApi(page, { profile: SALES, products: manyProducts(25) });
+
+  await page.goto("/catalogo");
+  const sizeSelect = page.getByLabel("Productos por página");
+  await expect(sizeSelect).toHaveValue("20");
+  await expect(sizeSelect.locator("option")).toHaveText(["10", "20", "50"]);
+  const nav = page.getByRole("navigation", { name: "Paginación del catálogo" });
+  await nav.getByRole("button", { name: "Siguiente" }).click();
+  await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeVisible();
+  await expect(nav.getByText("Página 2", { exact: true })).toBeVisible();
+
+  await sizeSelect.selectOption("10");
+  await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto 10", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto 11", exact: true })).toHaveCount(0);
+  await expect(nav.getByText("Página 1", { exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Anterior" })).toBeDisabled();
+  const resized = await catalogListRequests(page);
+  const resizedUrl = new URL(resized[resized.length - 1]?.url ?? "");
+  expect(resizedUrl.searchParams.get("limit")).toBe("11");
+  expect(resizedUrl.searchParams.has("after")).toBe(false);
+
+  await nav.getByRole("button", { name: "Siguiente" }).click();
+  await expect(page.getByRole("link", { name: "Producto 11", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto 20", exact: true })).toBeVisible();
+  const pageTwoSmall = await catalogListRequests(page);
+  expect(new URL(pageTwoSmall[pageTwoSmall.length - 1]?.url ?? "").searchParams.get("after")).toBe("product-10");
+
+  await sizeSelect.selectOption("50");
+  await expect(nav.getByText("Página 1", { exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+  const resizedFifty = await catalogListRequests(page);
+  const urlFifty = new URL(resizedFifty[resizedFifty.length - 1]?.url ?? "");
+  expect(urlFifty.searchParams.get("limit")).toBe("51");
+  expect(urlFifty.searchParams.has("after")).toBe(false);
+});
+
+test("resets the cursor stack when the search filter changes", async ({ page }) => {
+  await openCatalogApi(page, { profile: SALES, products: manyProducts(25) });
+
+  await page.goto("/catalogo");
+  const nav = page.getByRole("navigation", { name: "Paginación del catálogo" });
+  await nav.getByRole("button", { name: "Siguiente" }).click();
+  await expect(nav.getByText("Página 2", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Buscar productos").fill("Producto 1");
+  await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto 10", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toHaveCount(0);
+  await expect(nav.getByText("Página 1", { exact: true })).toBeVisible();
+  const requests = await catalogListRequests(page);
+  const lastUrl = new URL(requests[requests.length - 1]?.url ?? "");
+  expect(lastUrl.searchParams.get("query")).toBe("Producto 1");
+  expect(lastUrl.searchParams.get("limit")).toBe("21");
+  expect(lastUrl.searchParams.has("after")).toBe(false);
+});
+
+test("ignores stale catalog list responses when a newer search wins", async ({ page }) => {
+  const staleGate = deferred();
+  await openCatalogApi(page, {
+    profile: SALES,
+    products: listingSeed(),
+    listGates: [undefined, staleGate.promise, undefined],
+  });
+
+  await page.goto("/catalogo");
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+
+  const staleRequest = page.waitForRequest((request) => {
+    if (request.method() !== "GET") {
+      return false;
+    }
+    const url = new URL(request.url());
+    return url.pathname === "/api/catalog/products" && url.searchParams.get("query") === "glob";
+  });
+  await page.getByLabel("Buscar productos").fill("glob");
+  await staleRequest;
+
+  await page.getByLabel("Buscar productos").fill("serpentina");
+  await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
+
+  const staleResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/catalog/products" && url.searchParams.get("query") === "glob";
+  });
+  staleGate.resolve();
+  await staleResponse;
+
+  await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
+});
+
+test("retries a failed catalog page with the same cursor", async ({ page }) => {
   await openCatalogApi(page, {
     profile: SALES,
     products: manyProducts(21),
@@ -1599,18 +1774,20 @@ test("retries a catalog page after a 409 conflict", async ({ page }) => {
 
   await page.goto("/catalogo");
   await expect(page.getByRole("link", { name: "Producto 20", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Cargar más" }).click();
+  const nav = page.getByRole("navigation", { name: "Paginación del catálogo" });
+  await nav.getByRole("button", { name: "Siguiente" }).click();
   const alert = page
     .getByRole("alert")
-    .filter({ hasText: "No pudimos cargar más productos. Intentá nuevamente." });
+    .filter({ hasText: "No pudimos cargar el catálogo. Intentá nuevamente." });
   await expect(alert).toBeVisible();
-  await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toBeVisible();
 
   await alert.getByRole("button", { name: "Reintentar" }).click();
   await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Cargar más" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toHaveCount(0);
+  await expect(nav.getByText("Página 2", { exact: true })).toBeVisible();
   const requests = await catalogListRequests(page);
   expect(requests).toHaveLength(3);
   expect(new URL(requests[1]?.url ?? "").searchParams.get("after")).toBe("product-20");
   expect(new URL(requests[2]?.url ?? "").searchParams.get("after")).toBe("product-20");
+  expect(new URL(requests[2]?.url ?? "").searchParams.get("limit")).toBe("21");
 });
