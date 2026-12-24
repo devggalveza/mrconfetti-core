@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { API_BASE, signInWithEmail, type SignInOutcome } from "@/lib/server-api";
 
@@ -54,9 +55,13 @@ function LoginPage() {
         className="w-full max-w-md rounded-2xl border bg-card p-6 text-card-foreground shadow-sm sm:p-8"
       >
         <p className="text-sm font-medium text-muted-foreground">MrConfetti Manager</p>
-        <h1 id="login-title" className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-          Iniciar sesión
-        </h1>
+        <PageHeader
+          className="mt-2"
+          title="Iniciar sesión"
+          titleId="login-title"
+          description="Ingresá con tu cuenta del personal para acceder al Manager."
+          breadcrumb={[{ label: "Iniciar sesión" }]}
+        />
         <form className="mt-6 space-y-5" onSubmit={handleSubmit}>
           <div>
             <label htmlFor="email" className="text-sm font-medium">

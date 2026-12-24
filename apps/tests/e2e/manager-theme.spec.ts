@@ -52,7 +52,7 @@ test("opens the navigation as a dialog on narrow screens", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/inventario");
   await expect(page.getByRole("heading", { name: "Inventario", level: 1 })).toBeVisible();
-  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Navegación principal" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Abrir menú" }).click();
   const menu = page.getByRole("dialog", { name: "Menú" });

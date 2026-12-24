@@ -1,9 +1,10 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import { InventoryMovementForm } from "@/components/inventory-movement-form";
 import { InventoryMovementHistory } from "@/components/inventory-movement-history";
 import { useStaffProfile } from "@/components/manager-access-guard";
+import { PageHeader } from "@/components/page-header";
 import { formatQuetzales, getCatalogProduct, presentationCost } from "@/lib/catalog-api";
 import {
   getInventoryStock,
@@ -174,15 +175,28 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
       stockState.stock.variantArchivedAt !== null ||
       stockState.stock.productArchivedAt !== null);
 
+  const stock = stockState.phase === "ready" ? stockState.stock : null;
+  const title = stock ? stock.productName : "Presentación";
+
   return (
     <section aria-labelledby="inventory-presentation-title" className="space-y-6">
-      <Link
-        to="/inventario"
-        activeOptions={{ exact: true }}
-        className="text-sm text-muted-foreground underline-offset-4 hover:underline"
-      >
-        Volver al inventario
-      </Link>
+      <PageHeader
+        title={title}
+        titleId="inventory-presentation-title"
+        description="Consultá el stock y registrá movimientos de esta presentación."
+        breadcrumb={[
+          { label: "Inicio", to: "/" },
+          { label: "Inventario", to: "/inventario" },
+          { label: title },
+        ]}
+        badge={
+          archived ? (
+            <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+              Archivado
+            </span>
+          ) : undefined
+        }
+      />
 
       {stockState.phase === "loading" ? (
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
@@ -228,17 +242,7 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
       {stockState.phase === "ready" ? (
         <>
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 id="inventory-presentation-title" className="text-2xl font-semibold tracking-tight">
-                {stockState.stock.productName}
-              </h1>
-              {archived ? (
-                <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-                  Archivado
-                </span>
-              ) : null}
-            </div>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               {variantLabel(stockState.stock)} ·{" "}
               {packagingTypeLabel(stockState.stock.packagingType)} ·{" "}
               {stockState.stock.unitsPerPresentation} unidades

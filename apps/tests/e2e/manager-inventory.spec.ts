@@ -166,7 +166,7 @@ test("shows inventory navigation only for stock capabilities", async ({ page }) 
   await openInventoryApi(page, { profile: ADMIN });
   await page.goto("/");
 
-  const nav = page.getByRole("navigation");
+  const nav = page.getByRole("navigation", { name: "Navegación principal" });
   await expect(nav.getByRole("link", { name: "Catálogo" })).toHaveAttribute("href", "/catalogo");
   await expect(nav.getByRole("link", { name: "Inventario" })).toHaveAttribute("href", "/inventario");
   await expect(page.getByRole("link", { name: "Mi perfil" })).toHaveAttribute("href", "/perfil");
@@ -179,7 +179,7 @@ test("lists presentations from the inventory endpoint without actions or cost", 
   await page.goto("/inventario");
 
   await expect(page.getByRole("heading", { name: "Inventario" })).toBeVisible();
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Inventario" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Navegación principal" }).getByRole("link", { name: "Inventario" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveAttribute(
     "href",
     "/inventario/presentation-1",
@@ -264,7 +264,7 @@ test("denies direct inventory access for fulfillment and hides its navigation en
   await openInventoryApi(page, { profile: FULFILLMENT });
 
   await page.goto("/");
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Inventario" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Navegación principal" }).getByRole("link", { name: "Inventario" })).toHaveCount(0);
 
   await page.goto("/inventario");
   await expect(page.getByRole("heading", { name: "Inventario" })).toBeVisible();
@@ -574,7 +574,9 @@ test("shows newest-first movement history with all kinds and no staff data", asy
 
   await page.goto("/inventario/presentation-1");
   await expect(page.getByRole("heading", { name: "Historial de movimientos" })).toBeVisible();
-  const items = page.locator("ol li");
+  const items = page
+    .getByRole("region", { name: "Historial de movimientos" })
+    .locator("ol li");
   await expect(items).toHaveCount(4);
   await expect(items.nth(0)).toContainText("Liberación de reserva");
   await expect(items.nth(0)).toContainText("Reservado -1");
@@ -607,7 +609,9 @@ test("loads more movement history pages with limit and after", async ({ page }) 
   await openInventoryApi(page, { profile: SALES, initialMovements });
 
   await page.goto("/inventario/presentation-1");
-  const items = page.locator("ol li");
+  const items = page
+    .getByRole("region", { name: "Historial de movimientos" })
+    .locator("ol li");
   await expect(items).toHaveCount(20);
   await expect(items.nth(0)).toContainText("Motivo 21");
   await expect(items.nth(19)).toContainText("Motivo 2");
@@ -695,7 +699,9 @@ test("keeps the newest movement history when refresh responses resolve out of or
   await expect(page.getByText("Movimiento registrado.")).toBeVisible();
 
   secondRefresh.resolve();
-  const items = page.locator("ol li");
+  const items = page
+    .getByRole("region", { name: "Historial de movimientos" })
+    .locator("ol li");
   await expect(items).toHaveCount(2);
   await expect(items.nth(0)).toContainText("+2");
   await expect(items.nth(1)).toContainText("+1");

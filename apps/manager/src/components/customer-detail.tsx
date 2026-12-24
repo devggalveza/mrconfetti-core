@@ -1,10 +1,11 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import { CustomerAddresses } from "@/components/customer-addresses";
 import { CustomerArchiveAction } from "@/components/customer-archive-action";
 import { CustomerEditForm } from "@/components/customer-edit-form";
 import { useStaffProfile } from "@/components/manager-access-guard";
+import { PageHeader } from "@/components/page-header";
 import {
   customerTaxIdLabel,
   customerTypeLabel,
@@ -123,15 +124,28 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
     setRefreshState("idle");
   }
 
+  const customer = state.phase === "ready" ? state.customer : null;
+  const title = customer ? customer.name : "Cliente";
+
   return (
     <section aria-labelledby="customer-title" className="space-y-6">
-      <Link
-        to="/clientes"
-        activeOptions={{ exact: true }}
-        className="text-sm text-muted-foreground underline-offset-4 hover:underline"
-      >
-        Volver a los clientes
-      </Link>
+      <PageHeader
+        title={title}
+        titleId="customer-title"
+        description="Consultá y editá los datos y direcciones del cliente."
+        breadcrumb={[
+          { label: "Inicio", to: "/" },
+          { label: "Clientes", to: "/clientes" },
+          { label: title },
+        ]}
+        badge={
+          customer && customer.archivedAt !== null ? (
+            <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+              Archivado
+            </span>
+          ) : undefined
+        }
+      />
 
       {state.phase === "loading" ? (
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
@@ -174,17 +188,6 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
 
       {state.phase === "ready" ? (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 id="customer-title" className="text-2xl font-semibold tracking-tight">
-              {state.customer.name}
-            </h1>
-            {state.customer.archivedAt !== null ? (
-              <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-                Archivado
-              </span>
-            ) : null}
-          </div>
-
           {state.customer.archivedAt !== null ? (
             <p
               role="status"

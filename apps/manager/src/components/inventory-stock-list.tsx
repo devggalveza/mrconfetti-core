@@ -6,6 +6,7 @@ import { DataTable, DataTableCell, DataTableTitle } from "@/components/data-tabl
 import { InventoryStockSummary } from "@/components/inventory-stock-summary";
 import { ListFilters } from "@/components/list-filters";
 import { useStaffProfile } from "@/components/manager-access-guard";
+import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -209,11 +210,12 @@ export function InventoryStockList() {
 
   return (
     <section aria-labelledby="inventory-title" className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 id="inventory-title" className="text-2xl font-semibold tracking-tight">
-          Inventario
-        </h1>
-      </div>
+      <PageHeader
+        title="Inventario"
+        titleId="inventory-title"
+        description="Consultá existencias y movimientos por presentación."
+        breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Inventario" }]}
+      />
 
       {state.phase === "ready" && state.rows.length > 0 ? (
         <InventoryStockSummary rows={state.rows} />

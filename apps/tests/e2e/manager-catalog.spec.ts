@@ -236,7 +236,7 @@ test("shows catalog navigation only for capabilities and keeps profile and sign-
 
   await page.goto("/");
 
-  const nav = page.getByRole("navigation");
+  const nav = page.getByRole("navigation", { name: "Navegación principal" });
   await expect(nav.getByRole("link", { name: "Catálogo" })).toHaveAttribute("href", "/catalogo");
   await expect(nav.getByRole("link", { name: "Inventario" })).toHaveAttribute("href", "/inventario");
   await expect(nav.getByRole("link", { name: "Clientes" })).toHaveAttribute("href", "/clientes");
@@ -248,7 +248,7 @@ test("hides catalog navigation for fulfillment and shows a clear denial on direc
   await openCatalogApi(page, { profile: FULFILLMENT });
 
   await page.goto("/");
-  const nav = page.getByRole("navigation");
+  const nav = page.getByRole("navigation", { name: "Navegación principal" });
   await expect(page.getByRole("link", { name: "Mi perfil" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Catálogo" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Inventario" })).toHaveCount(0);

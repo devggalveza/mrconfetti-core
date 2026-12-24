@@ -1,8 +1,9 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { CatalogDenied, CatalogFormAlert } from "@/components/catalog-states";
 import { CustomerUncertainResult } from "@/components/customer-states";
 import { useStaffProfile } from "@/components/manager-access-guard";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
   CreateCustomerBodySchema,
@@ -37,12 +38,21 @@ export function CustomerCreate() {
   const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const breadcrumb = [
+    { label: "Inicio", to: "/" as const },
+    { label: "Clientes", to: "/clientes" as const },
+    { label: "Nuevo cliente" },
+  ];
+
   if (!canManage) {
     return (
       <section aria-labelledby="new-customer-title" className="max-w-xl space-y-4">
-        <h1 id="new-customer-title" className="text-2xl font-semibold tracking-tight">
-          Nuevo cliente
-        </h1>
+        <PageHeader
+          title="Nuevo cliente"
+          titleId="new-customer-title"
+          description="Cargá los datos para registrar un cliente nuevo."
+          breadcrumb={breadcrumb}
+        />
         <CatalogDenied message="No tenés permiso para crear clientes." />
       </section>
     );
@@ -124,16 +134,12 @@ export function CustomerCreate() {
 
   return (
     <section aria-labelledby="new-customer-title" className="max-w-xl space-y-6">
-      <Link
-        to="/clientes"
-        activeOptions={{ exact: true }}
-        className="text-sm text-muted-foreground underline-offset-4 hover:underline"
-      >
-        Volver a los clientes
-      </Link>
-      <h1 id="new-customer-title" className="text-2xl font-semibold tracking-tight">
-        Nuevo cliente
-      </h1>
+      <PageHeader
+        title="Nuevo cliente"
+        titleId="new-customer-title"
+        description="Cargá los datos para registrar un cliente nuevo."
+        breadcrumb={breadcrumb}
+      />
       <form noValidate className="space-y-4" onSubmit={handleSubmit}>
         {uncertain ? (
           <CustomerUncertainResult href="/clientes" linkLabel="Revisar los clientes" />
