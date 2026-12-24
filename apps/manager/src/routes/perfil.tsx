@@ -111,7 +111,7 @@ function ProfileContent() {
   const { user, profile } = state;
 
   return (
-    <section aria-labelledby="profile-title" className="max-w-2xl space-y-6">
+    <section aria-labelledby="profile-title" className="space-y-6">
       <PageHeader
         title="Mi perfil"
         titleId="profile-title"

@@ -98,7 +98,7 @@ export function CatalogProductCreate() {
 
   if (!canManage) {
     return (
-      <section aria-labelledby="new-product-title" className="max-w-xl space-y-4">
+      <section aria-labelledby="new-product-title" className="space-y-4">
         <PageHeader
           title="Nuevo producto"
           titleId="new-product-title"
@@ -232,7 +232,7 @@ export function CatalogProductCreate() {
     editingVariant !== null ? draftVariantValues(editingVariant.body) : EMPTY_DRAFT_VARIANT;
 
   return (
-    <section aria-labelledby="new-product-title" className="w-full max-w-4xl space-y-6">
+    <section aria-labelledby="new-product-title" className="space-y-6">
       <PageHeader
         title="Nuevo producto"
         titleId="new-product-title"

@@ -1,3 +1,4 @@
+import { Dialog } from "@base-ui/react/dialog";
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
@@ -106,81 +107,98 @@ export function DraftVariantEditor({
   }
 
   return (
-    <form
-      aria-label={isAdd ? "Agregar variante" : "Editar variante"}
-      noValidate
-      className="space-y-4 rounded-xl border bg-background p-4"
-      onKeyDown={handleKeyDown}
-      onSubmit={handleSubmit}
+    <Dialog.Root
+      open
+      disablePointerDismissal
+      onOpenChange={(open) => {
+        if (!open) {
+          onCancel();
+        }
+      }}
     >
-      <h3 className="font-semibold">{isAdd ? "Nueva variante" : "Editar variante"}</h3>
-      {error ? <CatalogFormAlert message={error} /> : null}
-      <div className="space-y-4">
-        <div className="space-y-2">
-          <label htmlFor={`${prefix}-size`} className={LABEL_CLASS}>
-            Talla
-          </label>
-          <input
-            id={`${prefix}-size`}
-            name="size"
-            type="text"
-            autoComplete="off"
-            value={values.size}
-            onChange={(event) => updateField("size", event.target.value)}
-            className={INPUT_CLASS}
-          />
-        </div>
-        <div className="space-y-2">
-          <label htmlFor={`${prefix}-color`} className={LABEL_CLASS}>
-            Color
-          </label>
-          <input
-            id={`${prefix}-color`}
-            name="color"
-            type="text"
-            autoComplete="off"
-            value={values.color}
-            onChange={(event) => updateField("color", event.target.value)}
-            className={INPUT_CLASS}
-          />
-        </div>
-        <div className="space-y-2">
-          <label htmlFor={`${prefix}-design`} className={LABEL_CLASS}>
-            Diseño
-          </label>
-          <input
-            id={`${prefix}-design`}
-            name="design"
-            type="text"
-            autoComplete="off"
-            value={values.design}
-            onChange={(event) => updateField("design", event.target.value)}
-            className={INPUT_CLASS}
-          />
-        </div>
-        <div className="space-y-2">
-          <label htmlFor={`${prefix}-material`} className={LABEL_CLASS}>
-            Material
-          </label>
-          <input
-            id={`${prefix}-material`}
-            name="material"
-            type="text"
-            autoComplete="off"
-            value={values.material}
-            onChange={(event) => updateField("material", event.target.value)}
-            className={INPUT_CLASS}
-          />
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" className="min-h-10">
-          {isAdd ? "Agregar variante" : "Guardar variante"}
-        </Button>
-        <Button type="button" variant="ghost" size="sm" className="min-h-10" onClick={onCancel}>
-          Cancelar
-        </Button>
-      </div>
-    </form>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-2xl border bg-card p-4 text-card-foreground shadow-lg outline-none sm:p-6">
+          <Dialog.Title className="text-lg font-semibold">
+            {isAdd ? "Nueva variante" : "Editar variante"}
+          </Dialog.Title>
+          <form
+            aria-label={isAdd ? "Agregar variante" : "Editar variante"}
+            noValidate
+            className="space-y-4"
+            onKeyDown={handleKeyDown}
+            onSubmit={handleSubmit}
+          >
+            {error ? <CatalogFormAlert message={error} /> : null}
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <label htmlFor={`${prefix}-size`} className={LABEL_CLASS}>
+                  Talla
+                </label>
+                <input
+                  id={`${prefix}-size`}
+                  name="size"
+                  type="text"
+                  autoComplete="off"
+                  value={values.size}
+                  onChange={(event) => updateField("size", event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor={`${prefix}-color`} className={LABEL_CLASS}>
+                  Color
+                </label>
+                <input
+                  id={`${prefix}-color`}
+                  name="color"
+                  type="text"
+                  autoComplete="off"
+                  value={values.color}
+                  onChange={(event) => updateField("color", event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor={`${prefix}-design`} className={LABEL_CLASS}>
+                  Diseño
+                </label>
+                <input
+                  id={`${prefix}-design`}
+                  name="design"
+                  type="text"
+                  autoComplete="off"
+                  value={values.design}
+                  onChange={(event) => updateField("design", event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor={`${prefix}-material`} className={LABEL_CLASS}>
+                  Material
+                </label>
+                <input
+                  id={`${prefix}-material`}
+                  name="material"
+                  type="text"
+                  autoComplete="off"
+                  value={values.material}
+                  onChange={(event) => updateField("material", event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="outline" className="min-h-10" onClick={onCancel}>
+                Cancelar
+              </Button>
+              <Button type="submit" className="min-h-10">
+                {isAdd ? "Agregar variante" : "Guardar variante"}
+              </Button>
+            </div>
+          </form>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

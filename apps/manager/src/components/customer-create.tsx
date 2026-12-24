@@ -46,7 +46,7 @@ export function CustomerCreate() {
 
   if (!canManage) {
     return (
-      <section aria-labelledby="new-customer-title" className="max-w-xl space-y-4">
+      <section aria-labelledby="new-customer-title" className="space-y-4">
         <PageHeader
           title="Nuevo cliente"
           titleId="new-customer-title"
@@ -133,7 +133,7 @@ export function CustomerCreate() {
   }
 
   return (
-    <section aria-labelledby="new-customer-title" className="max-w-xl space-y-6">
+    <section aria-labelledby="new-customer-title" className="space-y-6">
       <PageHeader
         title="Nuevo cliente"
         titleId="new-customer-title"

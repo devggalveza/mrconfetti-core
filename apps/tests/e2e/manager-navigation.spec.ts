@@ -330,3 +330,62 @@ test("highlights the selected sidebar item with primary colors in both themes", 
   await expect(darkProfile.locator("svg").first()).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect(darkProfile.getByText("Administración")).toHaveCSS("color", "rgb(255, 255, 255)");
 });
+
+async function expectFullWidthContent(page: import("@playwright/test").Page, path: string, title: string) {
+  await page.goto(path);
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  const widths = await page.locator('[data-slot="page-container"]').evaluate((container) => {
+    const style = getComputedStyle(container);
+    const page = container.firstElementChild!;
+    return {
+      container: container.getBoundingClientRect().width,
+      available:
+        container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      content: page.getBoundingClientRect().width,
+      blocks: Array.from(page.children, (child) => child.getBoundingClientRect().width),
+    };
+  });
+  expect(widths.container).toBe(1280);
+  expect(widths.content, path).toBeCloseTo(widths.available, 0);
+  expect(widths.blocks.length).toBeGreaterThan(0);
+  for (const block of widths.blocks) {
+    expect(block, path).toBeCloseTo(widths.available, 0);
+  }
+}
+
+test("keeps every authenticated page at the full width of one shared container", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+
+  await openInventoryApi(page, { profile: ADMIN, products: createSeedInventory() });
+  await expectFullWidthContent(page, "/inventario", "Inventario");
+  await expectFullWidthContent(page, "/inventario/presentation-1", "Globo metálico");
+
+  await openCustomersApi(page, { profile: ADMIN, customers: createSeedCustomers() });
+  await expectFullWidthContent(page, "/clientes", "Clientes");
+  await expectFullWidthContent(page, "/clientes/nuevo", "Nuevo cliente");
+  await expectFullWidthContent(page, "/clientes/customer-1", "María López");
+
+  await openCatalogApi(page, { profile: ADMIN, products: createSeedCatalog() });
+  await expectFullWidthContent(page, "/", "MrConfetti Manager");
+  await expectFullWidthContent(page, "/perfil", "Mi perfil");
+  await expectFullWidthContent(page, "/catalogo", "Catálogo");
+  await expectFullWidthContent(page, "/catalogo/nuevo", "Nuevo producto");
+});
+
+test("gives every sidebar button the same wider horizontal padding", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN, products: createSeedCatalog() });
+  await page.goto("/catalogo");
+
+  const sidebar = page.locator("#manager-sidebar");
+  const items = [
+    sidebar.getByRole("link", { name: "Catálogo" }),
+    sidebar.getByRole("link", { name: "Inventario" }),
+    sidebar.getByRole("link", { name: "Clientes" }),
+    sidebar.getByRole("button", { name: "Cerrar sesión" }),
+    sidebar.getByRole("link", { name: /^Mi perfil/ }),
+  ];
+  for (const item of items) {
+    await expect(item).toHaveCSS("padding-left", "16px");
+    await expect(item).toHaveCSS("padding-right", "16px");
+  }
+});

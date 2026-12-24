@@ -160,7 +160,11 @@ test("builds variants in a table draft, edits, removes and preserves them across
   await addVariant.getByLabel("Color").focus();
   await page.keyboard.press("Enter");
   await expect(addVariant).toBeVisible();
-  await expect(variants.getByText("Sin variantes")).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Variantes del producto", includeHidden: true })
+      .getByText("Sin variantes"),
+  ).toBeVisible();
   await addVariant.getByRole("button", { name: "Agregar variante" }).click();
 
   await expect(page.getByRole("form", { name: "Agregar variante" })).toHaveCount(0);
@@ -252,6 +256,53 @@ test("builds variants in a table draft, edits, removes and preserves them across
   expect(api.products.find((product) => product.name === "Inflador")?.variants).toMatchObject([
     { size: "M", color: "Azul", design: "Estrellas", material: "Algodón" },
   ]);
+});
+
+test("creates and edits draft variants in a modal that discards changes on cancel and Escape", async ({
+  page,
+}) => {
+  await openCatalogApi(page, { profile: ADMIN });
+  await page.goto("/catalogo/nuevo");
+  await page.getByLabel("Nombre").fill("Inflador");
+  await page.getByRole("button", { name: "Siguiente" }).click();
+
+  const variants = page.getByRole("region", { name: "Variantes del producto" });
+  const openNew = page.getByRole("button", { name: "Nuevo" });
+  const addDialog = page.getByRole("dialog", { name: "Nueva variante" });
+
+  await openNew.click();
+  await expect(addDialog).toBeVisible();
+  await expect(addDialog.getByLabel("Talla")).toBeFocused();
+  await addDialog.getByLabel("Talla").fill("XL");
+  await page.mouse.click(5, 5);
+  await expect(addDialog.getByLabel("Talla")).toHaveValue("XL");
+  await page.keyboard.press("Escape");
+  await expect(addDialog).toHaveCount(0);
+  await expect(openNew).toBeFocused();
+  await expect(variants.getByText("Sin variantes")).toBeVisible();
+
+  await openNew.click();
+  await expect(addDialog.getByLabel("Talla")).toHaveValue("");
+  await addDialog.getByLabel("Talla").fill("M");
+  await addDialog.getByRole("button", { name: "Agregar variante" }).click();
+  await expect(addDialog).toHaveCount(0);
+  const row = variants.locator("tbody tr").filter({ hasText: "M" });
+  await expect(row).toHaveCount(1);
+
+  const editDialog = page.getByRole("dialog", { name: "Editar variante" });
+  await row.getByRole("button", { name: "Editar" }).click();
+  await editDialog.getByLabel("Color").fill("Rojo");
+  await editDialog.getByRole("button", { name: "Cancelar" }).click();
+  await expect(editDialog).toHaveCount(0);
+  await expect(variants.getByText("Color: Rojo")).toHaveCount(0);
+
+  await row.getByRole("button", { name: "Editar" }).click();
+  await expect(editDialog.getByLabel("Color")).toHaveValue("");
+  await editDialog.getByLabel("Color").fill("Azul");
+  await editDialog.getByRole("button", { name: "Guardar variante" }).click();
+  await expect(editDialog).toHaveCount(0);
+  await expect(variants.getByText("Color: Azul")).toBeVisible();
+  await expect(variants.locator("tbody tr")).toHaveCount(1);
 });
 
 test("omits variants from the create request and preview when the draft has none", async ({

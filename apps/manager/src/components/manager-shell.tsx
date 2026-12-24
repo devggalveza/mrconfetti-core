@@ -14,6 +14,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LogoutButton } from "@/components/logout-button";
 import { useStaffProfile } from "@/components/manager-access-guard";
+import { PageContainer } from "@/components/page-container";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -31,7 +32,7 @@ const ROLE_LABELS = {
 } as const;
 
 const LINK_CLASS =
-  "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-2 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring";
+  "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-4 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring";
 const ACTIVE_LINK_CLASS = "bg-sidebar-primary text-sidebar-primary-foreground";
 const IDLE_LINK_CLASS = "text-sidebar-foreground";
 const ICON_CLASS = "size-4 shrink-0 transition-colors";
@@ -58,7 +59,7 @@ function SidebarContent({
           to="/"
           activeOptions={{ exact: true }}
           onClick={onNavigate}
-          className="flex min-h-9 min-w-0 items-center gap-2.5 rounded-md px-2 text-base font-semibold tracking-tight text-sidebar-accent-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring"
+          className="flex min-h-9 min-w-0 items-center gap-2.5 rounded-md px-4 text-base font-semibold tracking-tight text-sidebar-accent-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring"
         >
           <img
             src="/logo-variante-1.png"
@@ -89,7 +90,7 @@ function SidebarContent({
       </div>
       {visibleItems.length > 0 ? (
         <nav aria-label="Navegación principal" className="space-y-1">
-          <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">Menú principal</p>
+          <p className="px-4 pb-1 text-xs font-medium text-muted-foreground">Menú principal</p>
           {visibleItems.map(({ href, label, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(`${href}/`);
             return (
@@ -116,7 +117,7 @@ function SidebarContent({
       <div className="mt-auto space-y-1">
         <LogoutButton
           variant="ghost"
-          className="manager-sidebar-item h-9 min-h-9 w-full justify-start gap-3 rounded-md border-0 px-2 py-0 text-sm font-medium text-sidebar-foreground focus-visible:ring-sidebar-ring"
+          className="manager-sidebar-item h-9 min-h-9 w-full justify-start gap-3 rounded-md border-0 px-4 py-0 text-sm font-medium text-sidebar-foreground focus-visible:ring-sidebar-ring"
         />
         <Link
           to="/perfil"
@@ -124,7 +125,7 @@ function SidebarContent({
           aria-label={profileLabel}
           aria-current={profileActive ? "page" : undefined}
           className={cn(
-            "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-2 py-1 outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring",
+            "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-4 py-1 outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring",
             profileActive ? ACTIVE_LINK_CLASS : IDLE_LINK_CLASS,
           )}
         >
@@ -277,7 +278,7 @@ export function ManagerShell({ children }: { children: ReactNode }) {
             <ThemeToggle />
           </div>
         </header>
-        <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">{children}</div>
+        <PageContainer>{children}</PageContainer>
       </div>
     </div>
   );

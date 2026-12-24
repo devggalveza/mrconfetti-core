@@ -134,7 +134,7 @@ export function ProductNameForm({
     <form
       aria-label="Editar producto"
       noValidate
-      className="max-w-xl space-y-4 rounded-xl border bg-card p-4 text-card-foreground"
+      className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground"
       onSubmit={handleSubmit}
     >
       {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
