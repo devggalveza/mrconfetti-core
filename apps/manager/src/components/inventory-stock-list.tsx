@@ -3,7 +3,7 @@ import { Package } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CatalogDenied, CatalogFormAlert, CatalogRetry } from "@/components/catalog-states";
 import { DataTable, DataTableCell, DataTableTitle } from "@/components/data-table";
-import { InventoryStockSummary } from "@/components/inventory-stock-summary";
+import { InventoryAvailableQuantity } from "@/components/inventory-quantity";
 import { ListFilters } from "@/components/list-filters";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
@@ -11,20 +11,18 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   listInventoryStock,
-  packagingTypeLabel,
   variantLabel,
   type InventoryStockResponse,
 } from "@/lib/inventory-api";
 import { ListInventoryQuerySchema } from "@/lib/inventory-contracts";
+import { packagingSummary, presentationCountText } from "@/lib/inventory-quantity";
+import type { InventorySearch } from "@/lib/inventory-search";
 import { API_BASE } from "@/lib/server-api";
+import { cn } from "@/lib/utils";
 
 const PAGE_LIMIT = 20;
-
-type ListRequest = {
-  query: string;
-  includeArchived: boolean;
-  nonce: number;
-};
+const SECONDARY_COLUMN = "hidden @4xl:table-cell";
+const PRIMARY_CELL = "px-2 @4xl:px-3";
 
 type ListState =
   | { phase: "loading" }
@@ -35,31 +33,49 @@ type ListState =
 
 type LoadMoreState = "idle" | "pending" | "failed";
 
-export function InventoryStockList() {
+type FocusTarget =
+  | { kind: "status" }
+  | { kind: "load-more" }
+  | { kind: "presentation"; id: string };
+
+const LOADING: ListState = { phase: "loading" };
+
+export function InventoryStockList({ search }: { search: InventorySearch }) {
   const navigate = useNavigate();
   const profile = useStaffProfile();
   const canManage = profile.capabilities.includes("stock:manage");
-  const [queryInput, setQueryInput] = useState("");
-  const [includeArchivedInput, setIncludeArchivedInput] = useState(false);
-  const [request, setRequest] = useState<ListRequest>({
-    query: "",
-    includeArchived: false,
-    nonce: 0,
-  });
-  const [state, setState] = useState<ListState>({ phase: "loading" });
+  const query = search.q ?? "";
+  const includeArchived = search.archivados === true;
+  const appliedKey = JSON.stringify([query, includeArchived]);
+  const [inputs, setInputs] = useState({ appliedKey, query, includeArchived });
+  if (inputs.appliedKey !== appliedKey) {
+    setInputs({ appliedKey, query, includeArchived });
+  }
+  const [nonce, setNonce] = useState(0);
+  const loadKey = JSON.stringify([query, includeArchived, nonce]);
+  const [loaded, setLoaded] = useState({ key: loadKey, state: LOADING });
+  const state = loaded.key === loadKey ? loaded.state : LOADING;
   const [loadMoreState, setLoadMoreState] = useState<LoadMoreState>("idle");
   const startedRef = useRef<string | null>(null);
   const requestIdRef = useRef(0);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+  const retryRef = useRef<HTMLDivElement>(null);
+  const focusRef = useRef<FocusTarget | null>(null);
+  const retryingRef = useRef(false);
 
   useEffect(() => {
-    const loadKey = `${request.query}|${request.includeArchived}|${request.nonce}`;
+    function setState(next: ListState) {
+      setLoaded({ key: loadKey, state: next });
+    }
     if (startedRef.current === loadKey) {
       return;
     }
     startedRef.current = loadKey;
     const parsedQuery = ListInventoryQuerySchema.safeParse({
-      query: request.query.length > 0 ? request.query : undefined,
-      includeArchived: request.includeArchived ? "true" : undefined,
+      query: query.length > 0 ? query : undefined,
+      includeArchived: includeArchived ? "true" : undefined,
       limit: PAGE_LIMIT,
     });
     if (!parsedQuery.success) {
@@ -106,40 +122,75 @@ export function InventoryStockList() {
       }
       setState({ phase: "error" });
     });
-  }, [request, navigate]);
+  }, [loadKey, query, includeArchived, navigate]);
+
+  useEffect(() => {
+    if (!retryingRef.current || state.phase === "loading") {
+      return;
+    }
+    retryingRef.current = false;
+    if (state.phase === "error" && document.activeElement === statusRef.current) {
+      retryRef.current?.querySelector("button")?.focus();
+    }
+  }, [state]);
+
+  useEffect(() => {
+    const target = focusRef.current;
+    if (target === null) {
+      return;
+    }
+    focusRef.current = null;
+    const active = document.activeElement;
+    const focusIsFree =
+      active === null ||
+      active === document.body ||
+      (loadMoreRef.current?.contains(active) ?? false);
+    if (!focusIsFree) {
+      return;
+    }
+    if (target.kind === "status") {
+      statusRef.current?.focus();
+    } else if (target.kind === "load-more") {
+      loadMoreRef.current?.querySelector("button")?.focus();
+    } else {
+      tableRef.current
+        ?.querySelector<HTMLAnchorElement>(`[data-presentation-id="${CSS.escape(target.id)}"]`)
+        ?.focus();
+    }
+  }, [state, loadMoreState]);
+
+  function applyFilters(nextQuery: string, nextIncludeArchived: boolean) {
+    requestIdRef.current += 1;
+    setLoadMoreState("idle");
+    if (nextQuery === query && nextIncludeArchived === includeArchived) {
+      setNonce((current) => current + 1);
+      return;
+    }
+    void navigate({
+      to: "/inventario",
+      search: {
+        q: nextQuery || undefined,
+        archivados: nextIncludeArchived || undefined,
+      },
+    });
+  }
 
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    requestIdRef.current += 1;
-    setLoadMoreState("idle");
-    setRequest((current) => ({
-      query: queryInput.trim(),
-      includeArchived: includeArchivedInput,
-      nonce: current.nonce + 1,
-    }));
+    applyFilters(inputs.query.trim(), inputs.includeArchived);
   }
 
   function handleClear() {
-    setQueryInput("");
-    setIncludeArchivedInput(false);
-    requestIdRef.current += 1;
-    setLoadMoreState("idle");
-    setRequest((current) => ({
-      query: "",
-      includeArchived: false,
-      nonce: current.nonce + 1,
-    }));
+    setInputs({ appliedKey, query: "", includeArchived: false });
+    applyFilters("", false);
   }
 
   function handleRetry() {
-    setState({ phase: "loading" });
+    statusRef.current?.focus();
+    retryingRef.current = true;
     requestIdRef.current += 1;
     setLoadMoreState("idle");
-    setRequest((current) => ({
-      query: current.query,
-      includeArchived: current.includeArchived,
-      nonce: current.nonce + 1,
-    }));
+    setNonce((current) => current + 1);
   }
 
   async function handleLoadMore() {
@@ -156,8 +207,8 @@ export function InventoryStockList() {
       return;
     }
     const parsedQuery = ListInventoryQuerySchema.safeParse({
-      query: request.query.length > 0 ? request.query : undefined,
-      includeArchived: request.includeArchived ? "true" : undefined,
+      query: query.length > 0 ? query : undefined,
+      includeArchived: includeArchived ? "true" : undefined,
       limit: PAGE_LIMIT,
       after: lastRow.presentationId,
     });
@@ -166,6 +217,7 @@ export function InventoryStockList() {
       return;
     }
     const requestId = requestIdRef.current;
+    focusRef.current = { kind: "load-more" };
     setLoadMoreState("pending");
     const result = await listInventoryStock(API_BASE, {
       query: parsedQuery.data.query,
@@ -177,15 +229,18 @@ export function InventoryStockList() {
       return;
     }
     if (result.ok) {
-      setState((current) =>
-        current.phase === "ready"
-          ? {
-              phase: "ready",
-              rows: [...current.rows, ...result.data],
-              end: result.data.length < PAGE_LIMIT,
-            }
-          : current,
-      );
+      const first = result.data[0];
+      focusRef.current = first
+        ? { kind: "presentation", id: first.presentationId }
+        : { kind: "status" };
+      setLoaded({
+        key: loadKey,
+        state: {
+          phase: "ready",
+          rows: [...state.rows, ...result.data],
+          end: result.data.length < PAGE_LIMIT,
+        },
+      });
       setLoadMoreState("idle");
       return;
     }
@@ -194,19 +249,35 @@ export function InventoryStockList() {
       return;
     }
     if (result.failure.kind === "forbidden") {
-      setState({ phase: "denied" });
+      focusRef.current = { kind: "status" };
+      setLoaded({ key: loadKey, state: { phase: "denied" } });
       setLoadMoreState("idle");
       return;
     }
     if (result.failure.kind === "invalid") {
-      setState({ phase: "invalid" });
+      focusRef.current = { kind: "status" };
+      setLoaded({ key: loadKey, state: { phase: "invalid" } });
       setLoadMoreState("idle");
       return;
     }
+    focusRef.current = { kind: "load-more" };
     setLoadMoreState("failed");
   }
 
-  const filtered = request.query.length > 0 || request.includeArchived;
+  const empty = state.phase === "ready" && state.rows.length === 0;
+  let status = "";
+  if (state.phase === "loading") {
+    status = "Cargando inventario…";
+  } else if (empty) {
+    status =
+      query.length > 0 || includeArchived
+        ? "No encontramos presentaciones con esos criterios."
+        : "Todavía no hay presentaciones para consultar stock.";
+  } else if (state.phase === "ready") {
+    status = state.end
+      ? presentationCountText(state.rows.length)
+      : `${state.rows.length} presentaciones cargadas`;
+  }
 
   return (
     <section aria-labelledby="inventory-title" className="space-y-6">
@@ -217,29 +288,33 @@ export function InventoryStockList() {
         breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Inventario" }]}
       />
 
-      {state.phase === "ready" && state.rows.length > 0 ? (
-        <InventoryStockSummary rows={state.rows} />
-      ) : null}
-
-      <div className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground">
+      <div className="@container space-y-4 rounded-xl border bg-card p-4 text-card-foreground">
         <ListFilters
           idPrefix="inventory"
           label="Filtrar inventario"
-          searchLabel="Buscar productos"
+          searchLabel="Buscar nombre, color o tamaño"
           archivedLabel="Mostrar archivados"
-          query={queryInput}
-          includeArchived={includeArchivedInput}
-          onQueryChange={setQueryInput}
-          onIncludeArchivedChange={setIncludeArchivedInput}
+          query={inputs.query}
+          includeArchived={inputs.includeArchived}
+          onQueryChange={(value) => setInputs((current) => ({ ...current, query: value }))}
+          onIncludeArchivedChange={(value) =>
+            setInputs((current) => ({ ...current, includeArchived: value }))
+          }
           onSubmit={handleSearch}
           onClear={handleClear}
         />
 
-        {state.phase === "loading" ? (
-          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-            Cargando inventario…
-          </p>
-        ) : null}
+        <p
+          ref={statusRef}
+          role="status"
+          tabIndex={-1}
+          className={cn(
+            "min-h-5 rounded-sm text-sm text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            empty && "rounded-xl border border-dashed px-4 py-8 text-center",
+          )}
+        >
+          {status}
+        </p>
 
         {state.phase === "denied" ? (
           <CatalogDenied message="No tenés permiso para consultar el inventario." />
@@ -250,113 +325,133 @@ export function InventoryStockList() {
         ) : null}
 
         {state.phase === "error" ? (
-          <CatalogRetry
-            message="No pudimos cargar el inventario. Intentá nuevamente."
-            onRetry={handleRetry}
-          />
-        ) : null}
-
-        {state.phase === "ready" && state.rows.length === 0 ? (
-          <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-            {filtered
-              ? "No encontramos presentaciones con esos criterios."
-              : "Todavía no hay presentaciones para consultar stock."}
-          </p>
+          <div ref={retryRef}>
+            <CatalogRetry
+              message="No pudimos cargar el inventario. Intentá nuevamente."
+              onRetry={handleRetry}
+            />
+          </div>
         ) : null}
 
         {state.phase === "ready" && state.rows.length > 0 ? (
-          <DataTable
-            label="Existencias por presentación"
-            className="min-w-4xl"
-            columns={[
-              { label: "Producto" },
-              { label: "Empaque" },
-              { label: "Existencia", align: "end" },
-              { label: "Reservado", align: "end" },
-              { label: "Disponible", align: "end" },
-              { label: "Estado" },
-              ...(canManage ? [{ label: "Acción", align: "end" as const }] : []),
-            ]}
-          >
-            {state.rows.map((row) => {
-              const archived =
-                row.archivedAt !== null ||
-                row.variantArchivedAt !== null ||
-                row.productArchivedAt !== null;
-              return (
-                <tr key={row.presentationId}>
-                  <DataTableTitle icon={<Package />}>
-                    <div>
-                      <Link
-                        to="/inventario/$presentationId"
-                        params={{ presentationId: row.presentationId }}
-                        className="underline-offset-4 hover:underline"
-                      >
-                        {row.productName}
-                      </Link>
-                      <p className="mt-0.5 text-xs font-normal text-muted-foreground">
-                        {variantLabel(row)}
-                      </p>
-                    </div>
-                  </DataTableTitle>
-                  <DataTableCell>
-                    {packagingTypeLabel(row.packagingType)} · {row.unitsPerPresentation} unidades
-                  </DataTableCell>
-                  <DataTableCell align="end">{row.onHand}</DataTableCell>
-                  <DataTableCell align="end">{row.reserved}</DataTableCell>
-                  <DataTableCell align="end" className="font-medium text-foreground">
-                    {row.available}
-                  </DataTableCell>
-                  <DataTableCell>
-                    {archived ? (
-                      <StatusBadge tone="neutral">Archivado</StatusBadge>
-                    ) : row.available > 0 ? (
-                      <StatusBadge tone="success">Con disponible</StatusBadge>
-                    ) : (
-                      <StatusBadge tone="danger">Sin disponible</StatusBadge>
-                    )}
-                  </DataTableCell>
-                  {canManage ? (
-                    <DataTableCell align="end">
-                      {archived ? null : (
+          <div ref={tableRef}>
+            <DataTable
+              label="Existencias por presentación"
+              columns={[
+                { label: "Producto", className: PRIMARY_CELL },
+                { label: "Empaque", className: SECONDARY_COLUMN },
+                { label: "Existencia", align: "end", className: SECONDARY_COLUMN },
+                { label: "Reservado", align: "end", className: SECONDARY_COLUMN },
+                { label: "Disponible", align: "end", className: PRIMARY_CELL },
+                { label: "Estado", className: SECONDARY_COLUMN },
+                ...(canManage
+                  ? [{ label: "Acción", align: "end" as const, className: SECONDARY_COLUMN }]
+                  : []),
+              ]}
+            >
+              {state.rows.map((row) => {
+                const archived =
+                  row.archivedAt !== null ||
+                  row.variantArchivedAt !== null ||
+                  row.productArchivedAt !== null;
+                const badge = archived ? (
+                  <StatusBadge tone="neutral">Archivado</StatusBadge>
+                ) : row.available > 0 ? (
+                  <StatusBadge tone="success">Con disponible</StatusBadge>
+                ) : (
+                  <StatusBadge tone="danger">Sin disponible</StatusBadge>
+                );
+                return (
+                  <tr key={row.presentationId}>
+                    <DataTableTitle
+                      icon={<Package />}
+                      className={PRIMARY_CELL}
+                      iconClassName="hidden @4xl:grid"
+                    >
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         <Link
                           to="/inventario/$presentationId"
                           params={{ presentationId: row.presentationId }}
-                          className={buttonVariants({ variant: "outline", size: "sm" })}
+                          search={search}
+                          data-presentation-id={row.presentationId}
+                          className="underline-offset-4 hover:underline"
                         >
-                          Registrar movimiento
+                          {row.productName}
                         </Link>
-                      )}
+                        <p className="mt-0.5 text-xs font-normal text-muted-foreground">
+                          {variantLabel(row)}
+                        </p>
+                        <p className="mt-0.5 text-xs font-normal text-muted-foreground @4xl:hidden">
+                          {packagingSummary(row)}
+                        </p>
+                      </div>
+                    </DataTableTitle>
+                    <DataTableCell className={SECONDARY_COLUMN}>
+                      {packagingSummary(row)}
                     </DataTableCell>
-                  ) : null}
-                </tr>
-              );
-            })}
-          </DataTable>
+                    <DataTableCell align="end" className={SECONDARY_COLUMN}>
+                      {row.onHand}
+                    </DataTableCell>
+                    <DataTableCell align="end" className={SECONDARY_COLUMN}>
+                      {row.reserved}
+                    </DataTableCell>
+                    <DataTableCell align="end" className={cn(PRIMARY_CELL, "font-medium text-foreground")}>
+                      <InventoryAvailableQuantity
+                        stock={row}
+                        valueClassName="text-2xl font-semibold @4xl:text-lg"
+                      />
+                      <span className="mt-1 block @4xl:hidden">{badge}</span>
+                    </DataTableCell>
+                    <DataTableCell className={SECONDARY_COLUMN}>{badge}</DataTableCell>
+                    {canManage ? (
+                      <DataTableCell align="end" className={SECONDARY_COLUMN}>
+                        {archived ? null : (
+                          <Link
+                            to="/inventario/$presentationId"
+                            params={{ presentationId: row.presentationId }}
+                            search={search}
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
+                          >
+                            Registrar movimiento
+                          </Link>
+                        )}
+                      </DataTableCell>
+                    ) : null}
+                  </tr>
+                );
+              })}
+            </DataTable>
+          </div>
         ) : null}
 
         {state.phase === "ready" && state.rows.length > 0 && !state.end ? (
-          loadMoreState === "failed" ? (
-            <CatalogRetry
-              message="No pudimos cargar más presentaciones. Intentá nuevamente."
-              onRetry={() => {
-                void handleLoadMore();
-              }}
-            />
-          ) : (
-            <div className="flex justify-center">
-              <button
-                type="button"
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-                disabled={loadMoreState === "pending"}
-                onClick={() => {
+          <div ref={loadMoreRef}>
+            {loadMoreState === "failed" ? (
+              <CatalogRetry
+                message="No pudimos cargar más presentaciones. Intentá nuevamente."
+                onRetry={() => {
                   void handleLoadMore();
                 }}
-              >
-                {loadMoreState === "pending" ? "Cargando más…" : "Cargar más"}
-              </button>
-            </div>
-          )
+              />
+            ) : (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  className={buttonVariants({
+                    variant: "outline",
+                    size: "sm",
+                    className: "aria-disabled:cursor-default aria-disabled:opacity-50",
+                  })}
+                  aria-disabled={loadMoreState === "pending"}
+                  onClick={() => {
+                    void handleLoadMore();
+                  }}
+                >
+                  {loadMoreState === "pending" ? "Cargando más…" : "Cargar más"}
+                </button>
+              </div>
+            )}
+          </div>
         ) : null}
       </div>
     </section>
