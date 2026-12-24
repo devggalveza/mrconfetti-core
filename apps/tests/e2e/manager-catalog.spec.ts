@@ -1544,7 +1544,7 @@ test("searches catalog products after debounced typing without search or clear b
   expect(initialUrl.searchParams.has("query")).toBe(false);
   expect(initialUrl.searchParams.has("includeArchived")).toBe(false);
 
-  await page.getByLabel("Buscar productos").pressSequentially("serp", { delay: 20 });
+  await page.getByLabel("Buscar nombre, color o tamaño").pressSequentially("serp", { delay: 20 });
   await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
   const searchRequests = (await catalogListRequests(page)).slice(initialRequests.length);
@@ -1555,7 +1555,7 @@ test("searches catalog products after debounced typing without search or clear b
   expect(page.url()).not.toContain("serp");
 
   const beforeInvalid = (await catalogListRequests(page)).length;
-  await page.getByLabel("Buscar productos").fill("x".repeat(101));
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("x".repeat(101));
   await expect(
     page
       .getByRole("alert")
@@ -1564,7 +1564,7 @@ test("searches catalog products after debounced typing without search or clear b
   await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
   expect((await catalogListRequests(page)).length).toBe(beforeInvalid);
 
-  await page.getByLabel("Buscar productos").fill("No existe");
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("No existe");
   await expect(page.getByText("No encontramos productos con esos criterios.")).toBeVisible();
   expect(api.products).toHaveLength(3);
 });
@@ -1581,7 +1581,7 @@ test("maps a catalog list 400 to inline invalid correction without retry", async
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
 
-  await page.getByLabel("Buscar productos").fill("Globo");
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("Globo");
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
 });
 
@@ -1642,7 +1642,7 @@ test("shows the skeleton while a debounced search is loading", async ({ page }) 
 
   await page.goto("/catalogo");
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
-  await page.getByLabel("Buscar productos").fill("serpentina");
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("serpentina");
   const status = page.getByRole("status", { name: "Cargando catálogo" });
   await expect(status).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
@@ -1739,7 +1739,7 @@ test("resets the cursor stack when the search filter changes", async ({ page }) 
   await nav.getByRole("button", { name: "Siguiente" }).click();
   await expect(nav.getByText("Página 2", { exact: true })).toBeVisible();
 
-  await page.getByLabel("Buscar productos").fill("Producto 1");
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("Producto 1");
   await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Producto 10", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toHaveCount(0);
@@ -1769,10 +1769,10 @@ test("ignores stale catalog list responses when a newer search wins", async ({ p
     const url = new URL(request.url());
     return url.pathname === "/api/catalog/products" && url.searchParams.get("query") === "glob";
   });
-  await page.getByLabel("Buscar productos").fill("glob");
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("glob");
   await staleRequest;
 
-  await page.getByLabel("Buscar productos").fill("serpentina");
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("serpentina");
   await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
 
   const staleResponse = page.waitForResponse((response) => {

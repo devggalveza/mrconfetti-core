@@ -14,6 +14,7 @@ import {
   type DatabaseTransaction,
 } from "../database";
 import { inventoryMovementIdempotency, inventoryStockMovement } from "./schema";
+import { matchesSearchWords, parseSearchWords } from "../search";
 
 export const INVENTORY_MOVEMENT_KINDS = [
   "receipt",
@@ -678,26 +679,6 @@ export const getInventoryStock = async <TSchema extends Record<string, unknown>>
   }
 };
 
-interface StockSearchFields {
-  productName: string;
-  size: string | null;
-  color: string | null;
-  design: string | null;
-  material: string | null;
-}
-
-const foldSearchText = (value: string) =>
-  value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-
-const matchesSearchWords = (row: StockSearchFields, words: string[]) => {
-  const text = foldSearchText(
-    [row.productName, row.size, row.color, row.design, row.material]
-      .filter((value) => value !== null)
-      .join(" "),
-  );
-  return words.every((word) => text.includes(word));
-};
-
 export const listInventoryStock = async <TSchema extends Record<string, unknown>>(
   db: Database<TSchema>,
   input?: ListInventoryInput,
@@ -740,7 +721,7 @@ export const listInventoryStock = async <TSchema extends Record<string, unknown>
     if (query === undefined) {
       return await readStockPage(db, conditions, limit);
     }
-    const searchWords = foldSearchText(query).split(/\s+/).filter(Boolean);
+    const searchWords = parseSearchWords(query);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const candidatesQuery = db
         .select({
@@ -758,7 +739,7 @@ export const listInventoryStock = async <TSchema extends Record<string, unknown>
       candidatesQuery.orderBy(asc(catalogPresentation.createdAt), asc(catalogPresentation.id));
       const candidates = await candidatesQuery;
       const matchingIds = candidates
-        .filter((row) => matchesSearchWords(row, searchWords))
+        .filter((row) => matchesSearchWords(row.productName, row, searchWords))
         .map((row) => row.id);
       const pageIds = matchingIds.slice(0, limit);
       if (pageIds.length === 0) return [];
@@ -778,7 +759,7 @@ export const listInventoryStock = async <TSchema extends Record<string, unknown>
         page.every(
           (row, index) =>
             row.presentationId === pageIds[index] &&
-            matchesSearchWords(row, searchWords),
+            matchesSearchWords(row.productName, row, searchWords),
         );
       if (stable) return page;
       if (attempt < 2) continue;

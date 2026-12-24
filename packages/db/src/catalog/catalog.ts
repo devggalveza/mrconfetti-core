@@ -14,6 +14,7 @@ import {
   type DatabaseTransaction,
 } from "../database";
 import { inventoryStockMovement } from "../inventory/schema";
+import { matchesSearchWords, parseSearchWords } from "../search";
 import { catalogPresentation, catalogProduct, catalogVariant } from "./schema";
 
 export const CATALOG_PACKAGING_TYPES = ["closed_packaging", "loose_units"] as const;
@@ -511,20 +512,37 @@ const loadCatalogListing = async <
       );
       if (anchorCondition !== undefined) conditions.push(anchorCondition);
     }
-    const foldedQuery = query?.toLowerCase();
-    if (foldedQuery === undefined) {
+    if (query === undefined) {
       return readListingPage(db, projection, includeArchived, conditions, limit);
     }
+    const searchWords = parseSearchWords(query);
+    const variantJoin = includeArchived
+      ? eq(catalogVariant.productId, catalogProduct.id)
+      : and(eq(catalogVariant.productId, catalogProduct.id), isNull(catalogVariant.archivedAt));
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const candidatesQuery = db
-        .select({ id: catalogProduct.id, name: catalogProduct.name })
-        .from(catalogProduct);
+        .select({
+          id: catalogProduct.id,
+          name: catalogProduct.name,
+          variant: {
+            size: catalogVariant.size,
+            color: catalogVariant.color,
+            design: catalogVariant.design,
+            material: catalogVariant.material,
+          },
+        })
+        .from(catalogProduct)
+        .leftJoin(catalogVariant, variantJoin);
       if (conditions.length > 0) candidatesQuery.where(and(...conditions));
       candidatesQuery.orderBy(asc(catalogProduct.createdAt), asc(catalogProduct.id));
       const candidates = await candidatesQuery;
-      const matchingIds = candidates
-        .filter((row) => row.name.toLowerCase().includes(foldedQuery))
-        .map((row) => row.id);
+      const matchingIds = [
+        ...new Set(
+          candidates
+            .filter((row) => matchesSearchWords(row.name, row.variant, searchWords))
+            .map((row) => row.id),
+        ),
+      ];
       const pageIds = limit === undefined ? matchingIds : matchingIds.slice(0, limit);
       if (pageIds.length === 0) return assembleCatalog([], [], [], projection);
       const pageConditions: SQL[] = [
@@ -540,7 +558,13 @@ const loadCatalogListing = async <
       );
       const stable =
         page.length === pageIds.length &&
-        page.every((product) => product.name.toLowerCase().includes(foldedQuery));
+        page.every(
+          (product) =>
+            matchesSearchWords(product.name, null, searchWords) ||
+            product.variants.some((variant) =>
+              matchesSearchWords(product.name, variant, searchWords),
+            ),
+        );
       if (stable) return page;
       if (attempt < 2) continue;
       throw new CatalogError("CONCURRENCY_CONFLICT");
