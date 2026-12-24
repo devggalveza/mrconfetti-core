@@ -48,12 +48,16 @@ async function openProductEditor(page: Page) {
   return page.getByRole("form", { name: "Editar producto" });
 }
 
-function seedVariantCard(page: Page) {
-  return page.locator("article", { hasText: "Talla: #5" });
+function variantRow(page: Page, hasText: string) {
+  return page.getByRole("region", { name: "Variantes del producto" }).getByRole("row").filter({ hasText });
+}
+
+function seedVariantRow(page: Page) {
+  return variantRow(page, "Talla: #5");
 }
 
 async function openVariantEditor(page: Page) {
-  const card = seedVariantCard(page);
+  const card = seedVariantRow(page);
   await card.getByRole("button", { name: "Editar variante" }).click();
   return card.getByRole("form", { name: "Editar variante" });
 }
@@ -375,7 +379,7 @@ test("manages variants, presentations and prices with duplicate and validation f
   await page.getByRole("button", { name: "Agregar variante" }).click();
   await expect(page.getByText("Azul")).toBeVisible();
 
-  const variantSections = page.locator("article", { hasText: "Azul" });
+  const variantSections = variantRow(page, "Azul");
   await variantSections.getByLabel("Unidades por presentación").fill("0");
   await variantSections.getByRole("button", { name: "Agregar presentación" }).click();
   await expect(variantSections.getByText("Ingresá una cantidad de unidades mayor a 0.")).toBeVisible();
@@ -414,7 +418,7 @@ test("edits product name, variant attributes and presentation packaging with abs
   await variantForm.getByLabel("Talla").fill("");
   await variantForm.getByLabel("Color").fill("Azul");
   await variantForm.getByRole("button", { name: "Guardar variante" }).click();
-  await expect(page.locator("article", { hasText: "Color: Azul" })).toBeVisible();
+  await expect(variantRow(page, "Color: Azul")).toBeVisible();
   expect(api.products[0]?.variants[0]).toMatchObject({
     size: null,
     color: "Azul",
@@ -579,7 +583,7 @@ test("validates and maps variant edit failures with ambiguous retry", async ({ p
   ).toBeVisible();
 
   await form.getByRole("button", { name: "Guardar variante" }).click();
-  await expect(page.locator("article", { hasText: "Color: Azul" })).toBeVisible();
+  await expect(variantRow(page, "Color: Azul")).toBeVisible();
   const bodies = (await api.fetchLog())
     .filter((entry) => entry.method === "PATCH" && entry.url.includes("/api/catalog/variants/variant-1"))
     .map((entry) => entry.body);
@@ -820,7 +824,7 @@ test("locks catalog edit actions while the post-mutation reload is pending", asy
   await expect(page.getByRole("button", { name: "Editar variante" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Editar presentación" })).toBeDisabled();
   variantGate.resolve();
-  await expect(page.locator("article", { hasText: "Color: Azul" })).toBeVisible();
+  await expect(variantRow(page, "Color: Azul")).toBeVisible();
   await expect(page.getByRole("button", { name: "Editar variante" })).toBeEnabled();
 
   const presentationForm = await openPresentationEditor(page);
@@ -993,7 +997,7 @@ test("shows uncertain-result warnings on variant and presentation mutations", as
   );
   await expect(page.getByText("No pudimos guardar la variante. Intentá nuevamente.")).toHaveCount(0);
   await page.getByRole("button", { name: "Agregar variante" }).click();
-  const greenVariant = page.locator("article", { hasText: "Verde" });
+  const greenVariant = variantRow(page, "Verde");
   await expect(greenVariant).toBeVisible();
 
   await greenVariant.getByRole("button", { name: "Agregar presentación" }).click();
@@ -1046,10 +1050,10 @@ test("shows a saved notice with retry when a mutation refresh fails", async ({ p
     .getByRole("alert")
     .filter({ hasText: "El cambio se guardó, pero no pudimos actualizar los datos. Intentá nuevamente." });
   await expect(notice).toBeVisible();
-  await expect(page.locator("article", { hasText: "Azul" })).toHaveCount(0);
+  await expect(variantRow(page, "Azul")).toHaveCount(0);
 
   await notice.getByRole("button", { name: "Reintentar" }).click();
-  await expect(page.locator("article", { hasText: "Azul" })).toBeVisible();
+  await expect(variantRow(page, "Azul")).toBeVisible();
   await expect(notice).toHaveCount(0);
 });
 
@@ -1070,7 +1074,7 @@ test("keeps the newest product snapshot when refresh responses resolve out of or
   await page.getByRole("button", { name: "Agregar variante" }).click();
 
   secondRefresh.resolve();
-  await expect(page.locator("article", { hasText: "Verde" })).toBeVisible();
+  await expect(variantRow(page, "Verde")).toBeVisible();
 
   const staleResponse = page.waitForResponse(
     (response) =>
@@ -1080,8 +1084,8 @@ test("keeps the newest product snapshot when refresh responses resolve out of or
   firstRefresh.resolve();
   await staleResponse;
 
-  await expect(page.locator("article", { hasText: "Verde" })).toBeVisible();
-  await expect(page.locator("article", { hasText: "Azul" })).toBeVisible();
+  await expect(variantRow(page, "Verde")).toBeVisible();
+  await expect(variantRow(page, "Azul")).toBeVisible();
 });
 
 for (const scenario of [
@@ -1100,7 +1104,7 @@ for (const scenario of [
     await page.getByRole("button", { name: "Agregar variante" }).click();
 
     await expect(page.getByText(scenario.message)).toBeVisible();
-    await expect(page.locator("article", { hasText: "Azul" })).toHaveCount(0);
+    await expect(variantRow(page, "Azul")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Globo metálico" })).toHaveCount(0);
   });
 }

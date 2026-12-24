@@ -1,0 +1,347 @@
+import { expect, test, type Locator } from "@playwright/test";
+import {
+  createSeedCatalog,
+  openCatalogApi,
+  type MockProfile,
+} from "./helpers/catalog-mock";
+
+const ADMIN: MockProfile = {
+  roles: ["administration"],
+  capabilities: [
+    "staff:manage",
+    "staff:invite",
+    "permissions:manage",
+    "prices:manage",
+    "costs:read",
+    "catalog:read",
+    "catalog:manage",
+    "stock:read",
+    "stock:manage",
+    "customers:manage",
+    "orders:manage",
+    "preparation:read",
+    "dispatch:read",
+  ],
+};
+
+const SALES: MockProfile = {
+  roles: ["sales"],
+  capabilities: ["catalog:read", "stock:read", "customers:manage", "orders:manage"],
+};
+
+async function expectVerticalField(scope: Locator, label: string) {
+  const labelBox = await scope.getByText(label, { exact: true }).boundingBox();
+  const controlBox = await scope.getByLabel(label).boundingBox();
+  expect(labelBox).not.toBeNull();
+  expect(controlBox).not.toBeNull();
+  expect(labelBox!.y + labelBox!.height).toBeLessThanOrEqual(controlBox!.y + 1);
+  return controlBox!;
+}
+
+async function expectVerticalFields(scope: Locator, labels: string[]) {
+  const controls = [];
+  for (const label of labels) {
+    controls.push(await expectVerticalField(scope, label));
+  }
+  for (let index = 1; index < controls.length; index += 1) {
+    expect(controls[index]!.y).toBeGreaterThan(controls[index - 1]!.y);
+  }
+}
+
+test("shows the step 1 stepper with a vertical product name form and unique page title", async ({
+  page,
+}) => {
+  await openCatalogApi(page, { profile: ADMIN });
+
+  await page.goto("/catalogo/nuevo");
+
+  await expect(page.getByRole("heading", { name: "Nuevo producto" })).toHaveCount(1);
+  const progress = page.getByRole("progressbar", { name: "Datos del producto" });
+  await expect(progress).toHaveAttribute("aria-valuemin", "1");
+  await expect(progress).toHaveAttribute("aria-valuemax", "2");
+  await expect(progress).toHaveAttribute("aria-valuenow", "1");
+  await expect(progress).toHaveAttribute("aria-valuetext", "Paso 01/02");
+  await expect(page.getByText("01/02")).toBeVisible();
+  await expect(
+    page.getByText("Ingresá el nombre para crear el producto y continuar con sus variantes."),
+  ).toBeVisible();
+
+  const createForm = page.locator("form");
+  await expectVerticalFields(createForm, ["Nombre del producto"]);
+  const nameInput = await createForm.getByLabel("Nombre del producto").boundingBox();
+  const submit = await createForm.getByRole("button", { name: "Crear producto" }).boundingBox();
+  expect(nameInput).not.toBeNull();
+  expect(submit).not.toBeNull();
+  expect(submit!.y).toBeGreaterThanOrEqual(nameInput!.y + nameInput!.height);
+});
+
+test("creates the product in step 1 and keeps it with its variants after leaving step 2", async ({
+  page,
+}) => {
+  const api = await openCatalogApi(page, { profile: ADMIN });
+
+  await page.goto("/catalogo/nuevo");
+  await page.getByLabel("Nombre del producto").fill("Inflador");
+  await page.getByRole("button", { name: "Crear producto" }).click();
+
+  await expect(page).toHaveURL(/\/catalogo\/product-\d+$/);
+  await expect(page.getByRole("heading", { name: "Inflador" })).toHaveCount(1);
+  const progress = page.getByRole("progressbar", { name: "Variantes y presentaciones" });
+  await expect(progress).toHaveAttribute("aria-valuemin", "1");
+  await expect(progress).toHaveAttribute("aria-valuemax", "2");
+  await expect(progress).toHaveAttribute("aria-valuenow", "2");
+  await expect(progress).toHaveAttribute("aria-valuetext", "Paso 02/02");
+  await expect(page.getByText("02/02")).toBeVisible();
+  await expect(
+    page.getByText("Cargá las variantes del producto y definí sus presentaciones."),
+  ).toBeVisible();
+  await expect(page.getByText("Este producto todavía no tiene variantes.")).toBeVisible();
+
+  const addVariant = page.getByRole("form", { name: "Agregar variante" });
+  await addVariant.getByLabel("Talla").fill("M");
+  await addVariant.getByLabel("Color").fill("Verde");
+  await addVariant.getByLabel("Diseño").fill("Estrellas");
+  await addVariant.getByLabel("Material").fill("Algodón");
+  await addVariant.getByRole("button", { name: "Agregar variante" }).click();
+
+  const variants = page.getByRole("region", { name: "Variantes del producto" });
+  await expect(variants).toBeVisible();
+  await expect(variants.getByRole("row").filter({ hasText: "Color: Verde" })).toBeVisible();
+  await expect(page.locator("article")).toHaveCount(0);
+
+  const log = await api.fetchLog();
+  const createPosts = log.filter(
+    (entry) => entry.method === "POST" && entry.url.endsWith("/api/catalog/products"),
+  );
+  expect(createPosts).toHaveLength(1);
+  expect(createPosts[0]?.credentials).toBe("include");
+  expect(createPosts[0]?.body).toBe(JSON.stringify({ name: "Inflador" }));
+
+  await page.goto("/catalogo");
+  await page.getByRole("link", { name: "Inflador" }).click();
+
+  await expect(page.getByRole("heading", { name: "Inflador" })).toBeVisible();
+  await expect(
+    page.getByRole("progressbar", { name: "Variantes y presentaciones" }),
+  ).toHaveAttribute("aria-valuenow", "2");
+  await expect(
+    page
+      .getByRole("region", { name: "Variantes del producto" })
+      .getByRole("row")
+      .filter({ hasText: "Color: Verde" }),
+  ).toBeVisible();
+});
+
+test("keeps variants and presentations in table rows with vertical forms and error recovery", async ({
+  page,
+}) => {
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { variantFailures: [null, 503], presentationFailures: [503] },
+  });
+
+  await page.goto("/catalogo/product-1");
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+
+  const variants = page.getByRole("region", { name: "Variantes del producto" });
+  const seedRow = variants.getByRole("row").filter({ hasText: "Talla: #5" });
+  await expect(seedRow).toBeVisible();
+  const seedPresentation = seedRow
+    .locator("li")
+    .filter({ hasText: "Empaque cerrado · 100 unidades" });
+  await expect(seedPresentation).toBeVisible();
+  await expect(seedPresentation.getByText("Se vende completo: No")).toBeVisible();
+  await expect(seedPresentation.getByText("Precio de venta: Q 5.00")).toBeVisible();
+  await expect(seedPresentation.getByText("Costo: Q 3.00")).toBeVisible();
+  await expect(
+    seedPresentation.getByRole("button", { name: "Editar presentación" }),
+  ).toBeVisible();
+  await expect(seedPresentation.getByRole("button", { name: "Editar precios" })).toBeVisible();
+  await expect(
+    seedPresentation.getByRole("button", { name: "Archivar presentación" }),
+  ).toBeVisible();
+
+  const addVariant = page.getByRole("form", { name: "Agregar variante" });
+  await expectVerticalFields(addVariant, ["Talla", "Color", "Diseño", "Material"]);
+  await addVariant.getByLabel("Talla").fill("#5");
+  await addVariant.getByLabel("Color").fill("Rojo");
+  await addVariant.getByLabel("Diseño").fill("Liso");
+  await addVariant.getByLabel("Material").fill("Látex");
+  await addVariant.getByRole("button", { name: "Agregar variante" }).click();
+  await expect(
+    addVariant
+      .getByRole("alert")
+      .filter({ hasText: "Ya existe una variante con esa combinación para este producto." }),
+  ).toBeVisible();
+  await expect(variants.locator("tbody tr")).toHaveCount(1);
+
+  await addVariant.getByLabel("Color").fill("Azul");
+  await addVariant.getByRole("button", { name: "Agregar variante" }).click();
+  const uncertainVariant = addVariant.getByRole("alert").filter({
+    hasText: "No pudimos confirmar si se guardó; revisá el listado antes de reintentar.",
+  });
+  await expect(uncertainVariant).toBeVisible();
+  await expect(
+    uncertainVariant.getByRole("link", { name: "Revisar el catálogo" }),
+  ).toHaveAttribute("href", "/catalogo");
+  await addVariant.getByRole("button", { name: "Agregar variante" }).click();
+
+  await expect(addVariant.getByRole("alert")).toHaveCount(0);
+  const newRow = variants.getByRole("row").filter({ hasText: "Color: Azul" });
+  await expect(newRow).toBeVisible();
+  await expect(variants.locator("tbody tr")).toHaveCount(2);
+
+  await newRow.getByRole("button", { name: "Editar variante" }).click();
+  const editVariant = newRow.getByRole("form", { name: "Editar variante" });
+  await expectVerticalFields(editVariant, ["Talla", "Color", "Diseño", "Material"]);
+  await editVariant.getByRole("button", { name: "Cancelar" }).click();
+
+  const addPresentation = newRow.getByRole("form", {
+    name: /Agregar presentación para variante/,
+  });
+  await expectVerticalFields(addPresentation, [
+    "Tipo de presentación",
+    "Unidades por presentación",
+  ]);
+  await addPresentation.getByLabel("Unidades por presentación").fill("0");
+  await addPresentation.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(
+    addPresentation.getByText("Ingresá una cantidad de unidades mayor a 0."),
+  ).toBeVisible();
+
+  await addPresentation.getByLabel("Tipo de presentación").selectOption("loose_units");
+  await addPresentation.getByLabel("Unidades por presentación").fill("1");
+  await addPresentation.getByRole("button", { name: "Agregar presentación" }).click();
+  const uncertainPresentation = addPresentation.getByRole("alert").filter({
+    hasText: "No pudimos confirmar si se guardó; revisá el listado antes de reintentar.",
+  });
+  await expect(uncertainPresentation).toBeVisible();
+  await addPresentation.getByRole("button", { name: "Agregar presentación" }).click();
+
+  await expect(addPresentation.getByRole("alert")).toHaveCount(0);
+  const newPresentation = newRow
+    .locator("li")
+    .filter({ hasText: "Unidades sueltas · 1 unidades" });
+  await expect(newPresentation).toBeVisible();
+
+  await newPresentation.getByRole("button", { name: "Editar presentación" }).click();
+  const editPresentation = newPresentation.getByRole("form", { name: "Editar presentación" });
+  await expectVerticalFields(editPresentation, [
+    "Tipo de presentación",
+    "Unidades por presentación",
+  ]);
+  await editPresentation.getByRole("button", { name: "Cancelar" }).click();
+
+  await newPresentation.getByRole("button", { name: "Editar precios" }).click();
+  const editPrices = newPresentation.getByRole("form", { name: "Editar precios" });
+  await expectVerticalFields(editPrices, ["Precio de venta (Q)", "Costo (Q)"]);
+  await editPrices.getByRole("button", { name: "Cancelar" }).click();
+});
+
+test("shows the step 2 variants table read-only for sales without costs or manage actions", async ({
+  page,
+}) => {
+  await openCatalogApi(page, { profile: SALES });
+
+  await page.goto("/catalogo/product-1");
+
+  await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+  await expect(
+    page.getByRole("progressbar", { name: "Variantes y presentaciones" }),
+  ).toHaveAttribute("aria-valuenow", "2");
+  const variants = page.getByRole("region", { name: "Variantes del producto" });
+  const seedRow = variants.getByRole("row").filter({ hasText: "Talla: #5" });
+  await expect(seedRow).toBeVisible();
+  await expect(seedRow.getByText("Precio de venta: Q 5.00")).toBeVisible();
+  await expect(page.getByText(/Costo/i)).toHaveCount(0);
+  await expect(page.getByRole("form", { name: "Agregar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar producto" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar producto" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar presentación" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agregar presentación" })).toHaveCount(0);
+});
+
+test("keeps archived variant and presentation states read-only with unarchive actions", async ({
+  page,
+}) => {
+  const products = createSeedCatalog();
+  const product = products[0]!;
+  const variant = product.variants[0]!;
+  variant.presentations[0]!.archivedAt = 1500;
+  product.variants.push({
+    id: "variant-2",
+    productId: "product-1",
+    size: "M",
+    color: "Verde",
+    design: null,
+    material: null,
+    archivedAt: 1500,
+    createdAt: 1400,
+    updatedAt: 1400,
+    presentations: [],
+  });
+  await openCatalogApi(page, { profile: ADMIN, products });
+
+  await page.goto("/catalogo/product-1");
+
+  const variants = page.getByRole("region", { name: "Variantes del producto" });
+  const archivedVariant = variants.getByRole("row").filter({ hasText: "Color: Verde" });
+  await expect(archivedVariant.getByText("Variante archivada")).toBeVisible();
+  await expect(
+    archivedVariant.getByRole("button", { name: "Desarchivar variante" }),
+  ).toBeVisible();
+  await expect(
+    archivedVariant.getByRole("button", { name: "Editar variante" }),
+  ).toHaveCount(0);
+  await expect(archivedVariant.getByRole("button", { name: "Agregar presentación" })).toHaveCount(
+    0,
+  );
+
+  const activeVariant = variants.getByRole("row").filter({ hasText: "Color: Rojo" });
+  const archivedPresentation = activeVariant
+    .locator("li")
+    .filter({ hasText: "Empaque cerrado · 100 unidades" });
+  await expect(archivedPresentation.getByText("Presentación archivada")).toBeVisible();
+  await expect(
+    archivedPresentation.getByRole("button", { name: "Desarchivar presentación" }),
+  ).toBeVisible();
+  await expect(
+    archivedPresentation.getByRole("button", { name: "Editar presentación" }),
+  ).toHaveCount(0);
+  await expect(
+    archivedPresentation.getByRole("button", { name: "Editar precios" }),
+  ).toHaveCount(0);
+  await expect(
+    activeVariant.getByRole("button", { name: "Agregar presentación" }),
+  ).toBeVisible();
+});
+
+test("keeps archived product detail read-only in the step 2 variants table", async ({ page }) => {
+  const products = createSeedCatalog();
+  const product = products[0]!;
+  product.archivedAt = 1500;
+  product.variants[0]!.archivedAt = 1500;
+  product.variants[0]!.presentations[0]!.archivedAt = 1500;
+  await openCatalogApi(page, { profile: ADMIN, products });
+
+  await page.goto("/catalogo/product-1");
+
+  await expect(page.getByText("Este producto está archivado y es de solo lectura.")).toBeVisible();
+  await expect(
+    page.getByRole("progressbar", { name: "Variantes y presentaciones" }),
+  ).toHaveAttribute("aria-valuenow", "2");
+  const variants = page.getByRole("region", { name: "Variantes del producto" });
+  const seedRow = variants.getByRole("row").filter({ hasText: "Talla: #5" });
+  await expect(seedRow.getByText("Variante archivada")).toBeVisible();
+  await expect(seedRow.getByText("Presentación archivada")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Desarchivar producto" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar producto" })).toHaveCount(0);
+  await expect(page.getByRole("form", { name: "Agregar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar presentación" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agregar presentación" })).toHaveCount(0);
+});

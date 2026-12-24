@@ -6,7 +6,9 @@ import {
   CatalogUncertainResult,
 } from "@/components/catalog-states";
 import { useStaffProfile } from "@/components/manager-access-guard";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { Stepper } from "@/components/ui/stepper";
 import {
   CreateCatalogProductBodySchema,
   createCatalogProduct,
@@ -27,12 +29,21 @@ export function CatalogProductCreate() {
   const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const breadcrumb = [
+    { label: "Inicio", to: "/" as const },
+    { label: "Catálogo", to: "/catalogo" as const },
+    { label: "Nuevo producto" },
+  ];
+
   if (!canManage) {
     return (
       <section aria-labelledby="new-product-title" className="max-w-xl space-y-4">
-        <h1 id="new-product-title" className="text-2xl font-semibold tracking-tight">
-          Nuevo producto
-        </h1>
+        <PageHeader
+          title="Nuevo producto"
+          titleId="new-product-title"
+          description="Después de crearlo podrás cargar sus variantes y presentaciones."
+          breadcrumb={breadcrumb}
+        />
         <CatalogDenied message="No tenés permiso para crear productos." />
       </section>
     );
@@ -82,14 +93,19 @@ export function CatalogProductCreate() {
 
   return (
     <section aria-labelledby="new-product-title" className="max-w-xl space-y-6">
-      <div>
-        <h1 id="new-product-title" className="text-2xl font-semibold tracking-tight">
-          Nuevo producto
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Después de crearlo podrás cargar sus variantes y presentaciones.
-        </p>
-      </div>
+      <PageHeader
+        title="Nuevo producto"
+        titleId="new-product-title"
+        description="Después de crearlo podrás cargar sus variantes y presentaciones."
+        breadcrumb={breadcrumb}
+      />
+      <Stepper
+        step={1}
+        totalSteps={2}
+        title="Datos del producto"
+        description="Ingresá el nombre para crear el producto y continuar con sus variantes."
+        titleId="product-step-title"
+      />
       <form noValidate className="space-y-4" onSubmit={handleSubmit}>
         {uncertain ? <CatalogUncertainResult /> : null}
         {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
