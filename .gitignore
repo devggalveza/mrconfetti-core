@@ -65,9 +65,9 @@ temp
 next-env.d.ts
 
 # Impeccable local output
-.impeccable/build/
-.impeccable/critique/
-.impeccable/live/
-.impeccable/mocks/
-.impeccable/review/
-.impeccable/config.local.json
+**/.impeccable/build/
+**/.impeccable/critique/
+**/.impeccable/live/
+**/.impeccable/mocks/
+**/.impeccable/review/
+**/.impeccable/config.local.json
