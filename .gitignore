@@ -56,3 +56,18 @@ temp
 .bts/recovery
 
 /.agents/skills/shadcn/
+
+# Local worktrees
+/.worktrees/
+
+# Next.js leftovers
+.next
+next-env.d.ts
+
+# Impeccable local output
+**/.impeccable/build/
+**/.impeccable/critique/
+**/.impeccable/live/
+**/.impeccable/mocks/
+**/.impeccable/review/
+**/.impeccable/config.local.json
