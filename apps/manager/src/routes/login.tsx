@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { API_BASE, signInWithEmail, type SignInOutcome } from "@/lib/server-api";
+import { pageTitle } from "@/lib/page-title";
 
 const MESSAGES: Record<Exclude<SignInOutcome, "verified">, string> = {
   unverified: "Verificá tu correo electrónico antes de ingresar.",
@@ -13,6 +14,7 @@ const MESSAGES: Record<Exclude<SignInOutcome, "verified">, string> = {
 };
 
 export const Route = createFileRoute("/login")({
+  head: () => pageTitle("Iniciar sesión"),
   component: LoginPage,
 });
 

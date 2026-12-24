@@ -309,7 +309,7 @@ export function InventoryStockList({ search }: { search: InventorySearch }) {
           role="status"
           tabIndex={-1}
           className={cn(
-            "min-h-5 rounded-sm text-sm text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            "min-h-5 rounded-sm text-sm text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
             empty && "rounded-xl border border-dashed px-4 py-8 text-center",
           )}
         >

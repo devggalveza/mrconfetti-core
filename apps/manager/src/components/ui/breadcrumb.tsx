@@ -34,7 +34,7 @@ export function BreadcrumbLink({ className, ...props }: ComponentProps<"a">) {
   return (
     <a
       className={cn(
-        "min-w-0 rounded-sm break-words [overflow-wrap:anywhere] underline-offset-4 outline-none transition-colors hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "min-w-0 rounded-sm break-words [overflow-wrap:anywhere] underline-offset-4 outline-none transition-colors hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring",
         className,
       )}
       {...props}

@@ -23,7 +23,7 @@ export function DataTable({
       role="region"
       aria-label={label}
       tabIndex={0}
-      className="overflow-x-auto rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="overflow-x-auto rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
     >
       <table className={cn("w-full text-left text-sm", className)}>
         <thead className="bg-muted text-xs text-foreground">

@@ -31,7 +31,7 @@ const ROLE_LABELS = {
 } as const;
 
 const LINK_CLASS =
-  "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-2 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50";
+  "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-2 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring";
 const ACTIVE_LINK_CLASS = "bg-sidebar-primary text-sidebar-primary-foreground";
 const IDLE_LINK_CLASS = "text-sidebar-foreground";
 const ICON_CLASS = "size-4 shrink-0 transition-colors";
@@ -58,7 +58,7 @@ function SidebarContent({
           to="/"
           activeOptions={{ exact: true }}
           onClick={onNavigate}
-          className="flex min-h-9 min-w-0 items-center gap-2.5 rounded-md px-2 text-base font-semibold tracking-tight text-sidebar-accent-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50"
+          className="flex min-h-9 min-w-0 items-center gap-2.5 rounded-md px-2 text-base font-semibold tracking-tight text-sidebar-accent-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring"
         >
           <img
             src="/logo-variante-1.png"
@@ -116,7 +116,7 @@ function SidebarContent({
       <div className="mt-auto space-y-1">
         <LogoutButton
           variant="ghost"
-          className="manager-sidebar-item h-9 min-h-9 w-full justify-start gap-3 rounded-md border-0 px-2 py-0 text-sm font-medium text-sidebar-foreground"
+          className="manager-sidebar-item h-9 min-h-9 w-full justify-start gap-3 rounded-md border-0 px-2 py-0 text-sm font-medium text-sidebar-foreground focus-visible:ring-sidebar-ring"
         />
         <Link
           to="/perfil"
@@ -124,7 +124,7 @@ function SidebarContent({
           aria-label={profileLabel}
           aria-current={profileActive ? "page" : undefined}
           className={cn(
-            "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-2 py-1 outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50",
+            "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-2 py-1 outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring",
             profileActive ? ACTIVE_LINK_CLASS : IDLE_LINK_CLASS,
           )}
         >

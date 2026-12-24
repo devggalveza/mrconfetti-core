@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LogoutButton } from "@/components/logout-button";
 import { PageHeader } from "@/components/page-header";
+import { pageTitle } from "@/lib/page-title";
 
 export const Route = createFileRoute("/sin-acceso")({
+  head: () => pageTitle("Sin acceso"),
   component: NoAccessPage,
 });
 
