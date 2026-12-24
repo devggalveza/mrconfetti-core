@@ -468,14 +468,77 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         await fulfillJson(route, 400, { message: "Invalid request" });
         return;
       }
+      const rawVariants = body.variants;
+      const variantInputs: Array<{
+        size: string | null;
+        color: string | null;
+        design: string | null;
+        material: string | null;
+      }> = [];
+      if (rawVariants !== undefined) {
+        if (!Array.isArray(rawVariants)) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        const attributeKeys = ["size", "color", "design", "material"] as const;
+        for (const item of rawVariants) {
+          if (!isRecord(item)) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          for (const key of attributeKeys) {
+            const value = item[key];
+            if (
+              value !== undefined &&
+              (typeof value !== "string" || value.trim().length === 0)
+            ) {
+              await fulfillJson(route, 400, { message: "Invalid request" });
+              return;
+            }
+          }
+          const normalized = {
+            size: optionalText(item.size),
+            color: optionalText(item.color),
+            design: optionalText(item.design),
+            material: optionalText(item.material),
+          };
+          const duplicate = variantInputs.some(
+            (existing) =>
+              existing.size === normalized.size &&
+              existing.color === normalized.color &&
+              existing.design === normalized.design &&
+              existing.material === normalized.material,
+          );
+          if (duplicate) {
+            await fulfillJson(route, 409, {
+              message: "Catalog variant combination already exists for product",
+            });
+            return;
+          }
+          variantInputs.push(normalized);
+        }
+      }
       sequence += 1;
+      const productId = `product-${sequence}`;
+      const createdVariants: MockVariant[] = variantInputs.map((attributes) => {
+        sequence += 1;
+        return {
+          id: `variant-${sequence}`,
+          productId,
+          ...attributes,
+          archivedAt: null,
+          createdAt: 2000,
+          updatedAt: 2000,
+          presentations: [],
+        };
+      });
       const product: MockProduct = {
-        id: `product-${sequence}`,
+        id: productId,
         name,
         archivedAt: null,
         createdAt: 2000,
         updatedAt: 2000,
-        variants: [],
+        variants: createdVariants,
       };
       products.push(product);
       await fulfillJson(route, 201, projectProduct(product, includeCost));

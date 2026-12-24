@@ -10,7 +10,6 @@ import {
 } from "@/components/catalog-variant-management";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
-import { Stepper } from "@/components/ui/stepper";
 import { getCatalogProduct, type CatalogProductResponse } from "@/lib/catalog-api";
 import { API_BASE } from "@/lib/server-api";
 
@@ -189,13 +188,6 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
 
       {state.phase === "ready" ? (
         <>
-          <Stepper
-            step={2}
-            totalSteps={2}
-            title="Variantes y presentaciones"
-            description="Cargá las variantes del producto y definí sus presentaciones."
-            titleId="product-step-title"
-          />
           {state.product.archivedAt !== null ? (
             <p
               role="status"

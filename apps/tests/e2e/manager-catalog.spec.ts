@@ -43,6 +43,13 @@ function deferred() {
   return { promise, resolve };
 }
 
+async function openCreatePreview(page: Page, name: string) {
+  await page.goto("/catalogo/nuevo");
+  await page.getByLabel("Nombre").fill(name);
+  await page.getByRole("button", { name: "Siguiente" }).click();
+  await page.getByRole("button", { name: "Siguiente" }).click();
+}
+
 async function openProductEditor(page: Page) {
   await page.getByRole("button", { name: "Editar producto" }).click();
   return page.getByRole("form", { name: "Editar producto" });
@@ -294,7 +301,7 @@ test("lists products for administration and shows the create action", async ({ p
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
 });
 
-test("matches the Nuevo producto action size to Crear producto", async ({ page }) => {
+test("matches the Nuevo producto action size to the create flow primary actions", async ({ page }) => {
   await openCatalogApi(page, { profile: ADMIN });
 
   await page.goto("/catalogo");
@@ -303,13 +310,22 @@ test("matches the Nuevo producto action size to Crear producto", async ({ page }
   const listBox = await listAction.boundingBox();
 
   await page.goto("/catalogo/nuevo");
-  const createAction = page.getByRole("button", { name: "Crear producto" });
-  await expect(createAction).toBeVisible();
-  const createBox = await createAction.boundingBox();
+  const nextAction = page.getByRole("button", { name: "Siguiente" });
+  await expect(nextAction).toBeVisible();
+  const nextBox = await nextAction.boundingBox();
+
+  await page.getByLabel("Nombre").fill("Tamaño");
+  await nextAction.click();
+  await nextAction.click();
+  const saveAction = page.getByRole("button", { name: "Guardar" });
+  await expect(saveAction).toBeVisible();
+  const saveBox = await saveAction.boundingBox();
 
   expect(listBox).not.toBeNull();
-  expect(createBox).not.toBeNull();
-  expect(listBox?.height).toBe(createBox?.height);
+  expect(nextBox).not.toBeNull();
+  expect(saveBox).not.toBeNull();
+  expect(listBox?.height).toBe(nextBox?.height);
+  expect(listBox?.height).toBe(saveBox?.height);
   expect(listBox?.height ?? 0).toBeGreaterThanOrEqual(44);
 });
 
@@ -333,12 +349,15 @@ test("creates a product and navigates to its detail", async ({ page }) => {
   await page.goto("/catalogo");
   await page.getByRole("link", { name: "Nuevo producto" }).click();
   await expect(page.getByRole("heading", { name: "Nuevo producto" })).toBeVisible();
-  await page.getByLabel("Nombre del producto").fill("Inflador");
-  await page.getByRole("button", { name: "Crear producto" }).click();
+  await page.getByLabel("Nombre").fill("Inflador");
+  await page.getByRole("button", { name: "Siguiente" }).click();
+  await page.getByRole("button", { name: "Siguiente" }).click();
+  await page.getByRole("button", { name: "Guardar" }).click();
 
   await expect(page).toHaveURL(/\/catalogo\/product-\d+$/);
   await expect(page.getByRole("heading", { name: "Inflador" })).toBeVisible();
   const log = await api.fetchLog();
+  expect(log.filter((entry) => entry.method === "POST")).toHaveLength(1);
   const post = log.find((entry) => entry.method === "POST" && entry.url.endsWith("/api/catalog/products"));
   expect(post?.credentials).toBe("include");
   expect(post?.body).toBe(JSON.stringify({ name: "Inflador" }));
@@ -348,12 +367,14 @@ test("shows contract validation errors next to the product name field", async ({
   await openCatalogApi(page, { profile: ADMIN, rejectProductName: "Rechazado" });
 
   await page.goto("/catalogo/nuevo");
-  await page.getByRole("button", { name: "Crear producto" }).click();
+  await page.getByRole("button", { name: "Siguiente" }).click();
   await expect(page.getByText("Ingresá un nombre para el producto.")).toBeVisible();
-  await expect(page.getByLabel("Nombre del producto")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Nombre")).toHaveAttribute("aria-invalid", "true");
 
-  await page.getByLabel("Nombre del producto").fill("Rechazado");
-  await page.getByRole("button", { name: "Crear producto" }).click();
+  await page.getByLabel("Nombre").fill("Rechazado");
+  await page.getByRole("button", { name: "Siguiente" }).click();
+  await page.getByRole("button", { name: "Siguiente" }).click();
+  await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Revisá el nombre del producto." })).toBeVisible();
   await expect(page).toHaveURL(/\/catalogo\/nuevo$/);
 });
@@ -882,9 +903,8 @@ test("shows a clear denial on catalog mutations forbidden by the API", async ({ 
     failures: { createFailures: [403] },
   });
 
-  await page.goto("/catalogo/nuevo");
-  await page.getByLabel("Nombre del producto").fill("Sin permiso");
-  await page.getByRole("button", { name: "Crear producto" }).click();
+  await openCreatePreview(page, "Sin permiso");
+  await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "No tenés permiso para crear productos." })).toBeVisible();
   await expect(page).toHaveURL(/\/catalogo\/nuevo$/);
 });
@@ -895,15 +915,14 @@ test("shows neutral retryable copy when product creation conflicts", async ({ pa
     failures: { createFailures: [409] },
   });
 
-  await page.goto("/catalogo/nuevo");
-  await page.getByLabel("Nombre del producto").fill("Producto concurrente");
-  await page.getByRole("button", { name: "Crear producto" }).click();
+  await openCreatePreview(page, "Producto concurrente");
+  await page.getByRole("button", { name: "Guardar" }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/catalogo\/nuevo$/);
 
-  await page.getByRole("button", { name: "Crear producto" }).click();
+  await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByRole("heading", { name: "Producto concurrente" })).toBeVisible();
 });
 
@@ -926,9 +945,8 @@ test("redirects to login when a catalog mutation session expires", async ({ page
     failures: { createFailures: [401] },
   });
 
-  await page.goto("/catalogo/nuevo");
-  await page.getByLabel("Nombre del producto").fill("Sesión vencida");
-  await page.getByRole("button", { name: "Crear producto" }).click();
+  await openCreatePreview(page, "Sesión vencida");
+  await page.getByRole("button", { name: "Guardar" }).click();
 
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
@@ -1019,9 +1037,8 @@ test("warns that a stalled product create has an uncertain result instead of a s
   test.setTimeout(20_000);
   await openCatalogApi(page, { profile: ADMIN, stallCreate: true });
 
-  await page.goto("/catalogo/nuevo");
-  await page.getByLabel("Nombre del producto").fill("Inflador");
-  await page.getByRole("button", { name: "Crear producto" }).click();
+  await openCreatePreview(page, "Inflador");
+  await page.getByRole("button", { name: "Guardar" }).click();
 
   const alert = page
     .getByRole("alert")

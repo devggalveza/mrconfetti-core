@@ -15,14 +15,16 @@ async function expectHeader(
   page: import("@playwright/test").Page,
   title: string,
   titleId: string | null,
-  description: string,
+  description: string | null,
 ) {
   const heading = page.getByRole("heading", { level: 1, name: title });
   await expect(heading).toHaveCount(1);
   if (titleId !== null) {
     await expect(heading).toHaveAttribute("id", titleId);
   }
-  await expect(page.getByText(description, { exact: true })).toBeVisible();
+  if (description !== null) {
+    await expect(page.getByText(description, { exact: true })).toBeVisible();
+  }
   const breadcrumb = page.getByRole("navigation", BREADCRUMB);
   await expect(breadcrumb).toBeVisible();
   await expect(breadcrumb.getByRole("listitem")).not.toHaveCount(0);
@@ -90,12 +92,11 @@ test("shows linked breadcrumb ancestors and single headers on catalog pages", as
   await expect(page.getByRole("navigation", MAIN_NAV)).toBeVisible();
 
   await page.goto("/catalogo/nuevo");
-  await expectHeader(
-    page,
-    "Nuevo producto",
-    "new-product-title",
-    "Después de crearlo podrás cargar sus variantes y presentaciones.",
-  );
+  await expectHeader(page, "Nuevo producto", "new-product-title", null);
+  await expect(
+    page.getByText("Después de crearlo podrás cargar sus variantes y presentaciones."),
+  ).toHaveCount(0);
+  await expect(page.getByText("Información principal del producto")).toBeVisible();
   breadcrumb = page.getByRole("navigation", BREADCRUMB);
   await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("Nuevo producto");
   await expect(breadcrumb.getByRole("link", { name: "Inicio" })).toHaveAttribute("href", "/");

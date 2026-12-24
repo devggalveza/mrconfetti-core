@@ -10,6 +10,7 @@ export function Stepper({
   title,
   description,
   titleId,
+  inset = false,
   className,
 }: {
   step: number;
@@ -17,6 +18,7 @@ export function Stepper({
   title: string;
   description: string;
   titleId?: string;
+  inset?: boolean;
   className?: string;
 }) {
   const current = Math.min(Math.max(step, 1), totalSteps);
@@ -28,9 +30,13 @@ export function Stepper({
   return (
     <section
       aria-label={`Paso ${count}`}
-      className={cn("space-y-3 rounded-xl border bg-card p-4 text-card-foreground", className)}
+      className={cn(
+        "space-y-3 text-card-foreground",
+        inset ? null : "rounded-xl border bg-card p-4",
+        className,
+      )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4">
         <div className="min-w-0 space-y-1">
           <h2 id={headingId} className="font-semibold text-foreground">
             {title}
