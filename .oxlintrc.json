@@ -43,7 +43,7 @@
     "typescript/no-non-null-asserted-optional-chain": "error",
     "typescript/ban-ts-comment": "error"
   },
-  "ignorePatterns": ["**/.next/**", "**/dist/**", "**/.output/**", "**/.nitro/**", "**/coverage/**", "**/*.gen.ts", "**/next-env.d.ts", "**/playwright-report/**", "**/test-results/**"],
+  "ignorePatterns": ["**/dist/**", "**/.output/**", "**/.nitro/**", "**/coverage/**", "**/*.gen.ts", "**/playwright-report/**", "**/test-results/**"],
   "overrides": [
     {
       "files": ["apps/manager/**/*.{ts,tsx,mjs}", "apps/tests/**/*.{ts,tsx,mjs}"],

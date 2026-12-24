@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -38,10 +38,13 @@ const ensureAdminEnvFiles = (): void => {
         "",
       ].join("\n"),
   );
-  ensureEnvFile(
-    MANAGER_ENV_PATH,
-    () => `NEXT_PUBLIC_SERVER_URL=http://localhost:${SERVER_PORT}\n`,
-  );
+  if (
+    existsSync(MANAGER_ENV_PATH) &&
+    dotenv.parse(readFileSync(MANAGER_ENV_PATH)).VITE_SERVER_URL === undefined
+  ) {
+    appendFileSync(MANAGER_ENV_PATH, `\nVITE_SERVER_URL=http://localhost:${SERVER_PORT}\n`);
+  }
+  ensureEnvFile(MANAGER_ENV_PATH, () => `VITE_SERVER_URL=http://localhost:${SERVER_PORT}\n`);
   ensureEnvFile(WEB_ENV_PATH, () => `VITE_SERVER_URL=http://localhost:${SERVER_PORT}\n`);
 };
 

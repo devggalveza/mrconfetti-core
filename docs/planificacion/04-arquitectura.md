@@ -9,7 +9,7 @@
 | Contratos API | `packages/api/src` | Esquemas Zod, contratos planos de sistema, privado, personal, catálogo, inventario, clientes y pedidos, y documento OpenAPI compartido (`createOpenApiDocument`, `openApiDocument`). |
 | Servidor | `apps/server/src` | `app.ts` compone CORS, auth en `/api/auth/*`, módulos y raíz `/`; `index.ts` cablea entorno, Better Auth y el barrido de vencimientos de pedidos al iniciar. `modules/system` expone `/health`, `/openapi.json` y `/docs`; `modules/private` expone `/private` con sesión; `modules/staff` expone la API interna; `modules/catalog` expone la API de catálogo, `modules/inventory` la de inventario, `modules/customers` la de clientes y `modules/orders` la de pedidos, todas con la guarda del personal. |
 | Pruebas | `apps/tests` | Vitest en `unit` (contratos) e `integration` (app HTTP); Playwright en `e2e`. |
-| Frontends | `apps/web`, `apps/manager` | Tienda en TanStack Start (`web`) y Manager en Next.js con shadcn/ui (`manager`), con pantallas de catálogo, inventario y clientes sobre las APIs existentes. |
+| Frontends | `apps/web`, `apps/manager` | Tienda en TanStack Start (`web`) y Manager en TanStack Start con shadcn/ui (`manager`), con pantallas de catálogo, inventario y clientes sobre las APIs existentes. |
 | Paquetes de soporte | `packages/auth`, `packages/db`, `packages/env` | Better Auth, Drizzle con SQLite y validación de entorno. |
 
 El stack y la evidencia de sus partes se consultan en [bts.jsonc](../../bts.jsonc); las versiones instaladas, en los manifiestos y `bun.lock`.
@@ -109,11 +109,11 @@ El vencimiento de pedidos a los que se les pasó el plazo (`now >= expiresAt`) s
 
 ## Manager (front-end)
 
-`apps/manager/app/(manager)` es el shell autenticado del Manager; su navegación se deriva de las capacidades devueltas por `GET /api/staff/me`. Las pantallas son `/catalogo`, `/inventario` y `/clientes`, y consumen los contratos compartidos de `@mrconfetti-core/api` como dependencia workspace. El backend de pedidos existe sin interfaz en el Manager: las pantallas de pedidos no están autorizadas.
+`apps/manager/src/routes/_manager.tsx` es el shell autenticado del Manager; su navegación se deriva de las capacidades devueltas por `GET /api/staff/me`. Las pantallas son `/catalogo`, `/inventario` y `/clientes`, y consumen los contratos compartidos de `@mrconfetti-core/api` como dependencia workspace. El backend de pedidos existe sin interfaz en el Manager: las pantallas de pedidos no están autorizadas.
 
 Convenciones de las pantallas:
 
-- Todas las solicitudes usan `openTimedRequest` de `apps/manager/lib/server-api.ts`, con límite de 5 s y credenciales incluidas; las lecturas y mutaciones tienen clientes tipados por dominio sobre `@mrconfetti-core/api`.
+- Todas las solicitudes usan `openTimedRequest` de `apps/manager/src/lib/server-api.ts`, con límite de 5 s y credenciales incluidas; las lecturas y mutaciones tienen clientes tipados por dominio sobre `@mrconfetti-core/api`.
 - Un 401 redirige a `/login`; un 403 se muestra como denegación; los fallos transitorios son reintentables.
 - Un resultado incierto (`unavailable`, timeout o cuerpo estancado) en un `POST` no idempotente se avisa como tal sin ofrecer un reintento seguro; los movimientos de stock envían una clave de idempotencia UUID por intención, conservada entre reintentos del mismo intento y regenerada tras éxito, conflicto de clave o edición.
 - Las recargas se ordenan por generación para que respuestas viejas no pisen la instantánea más reciente.

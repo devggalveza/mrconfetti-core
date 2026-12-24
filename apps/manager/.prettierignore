@@ -1,6 +1,7 @@
 dist/
 node_modules/
-.next/
+.tanstack/
+*.gen.ts
 .turbo/
 coverage/
 pnpm-lock.yaml

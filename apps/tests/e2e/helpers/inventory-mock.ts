@@ -581,7 +581,7 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
     window.fetch = Object.assign(wrappedFetch, { preconnect: window.fetch.preconnect });
   }, options.stallMovement ?? false);
 
-  await page.route("**/api/**", async (route) => {
+  await page.route("*://*/api/**", async (route) => {
     if (route.request().method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: corsHeaders(route) });
       return;

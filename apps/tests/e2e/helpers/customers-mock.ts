@@ -575,7 +575,7 @@ export async function openCustomersApi(page: Page, options: MockCustomerOptions)
     { create: options.stallCreate ?? false, addressCreate: options.stallAddressCreate ?? false },
   );
 
-  await page.route("**/api/**", async (route) => {
+  await page.route("*://*/api/**", async (route) => {
     if (route.request().method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: corsHeaders(route) });
       return;

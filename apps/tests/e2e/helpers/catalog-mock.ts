@@ -341,7 +341,7 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
     window.fetch = Object.assign(wrappedFetch, { preconnect: window.fetch.preconnect });
   }, options.stallCreate ?? false);
 
-  await page.route("**/api/**", async (route) => {
+  await page.route("*://*/api/**", async (route) => {
     if (route.request().method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: corsHeaders(route) });
       return;

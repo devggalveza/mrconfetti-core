@@ -15,7 +15,7 @@
 | Linter | Validar el código con linter; agregar los controles de calidad al linter en lugar de crear skills. | Oxlint en la raíz |
 | Acceso a datos | Drizzle es obligatorio para todo acceso a datos; el detalle está en [Acceso a datos con Drizzle](#acceso-a-datos-con-drizzle). | Confirmado en [P109](07-historial-preguntas.md#p109) |
 | Flujo de trabajo | Cada agente o tarea trabaja en su propio worktree, luego hace commit y sube un PR para su aprobación. | Confirmado; aplica desde el desarrollo ([P103](07-historial-preguntas.md#p103)) |
-| Manager | Crear el proyecto Manager con el prompt exacto de shadcn registrado abajo. | `apps/manager` |
+| Manager | Proyecto Manager en TanStack Start, creado con el prompt de shadcn registrado abajo y migrado desde Next.js. | Confirmado en [P111](07-historial-preguntas.md#p111) |
 | Resumen para agentes | Los puntos importantes se registran en `AGENTS.md` y en otros `.md`. | Confirmado; ver [AGENTS.md](../../AGENTS.md) |
 
 ## Contexto de la aclaración
@@ -55,7 +55,7 @@ Aplica **desde el desarrollo** ([P103](07-historial-preguntas.md#p103)):
 
 ## Prompt del Manager
 
-Prompt original utilizado para crear `apps/manager`. No repetir la inicialización.
+Prompt original utilizado para crear `apps/manager`. No repetir la inicialización. Se conserva como registro histórico: el Manager se migró después a TanStack Start y Next.js ya no se usa ([P111](07-historial-preguntas.md#p111)).
 
 ```text
 Make sure the shadcn/ui skill is installed. If not, install it with:
@@ -79,7 +79,7 @@ Desde la raíz del monorepo, con Bun y Node.js:
 4. Ejecutá `bun run test:e2e` con el puerto 3002 libre. Playwright inicia el Manager.
 5. Para uso interactivo ejecutá `bun run dev:manager` y abrí http://localhost:3002. Para compilarlo usá `bun run --cwd apps/manager build`.
 
-Oxlint valida `apps` y `packages` con `--deny-warnings`. Las reglas se configuran en `.oxlintrc.json`; `oxlint-plugin.mjs` conserva la regla `project/no-comments`. Para revisar solo el Manager ejecutá `bun run --cwd apps/manager lint`. La prohibición automática de comentarios se aplica al Manager y al proyecto de pruebas, no al código generado por Next.js. El código anterior conserva sus pruebas y directivas de Vitest.
+Oxlint valida `apps` y `packages` con `--deny-warnings`. Las reglas se configuran en `.oxlintrc.json`; `oxlint-plugin.mjs` conserva la regla `project/no-comments`. Para revisar solo el Manager ejecutá `bun run --cwd apps/manager lint`. La prohibición automática de comentarios se aplica al Manager y al proyecto de pruebas, no al árbol de rutas generado por TanStack Router (`*.gen.ts`). El código anterior conserva sus pruebas y directivas de Vitest.
 
 ## Propuestas a validar
 
