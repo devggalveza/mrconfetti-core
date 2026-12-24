@@ -678,6 +678,26 @@ export const getInventoryStock = async <TSchema extends Record<string, unknown>>
   }
 };
 
+interface StockSearchFields {
+  productName: string;
+  size: string | null;
+  color: string | null;
+  design: string | null;
+  material: string | null;
+}
+
+const foldSearchText = (value: string) =>
+  value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+const matchesSearchWords = (row: StockSearchFields, words: string[]) => {
+  const text = foldSearchText(
+    [row.productName, row.size, row.color, row.design, row.material]
+      .filter((value) => value !== null)
+      .join(" "),
+  );
+  return words.every((word) => text.includes(word));
+};
+
 export const listInventoryStock = async <TSchema extends Record<string, unknown>>(
   db: Database<TSchema>,
   input?: ListInventoryInput,
@@ -717,13 +737,20 @@ export const listInventoryStock = async <TSchema extends Record<string, unknown>
       );
       if (anchorCondition !== undefined) conditions.push(anchorCondition);
     }
-    const foldedQuery = query?.toLowerCase();
-    if (foldedQuery === undefined) {
+    if (query === undefined) {
       return await readStockPage(db, conditions, limit);
     }
+    const searchWords = foldSearchText(query).split(/\s+/).filter(Boolean);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const candidatesQuery = db
-        .select({ id: catalogPresentation.id, name: catalogProduct.name })
+        .select({
+          id: catalogPresentation.id,
+          productName: catalogProduct.name,
+          size: catalogVariant.size,
+          color: catalogVariant.color,
+          design: catalogVariant.design,
+          material: catalogVariant.material,
+        })
         .from(catalogPresentation)
         .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
         .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId));
@@ -731,7 +758,7 @@ export const listInventoryStock = async <TSchema extends Record<string, unknown>
       candidatesQuery.orderBy(asc(catalogPresentation.createdAt), asc(catalogPresentation.id));
       const candidates = await candidatesQuery;
       const matchingIds = candidates
-        .filter((row) => row.name.toLowerCase().includes(foldedQuery))
+        .filter((row) => matchesSearchWords(row, searchWords))
         .map((row) => row.id);
       const pageIds = matchingIds.slice(0, limit);
       if (pageIds.length === 0) return [];
@@ -751,7 +778,7 @@ export const listInventoryStock = async <TSchema extends Record<string, unknown>
         page.every(
           (row, index) =>
             row.presentationId === pageIds[index] &&
-            row.productName.toLowerCase().includes(foldedQuery),
+            matchesSearchWords(row, searchWords),
         );
       if (stable) return page;
       if (attempt < 2) continue;
