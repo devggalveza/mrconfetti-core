@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { AccessError } from "@/components/access-error";
 import { ManagerAuthenticated } from "@/components/manager-authenticated";
+import { PageHeader } from "@/components/page-header";
 import {
   API_BASE,
   loadSessionState,
@@ -10,6 +11,7 @@ import {
   type StaffProfile,
   type StaffRole,
 } from "@/lib/server-api";
+import { pageTitle } from "@/lib/page-title";
 
 const ROLE_LABELS: Record<StaffRole, string> = {
   administration: "Administración",
@@ -23,6 +25,7 @@ type ProfileState =
   | { phase: "ready"; user: SessionUser; profile: StaffProfile };
 
 export const Route = createFileRoute("/perfil")({
+  head: () => pageTitle("Mi perfil"),
   component: ProfilePage,
 });
 
@@ -92,9 +95,12 @@ function ProfileContent() {
   if (state.phase !== "ready") {
     return (
       <section aria-labelledby="profile-title" className="space-y-4">
-        <h1 id="profile-title" className="text-2xl font-semibold tracking-tight">
-          Mi perfil
-        </h1>
+        <PageHeader
+          title="Mi perfil"
+          titleId="profile-title"
+          description="Consultá tus datos de cuenta y perfiles asignados."
+          breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Mi perfil" }]}
+        />
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
           Cargando tu perfil…
         </p>
@@ -105,13 +111,13 @@ function ProfileContent() {
   const { user, profile } = state;
 
   return (
-    <section aria-labelledby="profile-title" className="max-w-2xl space-y-6">
-      <div>
-        <p className="text-sm font-medium text-muted-foreground">MrConfetti Manager</p>
-        <h1 id="profile-title" className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
-          Mi perfil
-        </h1>
-      </div>
+    <section aria-labelledby="profile-title" className="space-y-6">
+      <PageHeader
+        title="Mi perfil"
+        titleId="profile-title"
+        description="Consultá tus datos de cuenta y perfiles asignados."
+        breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Mi perfil" }]}
+      />
       <dl className="space-y-3 rounded-xl border bg-card p-6 text-sm text-card-foreground">
         {user.name ? (
           <div>

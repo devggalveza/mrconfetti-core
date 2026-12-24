@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { API_BASE, isRecord, loadSession } from "@/lib/server-api";
+import { pageTitle } from "@/lib/page-title";
 
 type Stage =
   | "loading"
@@ -29,6 +31,7 @@ const MESSAGES: Record<Stage, string> = {
 };
 
 export const Route = createFileRoute("/invitations/accept")({
+  head: () => pageTitle("Aceptar invitación"),
   component: AcceptInvitationPage,
 });
 
@@ -118,9 +121,13 @@ function AcceptInvitationPage() {
         className="w-full max-w-md rounded-2xl border bg-card p-6 text-card-foreground shadow-sm sm:p-8"
       >
         <p className="text-sm font-medium text-muted-foreground">MrConfetti Manager</p>
-        <h1 id="accept-invitation-title" className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-          Aceptar invitación
-        </h1>
+        <PageHeader
+          className="mt-2"
+          title="Aceptar invitación"
+          titleId="accept-invitation-title"
+          description="Confirmá tu invitación al equipo del Manager."
+          breadcrumb={[{ label: "Aceptar invitación" }]}
+        />
         <p role="status" aria-live="polite" className="mt-4 text-base leading-7 text-muted-foreground">
           {MESSAGES[stage]}
         </p>

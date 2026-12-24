@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openInventoryApi, type MockMovement, type MockProfile } from "./helpers/inventory-mock";
+import {
+  createSeedInventory,
+  openInventoryApi,
+  type MockMovement,
+  type MockProfile,
+} from "./helpers/inventory-mock";
 
 const ADMIN: MockProfile = {
   roles: ["administration"],
@@ -123,6 +128,25 @@ function movement(
   };
 }
 
+function stockValue(page: Page, term: string) {
+  return page
+    .locator("dl > div")
+    .filter({ has: page.getByRole("term").filter({ hasText: term }) })
+    .getByRole("definition");
+}
+
+async function expectAvailable(page: Page, available: string) {
+  await expect(stockValue(page, "Disponible")).toHaveText(
+    new RegExp(`^${available}\\s+(paquetes?|unidad(es)?|presentaci(ón|ones))(?![a-zó])`),
+  );
+}
+
+async function expectStock(page: Page, onHand: string, reserved: string, available: string) {
+  await expect(stockValue(page, "Existencia")).toHaveText(onHand);
+  await expect(stockValue(page, "Reservado")).toHaveText(reserved);
+  await expectAvailable(page, available);
+}
+
 async function movementRequests(page: Page) {
   const log = await page.evaluate(() => window.__inventoryFetchLog ?? []);
   return log.filter(
@@ -166,7 +190,7 @@ test("shows inventory navigation only for stock capabilities", async ({ page }) 
   await openInventoryApi(page, { profile: ADMIN });
   await page.goto("/");
 
-  const nav = page.getByRole("navigation");
+  const nav = page.getByRole("navigation", { name: "Navegación principal" });
   await expect(nav.getByRole("link", { name: "Catálogo" })).toHaveAttribute("href", "/catalogo");
   await expect(nav.getByRole("link", { name: "Inventario" })).toHaveAttribute("href", "/inventario");
   await expect(page.getByRole("link", { name: "Mi perfil" })).toHaveAttribute("href", "/perfil");
@@ -179,7 +203,7 @@ test("lists presentations from the inventory endpoint without actions or cost", 
   await page.goto("/inventario");
 
   await expect(page.getByRole("heading", { name: "Inventario" })).toBeVisible();
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Inventario" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Navegación principal" }).getByRole("link", { name: "Inventario" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveAttribute(
     "href",
     "/inventario/presentation-1",
@@ -198,7 +222,9 @@ test("lists presentations from the inventory endpoint without actions or cost", 
   ]);
   await expect(stockRow.getByRole("cell").nth(1)).toHaveText("8");
   await expect(stockRow.getByRole("cell").nth(2)).toHaveText("2");
-  await expect(stockRow.getByRole("cell").nth(3)).toHaveText("6");
+  await expect(stockRow.getByRole("cell").nth(3)).toHaveText("6 paquetes de 100 unidades", {
+    useInnerText: true,
+  });
   await expect(stockRow.getByRole("cell").nth(4)).toHaveText("Con disponible");
   await expect(page.getByRole("link", { name: "Registrar movimiento" })).toHaveCount(0);
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
@@ -238,7 +264,7 @@ test("hides cost and keeps stock information without costs:read", async ({ page 
 
   await page.goto("/inventario/presentation-1");
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Registrar movimiento" })).toBeVisible();
   expect(await catalogProductRequests(page)).toHaveLength(0);
@@ -255,7 +281,7 @@ test("never requests catalog cost without both costs:read and catalog:read", asy
 
   await page.goto("/inventario/presentation-1");
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
   expect(await catalogProductRequests(page)).toHaveLength(0);
 });
@@ -264,7 +290,7 @@ test("denies direct inventory access for fulfillment and hides its navigation en
   await openInventoryApi(page, { profile: FULFILLMENT });
 
   await page.goto("/");
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Inventario" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Navegación principal" }).getByRole("link", { name: "Inventario" })).toHaveCount(0);
 
   await page.goto("/inventario");
   await expect(page.getByRole("heading", { name: "Inventario" })).toBeVisible();
@@ -335,7 +361,7 @@ test("searches inventory presentations, validates the query and shows filtered e
   expect(initialUrl.searchParams.has("query")).toBe(false);
   expect(initialUrl.searchParams.has("includeArchived")).toBe(false);
 
-  await page.getByLabel("Buscar productos").fill("serpentina");
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("serpentina");
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
@@ -343,10 +369,10 @@ test("searches inventory presentations, validates the query and shows filtered e
   const searchUrl = new URL(searchRequests[searchRequests.length - 1]?.url ?? "");
   expect(searchUrl.searchParams.get("query")).toBe("serpentina");
   expect(searchUrl.searchParams.get("limit")).toBe("20");
-  expect(page.url()).not.toContain("serpentina");
+  await expect(page).toHaveURL(/\/inventario\?q=serpentina$/);
 
   const beforeInvalid = (await inventoryListRequests(page)).length;
-  await page.getByLabel("Buscar productos").fill("x".repeat(101));
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("x".repeat(101));
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(
     page
@@ -356,7 +382,7 @@ test("searches inventory presentations, validates the query and shows filtered e
   await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
   expect((await inventoryListRequests(page)).length).toBe(beforeInvalid);
 
-  await page.getByLabel("Buscar productos").fill("No existe");
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("No existe");
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByText("No encontramos presentaciones con esos criterios.")).toBeVisible();
   expect(api.products).toHaveLength(3);
@@ -383,7 +409,7 @@ test("shows archived presentations marked only with Mostrar archivados", async (
   for (const name of ["Producto archivado", "Variante archivada", "Presentación archivada"]) {
     const row = page.getByRole("row").filter({ hasText: name });
     await expect(row).toBeVisible();
-    await expect(row.getByText("Archivado", { exact: true })).toBeVisible();
+    await expect(row.getByText("Archivado", { exact: true }).filter({ visible: true })).toHaveCount(1);
     await expect(row.getByRole("link", { name: "Registrar movimiento" })).toHaveCount(0);
   }
   const requests = await inventoryListRequests(page);
@@ -458,7 +484,7 @@ test("ignores a stale inventory page after a newer search", async ({ page }) => 
   await page.getByRole("button", { name: "Cargar más" }).click();
   await expect.poll(async () => (await inventoryListRequests(page)).length).toBe(2);
 
-  await page.getByLabel("Buscar productos").fill("Producto 21");
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("Producto 21");
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeVisible();
 
@@ -509,7 +535,7 @@ test("shows a retryable error on a transient detail stock failure", async ({ pag
     page.getByRole("alert").filter({ hasText: "No pudimos cargar el stock. Intentá nuevamente." }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Reintentar" }).click();
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
 });
 
 test("shows stock from the stock read before slow catalog cost arrives", async ({ page }) => {
@@ -525,7 +551,7 @@ test("shows stock from the stock read before slow catalog cost arrives", async (
   await expect(
     page.getByText("Talla: #5 · Color: Rojo · Diseño: Liso · Material: Látex"),
   ).toBeVisible();
-  await expect(page.getByText(/Existencia: 8 · Reservado: 2 · Disponible: 6/)).toBeVisible();
+  await expectStock(page, "8", "2", "6");
   await expect(page.getByText("Costo: Q 3.00")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Registrar movimiento" })).toBeVisible();
 
@@ -545,7 +571,7 @@ test("keeps the stock view when catalog cost loading fails", async ({ page }) =>
   await page.goto("/inventario/presentation-1");
 
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
   await expect(page.getByRole("alert").filter({ hasText: "No pudimos" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Registrar movimiento" })).toBeVisible();
@@ -574,7 +600,9 @@ test("shows newest-first movement history with all kinds and no staff data", asy
 
   await page.goto("/inventario/presentation-1");
   await expect(page.getByRole("heading", { name: "Historial de movimientos" })).toBeVisible();
-  const items = page.locator("ol li");
+  const items = page
+    .getByRole("region", { name: "Historial de movimientos" })
+    .locator("ol li");
   await expect(items).toHaveCount(4);
   await expect(items.nth(0)).toContainText("Liberación de reserva");
   await expect(items.nth(0)).toContainText("Reservado -1");
@@ -607,7 +635,9 @@ test("loads more movement history pages with limit and after", async ({ page }) 
   await openInventoryApi(page, { profile: SALES, initialMovements });
 
   await page.goto("/inventario/presentation-1");
-  const items = page.locator("ol li");
+  const items = page
+    .getByRole("region", { name: "Historial de movimientos" })
+    .locator("ol li");
   await expect(items).toHaveCount(20);
   await expect(items.nth(0)).toContainText("Motivo 21");
   await expect(items.nth(19)).toContainText("Motivo 2");
@@ -636,7 +666,7 @@ test("shows a retryable movement history error independent from the stock view",
   });
 
   await page.goto("/inventario/presentation-1");
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
   const alert = page
     .getByRole("alert")
     .filter({ hasText: "No pudimos cargar los movimientos. Intentá nuevamente." });
@@ -657,13 +687,13 @@ test("maps movement history denial, not found and session expiry", async ({ page
   });
 
   await page.goto("/inventario/presentation-1");
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
   await expect(
     page.getByText("No tenés permiso para consultar los movimientos de esta presentación."),
   ).toBeVisible();
 
   await page.goto("/inventario/presentation-1");
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
   await expect(page.getByText("No encontramos la presentación solicitada.")).toBeVisible();
 
   await page.goto("/inventario/presentation-1");
@@ -680,7 +710,7 @@ test("keeps the newest movement history when refresh responses resolve out of or
   });
 
   await page.goto("/inventario/presentation-1");
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
   await expect(
     page.getByText("Todavía no hay movimientos registrados para esta presentación."),
   ).toBeVisible();
@@ -695,7 +725,9 @@ test("keeps the newest movement history when refresh responses resolve out of or
   await expect(page.getByText("Movimiento registrado.")).toBeVisible();
 
   secondRefresh.resolve();
-  const items = page.locator("ol li");
+  const items = page
+    .getByRole("region", { name: "Historial de movimientos" })
+    .locator("ol li");
   await expect(items).toHaveCount(2);
   await expect(items.nth(0)).toContainText("+2");
   await expect(items.nth(1)).toContainText("+1");
@@ -724,7 +756,7 @@ test("denies detail stock access when stock:read is missing", async ({ page }) =
       .getByRole("alert")
       .filter({ hasText: "No tenés permiso para consultar el stock de esta presentación." }),
   ).toBeVisible();
-  await expect(page.getByText(/Disponible: 6/)).toHaveCount(0);
+  await expect(page.getByRole("term").filter({ hasText: "Disponible" })).toHaveCount(0);
 });
 
 test("records a receipt movement and updates the displayed stock and history", async ({ page }) => {
@@ -733,7 +765,7 @@ test("records a receipt movement and updates the displayed stock and history", a
   await page.goto("/inventario/presentation-1");
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
   await expect(page.getByText("Costo: Q 3.00")).toBeVisible();
-  await expect(page.getByText(/Existencia: 8 · Reservado: 2 · Disponible: 6/)).toBeVisible();
+  await expectStock(page, "8", "2", "6");
   await expect(
     page.getByText("Todavía no hay movimientos registrados para esta presentación."),
   ).toBeVisible();
@@ -742,7 +774,7 @@ test("records a receipt movement and updates the displayed stock and history", a
   await page.getByRole("button", { name: "Registrar movimiento" }).click();
 
   await expect(page.getByText("Movimiento registrado.")).toBeVisible();
-  await expect(page.getByText(/Existencia: 13 · Reservado: 2 · Disponible: 11/)).toBeVisible();
+  await expectStock(page, "13", "2", "11");
   const historyItem = page.locator("ol li").filter({ hasText: "Recepción" });
   await expect(historyItem).toContainText("+5");
   await expect(historyItem).toContainText("Motivo: Sin motivo");
@@ -785,7 +817,7 @@ test("validates adjustment reason and rejects non-integer quantities without rou
   await page.getByLabel("Cantidad").fill("2");
   await page.getByRole("button", { name: "Registrar movimiento" }).click();
   await expect(page.getByText("Movimiento registrado.")).toBeVisible();
-  await expect(page.getByText(/Existencia: 6 · Reservado: 2 · Disponible: 4/)).toBeVisible();
+  await expectStock(page, "6", "2", "4");
   const requests = await movementRequests(page);
   expect(requests).toHaveLength(1);
   expect(requests[0]?.body ? JSON.parse(requests[0].body) : null).toEqual({
@@ -824,7 +856,7 @@ test("maps the adjustment stock conflict to its specific message", async ({ page
   await expect(
     page.getByRole("alert").filter({ hasText: "El ajuste dejaría el stock por debajo de lo reservado." }),
   ).toBeVisible();
-  await expect(page.getByText(/Existencia: 8 · Reservado: 2 · Disponible: 6/)).toBeVisible();
+  await expectStock(page, "8", "2", "6");
 });
 
 test("uses neutral copy for generic conflicts and handles idempotency key conflicts", async ({ page }) => {
@@ -961,7 +993,7 @@ test("retries an ambiguous movement with the same idempotency key without duplic
   await page.getByRole("button", { name: "Reintentar movimiento" }).click();
 
   await expect(page.getByText("Movimiento registrado.")).toBeVisible();
-  await expect(page.getByText(/Existencia: 12 · Reservado: 2 · Disponible: 10/)).toBeVisible();
+  await expectStock(page, "12", "2", "10");
   const firstHistoryItem = page.locator("ol li").filter({ hasText: "Recepción" });
   await expect(firstHistoryItem).toHaveCount(1);
   await expect(firstHistoryItem).toContainText("+4");
@@ -973,7 +1005,7 @@ test("retries an ambiguous movement with the same idempotency key without duplic
 
   await page.getByLabel("Cantidad").fill("1");
   await page.getByRole("button", { name: "Registrar movimiento" }).click();
-  await expect(page.getByText(/Existencia: 13 · Reservado: 2 · Disponible: 11/)).toBeVisible();
+  await expectStock(page, "13", "2", "11");
   await expect(page.locator("ol li").filter({ hasText: "Recepción" })).toHaveCount(2);
   const afterNewIntent = await movementRequests(page);
   expect(afterNewIntent).toHaveLength(3);
@@ -1004,7 +1036,7 @@ test("refreshes movement history after checking stock for an ambiguous movement"
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Revisar stock actual" }).click();
-  await expect(page.getByText(/Existencia: 12 · Reservado: 2 · Disponible: 10/)).toBeVisible();
+  await expectStock(page, "12", "2", "10");
   const historyItem = page.locator("ol li").filter({ hasText: "Recepción" });
   await expect(historyItem).toHaveCount(1);
   await expect(historyItem).toContainText("+4");
@@ -1029,7 +1061,7 @@ test("retries a stalled movement with the same idempotency key", async ({ page }
   await page.getByRole("button", { name: "Reintentar movimiento" }).click();
 
   await expect(page.getByText("Movimiento registrado.")).toBeVisible();
-  await expect(page.getByText(/Existencia: 12 · Reservado: 2 · Disponible: 10/)).toBeVisible();
+  await expectStock(page, "12", "2", "10");
   const requests = await movementRequests(page);
   expect(requests).toHaveLength(2);
   expect(requests[0]?.headers["idempotency-key"]).toBe(requests[1]?.headers["idempotency-key"]);
@@ -1074,7 +1106,7 @@ test("requires checking stock and confirming before discarding an uncertain move
   await expect(page.getByRole("button", { name: "Descartar y empezar de nuevo" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Revisar stock actual" }).click();
-  await expect(page.getByText(/Existencia: 12 · Reservado: 2 · Disponible: 10/)).toBeVisible();
+  await expectStock(page, "12", "2", "10");
 
   const discard = page.getByRole("button", { name: "Descartar y empezar de nuevo" });
   await expect(discard).toBeVisible();
@@ -1145,7 +1177,7 @@ test("prevents a retry from overtaking an in-flight stock check", async ({ page 
   expect(await movementRequests(page)).toHaveLength(1);
 
   stockCheckGate.resolve();
-  await expect(page.getByText(/Existencia: 12 · Reservado: 2 · Disponible: 10/)).toBeVisible();
+  await expectStock(page, "12", "2", "10");
   await expect(page.getByRole("button", { name: "Descartar y empezar de nuevo" })).toBeVisible();
   expect(await movementRequests(page)).toHaveLength(1);
   expect(api.movements).toHaveLength(1);
@@ -1165,7 +1197,7 @@ test("does not duplicate the movement in the mock after discarding an uncertain 
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Revisar stock actual" }).click();
-  await expect(page.getByText(/Existencia: 11 · Reservado: 2 · Disponible: 9/)).toBeVisible();
+  await expectStock(page, "11", "2", "9");
   await page.getByRole("button", { name: "Descartar y empezar de nuevo" }).click();
   await page.getByRole("button", { name: "Confirmar descarte" }).click();
 
@@ -1173,7 +1205,7 @@ test("does not duplicate the movement in the mock after discarding an uncertain 
   expect(api.movements).toHaveLength(1);
   expect(api.movements[0]?.quantity).toBe(3);
   expect(await movementRequests(page)).toHaveLength(1);
-  await expect(page.getByText(/Existencia: 11 · Reservado: 2 · Disponible: 9/)).toBeVisible();
+  await expectStock(page, "11", "2", "9");
 });
 
 test("shows a saved notice with retry when the post-movement stock refresh fails", async ({ page }) => {
@@ -1183,7 +1215,7 @@ test("shows a saved notice with retry when the post-movement stock refresh fails
   });
 
   await page.goto("/inventario/presentation-1");
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
   await page.getByLabel("Cantidad").fill("2");
   await page.getByRole("button", { name: "Registrar movimiento" }).click();
 
@@ -1191,10 +1223,10 @@ test("shows a saved notice with retry when the post-movement stock refresh fails
     .getByRole("alert")
     .filter({ hasText: "El cambio se guardó, pero no pudimos actualizar los datos. Intentá nuevamente." });
   await expect(notice).toBeVisible();
-  await expect(page.getByText(/Existencia: 8 · Reservado: 2 · Disponible: 6/)).toBeVisible();
+  await expectStock(page, "8", "2", "6");
 
   await notice.getByRole("button", { name: "Reintentar" }).click();
-  await expect(page.getByText(/Existencia: 10 · Reservado: 2 · Disponible: 8/)).toBeVisible();
+  await expectStock(page, "10", "2", "8");
   await expect(notice).toHaveCount(0);
 });
 
@@ -1207,7 +1239,7 @@ test("keeps the newest stock snapshot when refresh responses resolve out of orde
   });
 
   await page.goto("/inventario/presentation-1");
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
 
   await page.getByLabel("Cantidad").fill("1");
   await page.getByRole("button", { name: "Registrar movimiento" }).click();
@@ -1218,7 +1250,7 @@ test("keeps the newest stock snapshot when refresh responses resolve out of orde
   await expect(page.getByText("Movimiento registrado.")).toBeVisible();
 
   secondRefresh.resolve();
-  await expect(page.getByText(/Existencia: 11 · Reservado: 2 · Disponible: 9/)).toBeVisible();
+  await expectStock(page, "11", "2", "9");
 
   const staleResponse = page.waitForResponse(
     (response) =>
@@ -1228,7 +1260,7 @@ test("keeps the newest stock snapshot when refresh responses resolve out of orde
   firstRefresh.resolve();
   await staleResponse;
 
-  await expect(page.getByText(/Existencia: 11 · Reservado: 2 · Disponible: 9/)).toBeVisible();
+  await expectStock(page, "11", "2", "9");
 });
 
 test("inventory route shows no protected content while the guard is unresolved", async ({ page }) => {
@@ -1311,7 +1343,7 @@ test("keeps archived presentations readable with history and hides the movement 
     await page.goto(`/inventario/${item.id}`);
     await expect(page.getByRole("heading", { name: item.name })).toBeVisible();
     await expect(page.getByText("Archivado", { exact: true })).toBeVisible();
-    await expect(page.getByText(/Existencia:/)).toBeVisible();
+    await expect(stockValue(page, "Existencia")).toBeVisible();
     await expect(page.getByText(item.reason)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Registrar movimiento" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Registrar movimiento" })).toHaveCount(0);
@@ -1327,7 +1359,7 @@ test("shows archived movement conflict copy without offering a retry", async ({ 
   });
 
   await page.goto("/inventario/presentation-1");
-  await expect(page.getByText(/Disponible: 6/)).toBeVisible();
+  await expectAvailable(page, "6");
   await page.getByLabel("Cantidad").fill("5");
   await page.getByRole("button", { name: "Registrar movimiento" }).click();
 
@@ -1341,4 +1373,364 @@ test("shows archived movement conflict copy without offering a retry", async ({ 
   await expect(page.getByLabel("Cantidad")).toBeDisabled();
   expect(api.movements).toHaveLength(0);
   expect(await movementRequests(page)).toHaveLength(1);
+});
+
+function sizedProduct(
+  presentationId: string,
+  name: string,
+  packagingType: "closed_packaging" | "loose_units",
+  unitsPerPresentation: number,
+  createdAt: number,
+) {
+  const product = presentationProduct(presentationId, name, {}, createdAt);
+  return {
+    ...product,
+    variants: product.variants.map((variant) => ({
+      ...variant,
+      presentations: variant.presentations.map((presentation) => ({
+        ...presentation,
+        packagingType,
+        unitsPerPresentation,
+      })),
+    })),
+  };
+}
+
+const LONG_NAME = "Globo metálico gigante con forma de número para cumpleaños Supercalifragilisticoexpialidoso";
+
+function wideProducts() {
+  const seed = createSeedInventory();
+  return [
+    ...seed.map((product) => ({ ...product, name: LONG_NAME })),
+    sizedProduct("presentation-2", "Serpentina", "loose_units", 1, 1300),
+  ];
+}
+
+const WIDE_STOCK = {
+  "presentation-1": { onHand: 1130, reserved: 6 },
+  "presentation-2": { onHand: 1162, reserved: 0 },
+};
+
+for (const [role, profile] of [
+  ["sales", SALES],
+  ["administration", ADMIN],
+] as const) {
+  for (const width of [320, 390, 820, 1024, 1180, 1218, 1280, 1440]) {
+    test(`shows product and available together at ${width}px for ${role}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openInventoryApi(page, { profile, products: wideProducts(), stock: WIDE_STOCK });
+
+      await page.goto("/inventario");
+      const link = page.getByRole("link", { name: LONG_NAME });
+      await expect(link).toBeVisible();
+      const row = page.getByRole("row").filter({ has: link });
+      const available = row.getByText("1124", { exact: true });
+      for (const target of [link, available]) {
+        await expect(target).toBeInViewport({ ratio: 1 });
+      }
+      await expect(row.getByText("Con disponible").filter({ visible: true })).toHaveCount(1);
+      await expect(row.getByText(/Empaque cerrado/).filter({ visible: true })).toHaveCount(1);
+      await expect(page.getByRole("table")).toHaveCount(1);
+      const overflow = await page
+        .getByRole("region", { name: "Existencias por presentación" })
+        .evaluate((region) => region.scrollWidth - region.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+      const clipped = await page.getByRole("table").evaluate((table) =>
+        [...table.querySelectorAll("th, td, a")]
+          .map((element) => element.getBoundingClientRect())
+          .filter((box) => box.width > 0 && box.right > window.innerWidth).length,
+      );
+      expect(clipped).toBe(0);
+    });
+  }
+}
+
+test("keeps only product and available columns in a narrow container", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openInventoryApi(page, { profile: ADMIN });
+
+  await page.goto("/inventario");
+
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("columnheader")).toHaveText(["Producto", "Disponible"]);
+  await expect(page.getByRole("row", { name: /Globo metálico/ }).getByRole("cell")).toHaveCount(1);
+});
+
+test("names the unit of available stock in the list and the detail", async ({ page }) => {
+  const cases = [
+    ["presentation-1", "Cajas", "closed_packaging", 100, 1124, "1124 paquetes de 100 unidades"],
+    ["presentation-2", "Caja única", "closed_packaging", 1, 1, "1 paquete de 1 unidad"],
+    ["presentation-3", "Sueltos", "loose_units", 1, 1162, "1162 unidades"],
+    ["presentation-4", "Suelto", "loose_units", 1, 1, "1 unidad"],
+    ["presentation-5", "Decenas", "loose_units", 10, 0, "0 presentaciones de 10 unidades"],
+    ["presentation-6", "Decena", "loose_units", 10, 1, "1 presentación de 10 unidades"],
+  ] as const;
+  await openInventoryApi(page, {
+    profile: SALES,
+    products: cases.map(([id, name, type, units], index) =>
+      sizedProduct(id, name, type, units, 1000 + index),
+    ),
+    stock: Object.fromEntries(
+      cases.map(([id, , , , onHand]) => [id, { onHand, reserved: 0 }]),
+    ),
+  });
+
+  await page.goto("/inventario");
+  for (const [, name, , , , text] of cases) {
+    const row = page.getByRole("row").filter({
+      has: page.getByRole("link", { name, exact: true }),
+    });
+    await expect(row.getByRole("cell").nth(3)).toHaveText(text, { useInnerText: true });
+  }
+  await expect(
+    page.getByRole("cell", { name: "Empaque cerrado · 1 unidad", exact: true }),
+  ).toBeVisible();
+
+  for (const [id, , , , , text] of cases) {
+    await page.goto(`/inventario/${id}`);
+    await expect(stockValue(page, "Disponible")).toHaveText(text, { useInnerText: true });
+  }
+});
+
+test("makes available the main figure of the detail", async ({ page }) => {
+  await openInventoryApi(page, { profile: SALES });
+
+  await page.goto("/inventario/presentation-1");
+  await expectStock(page, "8", "2", "6");
+
+  const size = (term: string) =>
+    stockValue(page, term).evaluate((element) =>
+      Math.max(
+        ...[element, ...element.querySelectorAll("*")].map((node) =>
+          Number.parseFloat(getComputedStyle(node).fontSize),
+        ),
+      ),
+    );
+  const available = await size("Disponible");
+  expect(available).toBeGreaterThan((await size("Existencia")) * 1.5);
+  expect(available).toBeGreaterThan((await size("Reservado")) * 1.5);
+});
+
+function searchProducts() {
+  return [
+    presentationProduct("presentation-1", "Globo metálico", {}, 1000),
+    presentationProduct("presentation-2", "Serpentina verde", {}, 1100),
+    presentationProduct("presentation-3", "Serpentina archivada", { product: 1500 }, 1200),
+  ];
+}
+
+async function expectFilters(page: Page, query: string, archived: boolean) {
+  await expect(page.getByLabel("Buscar nombre, color o tamaño")).toHaveValue(query);
+  await expect(page.getByLabel("Mostrar archivados")).toBeChecked({ checked: archived });
+}
+
+async function searchArchivedSerpentinas(page: Page) {
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("serpentina");
+  await page.getByLabel("Mostrar archivados").check();
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page.getByRole("link", { name: "Serpentina archivada" })).toBeVisible();
+  await expect(page).toHaveURL(/\/inventario\?q=serpentina&archivados=true$/);
+}
+
+test("keeps the applied filters in the URL across detail, reload and history", async ({ page }) => {
+  await openInventoryApi(page, { profile: SALES, products: searchProducts() });
+  await page.goto("/inventario");
+  await searchArchivedSerpentinas(page);
+
+  await page.reload();
+  await expectFilters(page, "serpentina", true);
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
+
+  const breadcrumb = page
+    .getByRole("navigation", { name: /breadcrumb|ruta/i })
+    .getByRole("link", { name: "Inventario" });
+
+  await page.getByRole("link", { name: "Serpentina verde" }).click();
+  await expect(page.getByRole("heading", { name: "Serpentina verde" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Serpentina verde" })).toBeVisible();
+  await breadcrumb.click();
+  await expect(page).toHaveURL(/\/inventario\?q=serpentina&archivados=true$/);
+  await expectFilters(page, "serpentina", true);
+
+  await page.getByRole("link", { name: "Serpentina verde" }).click();
+  await expect(page.getByRole("heading", { name: "Serpentina verde" })).toBeVisible();
+  await page.goBack();
+  await expectFilters(page, "serpentina", true);
+  await expect(page.getByRole("link", { name: "Serpentina archivada" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Limpiar" }).click();
+  await expect(page).toHaveURL(/\/inventario$/);
+  await expectFilters(page, "", false);
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+
+  await page.goBack();
+  await expectFilters(page, "serpentina", true);
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
+  await page.goForward();
+  await expectFilters(page, "", false);
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+});
+
+test("keeps the filters when opening a movement from the list", async ({ page }) => {
+  await openInventoryApi(page, { profile: ADMIN, products: searchProducts() });
+  await page.goto("/inventario?q=verde");
+
+  await page.getByRole("link", { name: "Registrar movimiento" }).click();
+  await expect(page.getByRole("heading", { name: "Serpentina verde" })).toBeVisible();
+  await page
+    .getByRole("navigation", { name: /breadcrumb|ruta/i })
+    .getByRole("link", { name: "Inventario" })
+    .click();
+
+  await expect(page).toHaveURL(/\/inventario\?q=verde$/);
+});
+
+test("ignores invalid and default values in the inventory URL", async ({ page }) => {
+  await openInventoryApi(page, { profile: SALES, products: searchProducts() });
+
+  await page.goto("/inventario?q=&archivados=quizas");
+
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page).toHaveURL(/\/inventario$/);
+  await expectFilters(page, "", false);
+
+  await page.goto("/inventario?q=5&archivados=false");
+  await expect(page.getByText("No encontramos presentaciones con esos criterios.")).toBeVisible();
+  await expectFilters(page, "5", false);
+  const requests = await inventoryListRequests(page);
+  const url = new URL(requests[requests.length - 1]?.url ?? "");
+  expect(url.searchParams.get("query")).toBe("5");
+  expect(url.searchParams.has("includeArchived")).toBe(false);
+});
+
+test("requests again when an unchanged search is submitted", async ({ page }) => {
+  await openInventoryApi(page, { profile: SALES });
+  await page.goto("/inventario?q=globo");
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  expect(await inventoryListRequests(page)).toHaveLength(1);
+
+  await page.getByRole("button", { name: "Buscar" }).click();
+
+  await expect.poll(async () => (await inventoryListRequests(page)).length).toBe(2);
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+});
+
+test("announces loading, counts and no results in one persistent line", async ({ page }) => {
+  const firstLoad = deferred();
+  await openInventoryApi(page, {
+    profile: SALES,
+    products: manyPresentations(21),
+    inventoryListGates: [firstLoad.promise],
+  });
+
+  await page.goto("/inventario");
+  const status = page.getByRole("status");
+  await expect(status).toHaveText("Cargando inventario…");
+  await status.evaluate((element) => element.setAttribute("data-persisted", "true"));
+  firstLoad.resolve();
+  await expect(status).toHaveText("20 presentaciones cargadas");
+  await expect(page.getByText("Presentaciones cargadas", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Cargar más" }).click();
+  await expect(status).toHaveText("21 presentaciones");
+
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("Producto 21");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(status).toHaveText("1 presentación");
+
+  await page.getByLabel("Buscar nombre, color o tamaño").fill("No existe");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(status).toHaveText("No encontramos presentaciones con esos criterios.");
+  await expect(page.getByText("No encontramos presentaciones con esos criterios.")).toHaveCount(1);
+  await expect(status).toHaveAttribute("data-persisted", "true");
+});
+
+test("keeps the search field in place in every list phase", async ({ page }) => {
+  const firstLoad = deferred();
+  await openInventoryApi(page, {
+    profile: SALES,
+    inventoryListGates: [firstLoad.promise],
+    failures: { inventoryListFailures: [null, null, 503] },
+  });
+
+  await page.goto("/inventario");
+  const search = page.getByLabel("Buscar nombre, color o tamaño");
+  const top = async () => (await search.boundingBox())?.y;
+  await expect(page.getByRole("status")).toHaveText("Cargando inventario…");
+  const loading = await top();
+
+  firstLoad.resolve();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  expect(await top()).toBe(loading);
+
+  await search.fill("No existe");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page.getByText("No encontramos presentaciones con esos criterios.")).toBeVisible();
+  expect(await top()).toBe(loading);
+
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
+  expect(await top()).toBe(loading);
+});
+
+test("keeps focus while loading more and moves it to the first new product", async ({ page }) => {
+  const nextPage = deferred();
+  await openInventoryApi(page, {
+    profile: SALES,
+    products: manyPresentations(22),
+    inventoryListGates: [undefined, nextPage.promise],
+  });
+
+  await page.goto("/inventario");
+  const more = page.getByRole("button", { name: /Cargar más|Cargando más/ });
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await expect(more).toHaveText("Cargando más…");
+  await expect(more).toHaveAttribute("aria-disabled", "true");
+  await expect(more).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  nextPage.resolve();
+  await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeFocused();
+  expect(await inventoryListRequests(page)).toHaveLength(2);
+});
+
+test("keeps focus on the retry button and then the new product after load more fails", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: SALES,
+    products: manyPresentations(21),
+    failures: { inventoryListFailures: [null, 503, 503] },
+  });
+
+  await page.goto("/inventario");
+  await page.getByRole("button", { name: "Cargar más" }).press("Enter");
+  const retry = page.getByRole("button", { name: "Reintentar" });
+  await expect(retry).toBeFocused();
+  await retry.press("Enter");
+  await expect.poll(async () => (await inventoryListRequests(page)).length).toBe(3);
+  await expect(retry).toBeFocused();
+  await retry.press("Enter");
+  await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeFocused();
+});
+
+test("keeps focus on a live element when retrying the list", async ({ page }) => {
+  const retried = deferred();
+  await openInventoryApi(page, {
+    profile: SALES,
+    inventoryListGates: [retried.promise],
+    failures: { inventoryListFailures: [503, 503] },
+  });
+
+  await page.goto("/inventario");
+  const retry = page.getByRole("button", { name: "Reintentar" });
+  await retry.press("Enter");
+  await expect.poll(async () => (await inventoryListRequests(page)).length).toBe(2);
+  await expect(retry).toBeFocused();
+  await retry.press("Enter");
+
+  await expect(page.getByRole("status")).toBeFocused();
+  retried.resolve();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("status")).toBeFocused();
 });

@@ -14,6 +14,7 @@ import {
   type DatabaseTransaction,
 } from "../database";
 import { inventoryStockMovement } from "../inventory/schema";
+import { matchesSearchWords, parseSearchWords } from "../search";
 import { catalogPresentation, catalogProduct, catalogVariant } from "./schema";
 
 export const CATALOG_PACKAGING_TYPES = ["closed_packaging", "loose_units"] as const;
@@ -61,10 +62,21 @@ export const isCatalogError = (error: unknown): error is CatalogError => error i
 const NonNegativeCentavosSchema = CentavosSchema.min(0);
 const TimestampSchema = UtcEpochMsSchema.min(0);
 const AttributeSchema = z.string().trim().min(1).optional();
-const CreateProductSchema = z.object({ name: z.string().trim().min(1), now: TimestampSchema.optional() });
+const VariantAttributesSchema = z.object({
+  size: AttributeSchema,
+  color: AttributeSchema,
+  design: AttributeSchema,
+  material: AttributeSchema,
+});
+const CreateProductSchema = z.object({
+  name: z.string().trim().min(1),
+  variants: z.array(VariantAttributesSchema).optional(),
+  now: TimestampSchema.optional(),
+});
 const AddVariantSchema = z.object({
-  productId: OpaqueIdSchema, size: AttributeSchema, color: AttributeSchema,
-  design: AttributeSchema, material: AttributeSchema, now: TimestampSchema.optional(),
+  productId: OpaqueIdSchema,
+  ...VariantAttributesSchema.shape,
+  now: TimestampSchema.optional(),
 });
 const AddPresentationSchema = z.object({
   variantId: OpaqueIdSchema, packagingType: z.enum(CATALOG_PACKAGING_TYPES),
@@ -169,6 +181,9 @@ export interface VariantFor<P extends CatalogProjection> extends VariantView {
 export interface ProductFor<P extends CatalogProjection> extends ProductView {
   variants: VariantFor<P>[];
 }
+export interface ProductWithVariantsView extends ProductView {
+  variants: VariantView[];
+}
 
 type ProductRow = typeof catalogProduct.$inferSelect;
 type VariantRow = typeof catalogVariant.$inferSelect;
@@ -266,6 +281,37 @@ const readVariant = (row: VariantRow): VariantView => ({
   createdAt: row.createdAt.getTime(),
   updatedAt: row.updatedAt.getTime(),
 });
+
+const insertVariant = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  productId: string,
+  attributes: z.infer<typeof VariantAttributesSchema>,
+  now: number,
+): Promise<VariantView> => {
+  const variant: VariantView = {
+    id: randomUUID(),
+    productId,
+    size: attributes.size ?? null,
+    color: attributes.color ?? null,
+    design: attributes.design ?? null,
+    material: attributes.material ?? null,
+    archivedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await transaction.insert(catalogVariant).values({
+    id: variant.id,
+    productId: variant.productId,
+    size: variant.size,
+    color: variant.color,
+    design: variant.design,
+    material: variant.material,
+    archivedAt: null,
+    createdAt: new Date(now),
+    updatedAt: new Date(now),
+  });
+  return variant;
+};
 
 const readSalesPresentation = (row: SalesPresentationRow): SalesPresentationView => ({
   id: row.id,
@@ -466,20 +512,37 @@ const loadCatalogListing = async <
       );
       if (anchorCondition !== undefined) conditions.push(anchorCondition);
     }
-    const foldedQuery = query?.toLowerCase();
-    if (foldedQuery === undefined) {
+    if (query === undefined) {
       return readListingPage(db, projection, includeArchived, conditions, limit);
     }
+    const searchWords = parseSearchWords(query);
+    const variantJoin = includeArchived
+      ? eq(catalogVariant.productId, catalogProduct.id)
+      : and(eq(catalogVariant.productId, catalogProduct.id), isNull(catalogVariant.archivedAt));
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const candidatesQuery = db
-        .select({ id: catalogProduct.id, name: catalogProduct.name })
-        .from(catalogProduct);
+        .select({
+          id: catalogProduct.id,
+          name: catalogProduct.name,
+          variant: {
+            size: catalogVariant.size,
+            color: catalogVariant.color,
+            design: catalogVariant.design,
+            material: catalogVariant.material,
+          },
+        })
+        .from(catalogProduct)
+        .leftJoin(catalogVariant, variantJoin);
       if (conditions.length > 0) candidatesQuery.where(and(...conditions));
       candidatesQuery.orderBy(asc(catalogProduct.createdAt), asc(catalogProduct.id));
       const candidates = await candidatesQuery;
-      const matchingIds = candidates
-        .filter((row) => row.name.toLowerCase().includes(foldedQuery))
-        .map((row) => row.id);
+      const matchingIds = [
+        ...new Set(
+          candidates
+            .filter((row) => matchesSearchWords(row.name, row.variant, searchWords))
+            .map((row) => row.id),
+        ),
+      ];
       const pageIds = limit === undefined ? matchingIds : matchingIds.slice(0, limit);
       if (pageIds.length === 0) return assembleCatalog([], [], [], projection);
       const pageConditions: SQL[] = [
@@ -495,7 +558,13 @@ const loadCatalogListing = async <
       );
       const stable =
         page.length === pageIds.length &&
-        page.every((product) => product.name.toLowerCase().includes(foldedQuery));
+        page.every(
+          (product) =>
+            matchesSearchWords(product.name, null, searchWords) ||
+            product.variants.some((variant) =>
+              matchesSearchWords(product.name, variant, searchWords),
+            ),
+        );
       if (stable) return page;
       if (attempt < 2) continue;
       throw new CatalogError("CONCURRENCY_CONFLICT");
@@ -509,19 +578,31 @@ const loadCatalogListing = async <
 export const createProduct = async <TSchema extends Record<string, unknown>>(
   db: Database<TSchema>,
   input: CreateProductInput,
-): Promise<ProductView> => {
+): Promise<ProductView | ProductWithVariantsView> => {
   const data = parseInput(CreateProductSchema, input);
   const now = data.now ?? Date.now();
   const id = randomUUID();
   return withCatalogWriteTransaction(db, async (transaction) => {
-    await transaction.insert(catalogProduct).values({
+    const product: ProductView = {
       id,
       name: data.name,
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await transaction.insert(catalogProduct).values({
+      id: product.id,
+      name: product.name,
       archivedAt: null,
       createdAt: new Date(now),
       updatedAt: new Date(now),
     });
-    return { id, name: data.name, archivedAt: null, createdAt: now, updatedAt: now };
+    if (data.variants === undefined) return product;
+    const variants: VariantView[] = [];
+    for (const attributes of data.variants) {
+      variants.push(await insertVariant(transaction, id, attributes, now));
+    }
+    return { ...product, variants };
   });
 };
 
@@ -531,7 +612,6 @@ export const addVariant = async <TSchema extends Record<string, unknown>>(
 ): Promise<VariantView> => {
   const data = parseInput(AddVariantSchema, input);
   const now = data.now ?? Date.now();
-  const id = randomUUID();
   return withCatalogWriteTransaction(db, async (transaction) => {
     const [productRow] = await transaction
       .select({ id: catalogProduct.id, archivedAt: catalogProduct.archivedAt })
@@ -541,29 +621,7 @@ export const addVariant = async <TSchema extends Record<string, unknown>>(
     if (productRow.archivedAt !== null) {
       throw new CatalogError("PRODUCT_ARCHIVED");
     }
-    const variant: VariantView = {
-      id,
-      productId: data.productId,
-      size: data.size ?? null,
-      color: data.color ?? null,
-      design: data.design ?? null,
-      material: data.material ?? null,
-      archivedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await transaction.insert(catalogVariant).values({
-      id: variant.id,
-      productId: variant.productId,
-      size: variant.size,
-      color: variant.color,
-      design: variant.design,
-      material: variant.material,
-      archivedAt: null,
-      createdAt: new Date(now),
-      updatedAt: new Date(now),
-    });
-    return variant;
+    return insertVariant(transaction, data.productId, data, now);
   });
 };
 

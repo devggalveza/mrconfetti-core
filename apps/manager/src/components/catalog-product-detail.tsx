@@ -1,13 +1,15 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { CatalogArchiveAction } from "@/components/catalog-archive-action";
 import { ProductNameForm } from "@/components/catalog-edit-forms";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
+import { DataTable } from "@/components/data-table";
 import {
   AddCatalogVariantForm,
-  CatalogVariantCard,
+  CatalogVariantRow,
 } from "@/components/catalog-variant-management";
 import { useStaffProfile } from "@/components/manager-access-guard";
+import { PageHeader } from "@/components/page-header";
 import { getCatalogProduct, type CatalogProductResponse } from "@/lib/catalog-api";
 import { API_BASE } from "@/lib/server-api";
 
@@ -113,11 +115,40 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
     setRefreshState("idle");
   }
 
+  const product = state.phase === "ready" ? state.product : null;
+  const title = product ? product.name : "Producto";
+
   return (
     <section aria-labelledby="product-title" className="space-y-6">
-      <Link to="/catalogo" activeOptions={{ exact: true }} className="text-sm text-muted-foreground underline-offset-4 hover:underline">
-        Volver al catálogo
-      </Link>
+      <PageHeader
+        title={title}
+        titleId="product-title"
+        description="Consultá y editá las variantes y presentaciones del producto."
+        breadcrumb={[
+          { label: "Inicio", to: "/" },
+          { label: "Catálogo", to: "/catalogo" },
+          { label: title },
+        ]}
+        badge={
+          product && product.archivedAt !== null ? (
+            <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+              Archivado
+            </span>
+          ) : undefined
+        }
+        actions={
+          product && canManage ? (
+            <CatalogArchiveAction
+              target="product"
+              id={product.id}
+              archived={product.archivedAt !== null}
+              disabled={refreshState !== "idle"}
+              onChanged={reloadProduct}
+              onNotFound={handleNotFound}
+            />
+          ) : undefined
+        }
+      />
 
       {state.phase === "loading" ? (
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
@@ -157,28 +188,6 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
 
       {state.phase === "ready" ? (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 id="product-title" className="text-2xl font-semibold tracking-tight">
-                {state.product.name}
-              </h1>
-              {state.product.archivedAt !== null ? (
-                <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-                  Archivado
-                </span>
-              ) : null}
-            </div>
-            {canManage ? (
-              <CatalogArchiveAction
-                target="product"
-                id={state.product.id}
-                archived={state.product.archivedAt !== null}
-                disabled={refreshState !== "idle"}
-                onChanged={reloadProduct}
-                onNotFound={handleNotFound}
-              />
-            ) : null}
-          </div>
           {state.product.archivedAt !== null ? (
             <p
               role="status"
@@ -203,9 +212,13 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
               Este producto todavía no tiene variantes.
             </p>
           ) : (
-            <div className="space-y-4">
+            <DataTable
+              label="Variantes del producto"
+              className="min-w-3xl"
+              columns={[{ label: "Variante" }, { label: "Presentaciones" }]}
+            >
               {state.product.variants.map((variant) => (
-                <CatalogVariantCard
+                <CatalogVariantRow
                   key={variant.id}
                   variant={variant}
                   productArchived={state.product.archivedAt !== null}
@@ -216,7 +229,7 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
                   onNotFound={handleNotFound}
                 />
               ))}
-            </div>
+            </DataTable>
           )}
         </>
       ) : null}

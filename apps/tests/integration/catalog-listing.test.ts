@@ -331,15 +331,22 @@ function injectMissingListingCandidate(client: CatalogTestDatabase["client"]) {
                   typeof first.sql === "string"
                 ? first.sql
                 : undefined;
-          if (statement !== undefined && /^select "id", "name" from "catalog_product\b/i.test(statement)) {
+          if (
+            statement !== undefined &&
+            /^select "catalog_product"\."id", "catalog_product"\."name", "catalog_variant"\."size"/i.test(
+              statement,
+            )
+          ) {
             injections += 1;
             const injectedRow = {
               0: MISSING_ID,
               1: "MUÑECO FANTASMA",
-              id: MISSING_ID,
-              name: "MUÑECO FANTASMA",
+              2: null,
+              3: null,
+              4: null,
+              5: null,
             };
-            Object.defineProperty(injectedRow, "length", { value: 2 });
+            Object.defineProperty(injectedRow, "length", { value: 6 });
             return {
               ...result,
               rows: [injectedRow, ...result.rows],
@@ -426,7 +433,7 @@ describe("catalog listing parameters", () => {
     expect(JSON.stringify(salesBody)).not.toContain("costCentavos");
   });
 
-  it("matches the trimmed product name case-insensitively and ignores variant attributes", async () => {
+  it("matches the trimmed product name case-insensitively and finds variant attributes", async () => {
     const database = await openDatabase();
     const globo = await seedProduct(database, "Globo tamaño #5", 1_000);
     const inflador = await seedProduct(database, "Inflador azul", 2_000);
@@ -438,7 +445,10 @@ describe("catalog listing parameters", () => {
 
     const variantAttribute = await app.request(`${LIST_PATH}?query=plateado`);
     expect(variantAttribute.status).toBe(200);
-    await expect(variantAttribute.json()).resolves.toEqual([]);
+    await expect(variantAttribute.json()).resolves.toEqual([
+      administrationProduct(globo),
+      administrationProduct(inflador),
+    ]);
 
     const missing = await app.request(`${LIST_PATH}?query=inexistente`);
     expect(missing.status).toBe(200);
@@ -478,6 +488,48 @@ describe("catalog listing parameters", () => {
     const munecoUpper = await app.request(`${LIST_PATH}?query=${encodeURIComponent("MUÑECO")}`);
     expect(munecoUpper.status).toBe(200);
     await expect(munecoUpper.json()).resolves.toEqual([administrationProduct(muneco)]);
+  });
+
+  it("matches every word within one visible variant ignoring accents", async () => {
+    const database = await openDatabase();
+    const balloon = await createProduct(database.db, { name: "Globo metálico", now: 1_000 });
+    await addVariant(database.db, {
+      productId: balloon.id,
+      size: "#5",
+      color: "Azul marino",
+      now: 1_010,
+    });
+    const goldVariant = await addVariant(database.db, {
+      productId: balloon.id,
+      size: "#7",
+      color: "Dorado",
+      design: "Corazón",
+      material: "Látex",
+      now: 1_020,
+    });
+    const curtain = await createProduct(database.db, { name: "Cortina metálica", now: 2_000 });
+    const app = administrationApp(database);
+    const search = async (query: string, extra = "") => {
+      const response = await app.request(
+        `${LIST_PATH}?query=${encodeURIComponent(query)}${extra}`,
+      );
+      expect(response.status).toBe(200);
+      const products = (await response.json()) as { id: string; variants: unknown[] }[];
+      return products.map(({ id, variants }) => [id, variants.length]);
+    };
+
+    expect(await search("metalica")).toEqual([[curtain.id, 0]]);
+    expect(await search("METALIC")).toEqual([[balloon.id, 2], [curtain.id, 0]]);
+    expect(await search("azul marino")).toEqual([[balloon.id, 2]]);
+    expect(await search("dorado   globo")).toEqual([[balloon.id, 2]]);
+    expect(await search("corazon latex")).toEqual([[balloon.id, 2]]);
+    expect(await search("azul dorado")).toEqual([]);
+    expect(await search("metalic", "&limit=1")).toEqual([[balloon.id, 2]]);
+    expect(await search("metalic", `&limit=1&after=${balloon.id}`)).toEqual([[curtain.id, 0]]);
+
+    await archiveVariant(database.db, { variantId: goldVariant.id, now: 3_000 });
+    expect(await search("dorado")).toEqual([]);
+    expect(await search("dorado", "&includeArchived=true")).toEqual([[balloon.id, 2]]);
   });
 
   it("applies Unicode query matching before limit and after cursor paging", async () => {

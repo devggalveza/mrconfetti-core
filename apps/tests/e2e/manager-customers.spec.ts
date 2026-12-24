@@ -41,7 +41,7 @@ async function postsTo(page: Page, pathSuffix: string) {
 test("shows Clientes navigation for administration", async ({ page }) => {
   await openCustomersApi(page, { profile: ADMIN });
   await page.goto("/");
-  const nav = page.getByRole("navigation");
+  const nav = page.getByRole("navigation", { name: "Navegación principal" });
   await expect(nav.getByRole("link", { name: "Clientes" })).toHaveAttribute("href", "/clientes");
 });
 
@@ -49,7 +49,7 @@ test("hides Clientes navigation and denies direct access for fulfillment", async
   await openCustomersApi(page, { profile: FULFILLMENT });
 
   await page.goto("/");
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Clientes" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Navegación principal" }).getByRole("link", { name: "Clientes" })).toHaveCount(0);
 
   await page.goto("/clientes");
   await expect(page.getByRole("heading", { name: "Clientes" })).toBeVisible();
@@ -66,7 +66,7 @@ test("lists active customers, searches through the API and keeps PII out of the 
 
   await expect(page.getByRole("heading", { name: "Clientes" })).toBeVisible();
   await expect(
-    page.getByRole("navigation").getByRole("link", { name: "Clientes" }),
+    page.getByRole("navigation", { name: "Navegación principal" }).getByRole("link", { name: "Clientes" }),
   ).toHaveAttribute("href", "/clientes");
   await expect(page.getByRole("link", { name: "María López" })).toHaveAttribute(
     "href",

@@ -30,6 +30,7 @@ import {
   type ListCatalogInput,
   type ProductFor,
   type ProductView,
+  type ProductWithVariantsView,
   type UnarchivePresentationInput,
   type UnarchiveProductInput,
   type UnarchiveVariantInput,
@@ -57,7 +58,9 @@ export type CatalogProductReader = (
   projection: CatalogProjection,
 ) => Promise<ProductFor<CatalogProjection> | null>;
 
-export type CatalogProductCreator = (input: CreateProductInput) => Promise<ProductView>;
+export type CatalogProductCreator = (
+  input: CreateProductInput,
+) => Promise<ProductView | ProductWithVariantsView>;
 export type CatalogVariantCreator = (input: AddVariantInput) => Promise<VariantView>;
 export type CatalogPresentationCreator = (
   input: AddPresentationInput,
@@ -244,10 +247,17 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
   app.openapi(
     createRoute({ ...createCatalogProductRoute, middleware: manageGuard }),
     async (c) => {
-      const { name } = c.req.valid("json");
+      const { name, variants } = c.req.valid("json");
       try {
-        const product = await createProduct({ name });
-        return c.json({ ...product, variants: [] }, 201);
+        const product = await createProduct({ name, variants });
+        const createdVariants = "variants" in product ? product.variants : [];
+        return c.json(
+          {
+            ...product,
+            variants: createdVariants.map((variant) => ({ ...variant, presentations: [] })),
+          },
+          201,
+        );
       } catch (error) {
         const mapped = mapCatalogError(error);
         return c.json({ message: mapped.message }, mapped.status);

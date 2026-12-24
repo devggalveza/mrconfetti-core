@@ -122,6 +122,30 @@ describe("catalog presentation schemas", () => {
 });
 
 describe("catalog request schemas", () => {
+  it("accepts optional variants on product creation with the variant body validation", () => {
+    expect(CreateCatalogProductBodySchema.parse({ name: "  Globo  " })).toEqual({
+      name: "Globo",
+    });
+    expect(CreateCatalogProductBodySchema.parse({ name: "Globo", variants: [] })).toEqual({
+      name: "Globo",
+      variants: [],
+    });
+    expect(
+      CreateCatalogProductBodySchema.parse({
+        name: "  Globo  ",
+        variants: [{ size: " #5 ", color: "rojo" }, {}],
+      }),
+    ).toEqual({
+      name: "Globo",
+      variants: [{ size: "#5", color: "rojo" }, {}],
+    });
+    for (const variants of [[{ color: "" }], [{ color: "   " }], [{ size: 5 }], "rojo", [null]]) {
+      expect(CreateCatalogProductBodySchema.safeParse({ name: "Globo", variants }).success).toBe(
+        false,
+      );
+    }
+  });
+
   it("rejects invalid product, presentation and price bodies", () => {
     expect(CreateCatalogProductBodySchema.safeParse({ name: "   " }).success).toBe(false);
     expect(
@@ -350,6 +374,17 @@ describe("catalog route contracts", () => {
       required: ["name"],
       properties: {
         name: { type: "string", minLength: 1 },
+      },
+    });
+    expect(schemas.CreateCatalogProductRequest).toEqual({
+      type: "object",
+      required: ["name"],
+      properties: {
+        name: { type: "string", minLength: 1 },
+        variants: {
+          type: "array",
+          items: { $ref: "#/components/schemas/AddCatalogVariantRequest" },
+        },
       },
     });
     expect(schemas.UpdateCatalogVariantRequest).toMatchObject({

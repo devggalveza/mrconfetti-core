@@ -5,6 +5,7 @@ import { CatalogDenied, CatalogFormAlert, CatalogRetry } from "@/components/cata
 import { DataTable, DataTableCell, DataTableTitle } from "@/components/data-table";
 import { ListFilters } from "@/components/list-filters";
 import { useStaffProfile } from "@/components/manager-access-guard";
+import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -129,17 +130,20 @@ export function CustomerList() {
 
   return (
     <section aria-labelledby="customers-title" className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 id="customers-title" className="text-2xl font-semibold tracking-tight">
-          Clientes
-        </h1>
-        {canManage ? (
-          <Link to="/clientes/nuevo" className={buttonVariants()}>
-            <Plus aria-hidden="true" />
-            Nuevo cliente
-          </Link>
-        ) : null}
-      </div>
+      <PageHeader
+        title="Clientes"
+        titleId="customers-title"
+        description="Consultá y gestioná los clientes registrados."
+        breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Clientes" }]}
+        actions={
+          canManage ? (
+            <Link to="/clientes/nuevo" className={buttonVariants()}>
+              <Plus aria-hidden="true" />
+              Nuevo cliente
+            </Link>
+          ) : undefined
+        }
+      />
 
       <div className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground">
         <ListFilters

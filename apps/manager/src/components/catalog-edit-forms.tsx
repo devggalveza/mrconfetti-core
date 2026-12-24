@@ -134,7 +134,7 @@ export function ProductNameForm({
     <form
       aria-label="Editar producto"
       noValidate
-      className="max-w-xl space-y-4 rounded-xl border bg-card p-4 text-card-foreground"
+      className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground"
       onSubmit={handleSubmit}
     >
       {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
@@ -293,7 +293,7 @@ export function VariantAttributesForm({
       onSubmit={handleSubmit}
     >
       {formError ? <CatalogFormAlert message={formError} /> : null}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-4">
         {fields.map(({ key, label }) => {
           const inputId = `edit-variant-${variant.id}-${key}`;
           return (
@@ -448,7 +448,7 @@ export function PresentationEditForm({
       onSubmit={handleSubmit}
     >
       {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-4">
         <div className="space-y-2">
           <label htmlFor={packagingId} className={LABEL_CLASS}>
             Tipo de presentación

@@ -1,7 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LogoutButton } from "@/components/logout-button";
+import { PageHeader } from "@/components/page-header";
+import { pageTitle } from "@/lib/page-title";
 
 export const Route = createFileRoute("/sin-acceso")({
+  head: () => pageTitle("Sin acceso"),
   component: NoAccessPage,
 });
 
@@ -13,12 +16,13 @@ function NoAccessPage() {
         className="w-full max-w-md rounded-2xl border bg-card p-6 text-card-foreground shadow-sm sm:p-8"
       >
         <p className="text-sm font-medium text-muted-foreground">MrConfetti Manager</p>
-        <h1 id="no-access-title" className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-          Sin acceso
-        </h1>
-        <p className="mt-4 text-base leading-7 text-muted-foreground">
-          Tu cuenta no tiene acceso a esta aplicación. Si creés que es un error, contactá a Administración.
-        </p>
+        <PageHeader
+          className="mt-2"
+          title="Sin acceso"
+          titleId="no-access-title"
+          description="Tu cuenta no tiene acceso a esta aplicación. Si creés que es un error, contactá a Administración."
+          breadcrumb={[{ label: "Sin acceso" }]}
+        />
         <div className="mt-6">
           <LogoutButton />
         </div>

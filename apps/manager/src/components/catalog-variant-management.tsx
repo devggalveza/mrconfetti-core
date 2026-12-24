@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { CatalogArchiveAction } from "@/components/catalog-archive-action";
 import { PresentationEditForm, VariantAttributesForm } from "@/components/catalog-edit-forms";
 import { CatalogFormAlert, CatalogUncertainResult } from "@/components/catalog-states";
+import { DataTableCell } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import {
   AddCatalogPresentationBodySchema,
@@ -126,7 +127,7 @@ export function AddCatalogVariantForm({
       <h2 className="font-semibold">Agregar variante</h2>
       {uncertain ? <CatalogUncertainResult /> : null}
       {error ? <CatalogFormAlert message={error} /> : null}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="space-y-4">
         <div className="space-y-2">
           <label htmlFor="variant-size" className={LABEL_CLASS}>
             Talla
@@ -282,7 +283,7 @@ function AddCatalogPresentationForm({
     >
       {uncertain ? <CatalogUncertainResult /> : null}
       {error ? <CatalogFormAlert message={error} /> : null}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-4">
         <div className="space-y-2">
           <label htmlFor={packagingId} className={LABEL_CLASS}>
             Tipo de presentación
@@ -453,9 +454,9 @@ function PresentationPriceEditor({
   }
 
   return (
-    <form noValidate className="mt-3 space-y-3 border-t pt-3" onSubmit={handleSubmit}>
+    <form noValidate aria-label="Editar precios" className="mt-3 space-y-3 border-t pt-3" onSubmit={handleSubmit}>
       {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-4">
         <div className="space-y-2">
           <label htmlFor={`selling-${presentation.id}`} className={LABEL_CLASS}>
             Precio de venta (Q)
@@ -523,7 +524,7 @@ function PresentationPriceEditor({
   );
 }
 
-export function CatalogVariantCard({
+export function CatalogVariantRow({
   variant,
   productArchived,
   canManage,
@@ -549,111 +550,121 @@ export function CatalogVariantCard({
   const variantArchived = productArchived || variant.archivedAt !== null;
 
   return (
-    <article className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 id={`variant-${variant.id}-title`} className="font-semibold">
-            {attributes.length > 0 ? attributes.join(" · ") : "Variante sin atributos"}
-          </h2>
-          {variantArchived ? (
-            <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-              Variante archivada
-            </span>
+    <tr>
+      <th
+        scope="row"
+        className="min-w-56 px-3 py-3.5 text-left align-top font-medium text-foreground"
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <p id={`variant-${variant.id}-title`} className="font-semibold">
+              {attributes.length > 0 ? attributes.join(" · ") : "Variante sin atributos"}
+            </p>
+            {variantArchived ? (
+              <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+                Variante archivada
+              </span>
+            ) : null}
+          </div>
+          {canManage && !variantArchived ? (
+            <VariantAttributesForm
+              variant={variant}
+              disabled={disabled}
+              onChanged={onChanged}
+              onNotFound={onNotFound}
+            />
+          ) : null}
+          {canManage && !productArchived ? (
+            <CatalogArchiveAction
+              target="variant"
+              id={variant.id}
+              archived={variant.archivedAt !== null}
+              disabled={disabled}
+              onChanged={onChanged}
+              onNotFound={onNotFound}
+            />
           ) : null}
         </div>
-        {canManage && !productArchived ? (
-          <CatalogArchiveAction
-            target="variant"
-            id={variant.id}
-            archived={variant.archivedAt !== null}
-            disabled={disabled}
-            onChanged={onChanged}
-            onNotFound={onNotFound}
-          />
-        ) : null}
-      </div>
-      {canManage && !variantArchived ? (
-        <VariantAttributesForm
-          variant={variant}
-          disabled={disabled}
-          onChanged={onChanged}
-          onNotFound={onNotFound}
-        />
-      ) : null}
-      {variant.presentations.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Esta variante todavía no tiene presentaciones.
-        </p>
-      ) : (
-        <ul className="space-y-3">
-          {variant.presentations.map((presentation) => {
-            const packagingLabel =
-              presentation.packagingType === "closed_packaging"
-                ? "Empaque cerrado"
-                : "Unidades sueltas";
-            const cost = presentationCost(presentation, canReadCosts);
-            const presentationArchived = variantArchived || presentation.archivedAt !== null;
-            return (
-              <li key={presentation.id} className="rounded-lg border bg-background px-3 py-3 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-medium">
-                      {packagingLabel} · {presentation.unitsPerPresentation} unidades
+      </th>
+      <DataTableCell className="min-w-80 align-top">
+        <div className="space-y-4">
+          {variant.presentations.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Esta variante todavía no tiene presentaciones.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {variant.presentations.map((presentation) => {
+                const packagingLabel =
+                  presentation.packagingType === "closed_packaging"
+                    ? "Empaque cerrado"
+                    : "Unidades sueltas";
+                const cost = presentationCost(presentation, canReadCosts);
+                const presentationArchived = variantArchived || presentation.archivedAt !== null;
+                return (
+                  <li
+                    key={presentation.id}
+                    className="rounded-lg border bg-background px-3 py-3 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-medium">
+                          {packagingLabel} · {presentation.unitsPerPresentation} unidades
+                        </p>
+                        {presentationArchived ? (
+                          <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+                            Presentación archivada
+                          </span>
+                        ) : null}
+                      </div>
+                      {canManage && !variantArchived ? (
+                        <CatalogArchiveAction
+                          target="presentation"
+                          id={presentation.id}
+                          archived={presentation.archivedAt !== null}
+                          disabled={disabled}
+                          onChanged={onChanged}
+                          onNotFound={onNotFound}
+                        />
+                      ) : null}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                      <p>Se vende completo: {presentation.soldOnlyComplete ? "Sí" : "No"}</p>
+                      {cost !== undefined ? (
+                        <p>{cost === null ? "Sin costo" : `Costo: ${formatQuetzales(cost)}`}</p>
+                      ) : null}
+                    </div>
+                    <p className="mt-1">
+                      {presentation.sellingPriceCentavos === null
+                        ? "Sin precio de venta"
+                        : `Precio de venta: ${formatQuetzales(presentation.sellingPriceCentavos)}`}
                     </p>
-                    {presentationArchived ? (
-                      <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-                        Presentación archivada
-                      </span>
+                    {canManage && !presentationArchived ? (
+                      <PresentationEditForm
+                        presentation={presentation}
+                        disabled={disabled}
+                        onChanged={onChanged}
+                        onNotFound={onNotFound}
+                      />
                     ) : null}
-                  </div>
-                  {canManage && !variantArchived ? (
-                    <CatalogArchiveAction
-                      target="presentation"
-                      id={presentation.id}
-                      archived={presentation.archivedAt !== null}
-                      disabled={disabled}
-                      onChanged={onChanged}
-                      onNotFound={onNotFound}
-                    />
-                  ) : null}
-                </div>
-                <p className="mt-1 text-muted-foreground">
-                  Se vende completo: {presentation.soldOnlyComplete ? "Sí" : "No"}
-                </p>
-                <p className="mt-1">
-                  {presentation.sellingPriceCentavos === null
-                    ? "Sin precio de venta"
-                    : `Precio de venta: ${formatQuetzales(presentation.sellingPriceCentavos)}`}
-                </p>
-                {cost !== undefined ? (
-                  <p className="mt-1 text-muted-foreground">
-                    {cost === null ? "Sin costo" : `Costo: ${formatQuetzales(cost)}`}
-                  </p>
-                ) : null}
-                {canManage && !presentationArchived ? (
-                  <PresentationEditForm
-                    presentation={presentation}
-                    disabled={disabled}
-                    onChanged={onChanged}
-                    onNotFound={onNotFound}
-                  />
-                ) : null}
-                {canManage && !presentationArchived ? (
-                  <PresentationPriceEditor
-                    presentation={presentation}
-                    canReadCosts={canReadCosts}
-                    disabled={disabled}
-                    onChanged={onChanged}
-                  />
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {canManage && !variantArchived ? (
-        <AddCatalogPresentationForm variantId={variant.id} onChanged={onChanged} />
-      ) : null}
-    </article>
+                    {canManage && !presentationArchived ? (
+                      <PresentationPriceEditor
+                        presentation={presentation}
+                        canReadCosts={canReadCosts}
+                        disabled={disabled}
+                        onChanged={onChanged}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {canManage && !variantArchived ? (
+            <AddCatalogPresentationForm variantId={variant.id} onChanged={onChanged} />
+          ) : null}
+        </div>
+      </DataTableCell>
+    </tr>
   );
 }
