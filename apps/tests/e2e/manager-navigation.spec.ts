@@ -245,7 +245,11 @@ test("keeps long dynamic names contained in the page title and breadcrumb", asyn
   const longName =
     "Globo metalico gigante con confeti brillante y serpentina multicolor para celebraciones corporativas";
   const products = createSeedCatalog();
-  products[0].name = longName;
+  const product = products.find(({ id }) => id === "product-1");
+  if (!product) {
+    throw new Error("Missing product-1 in the catalog fixture");
+  }
+  product.name = longName;
   await openCatalogApi(page, { profile: ADMIN, products });
   await page.setViewportSize({ width: 390, height: 844 });
 

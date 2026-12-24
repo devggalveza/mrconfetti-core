@@ -1,7 +1,9 @@
 import { expect, test, type Locator, type Route } from "@playwright/test";
 import { createSeedCatalog, openCatalogApi } from "./helpers/catalog-mock";
 
-function parseRgb(value: string) {
+type Rgb = [number, number, number];
+
+function parseRgb(value: string): Rgb {
   const match = value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
   if (!match) {
     throw new Error(`Unsupported color value: ${value}`);
@@ -9,12 +11,12 @@ function parseRgb(value: string) {
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
-function relativeLuminance([red, green, blue]: number[]) {
-  const channels = [red, green, blue].map((channel) => {
+function relativeLuminance([red, green, blue]: Rgb) {
+  function linear(channel: number) {
     const ratio = channel / 255;
     return ratio <= 0.04045 ? ratio / 12.92 : ((ratio + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  }
+  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 }
 
 async function expectWhiteContrast(locator: Locator) {
