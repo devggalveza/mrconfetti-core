@@ -1,10 +1,17 @@
 import { useNavigate } from "@tanstack/react-router";
+import { LogOut } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { API_BASE, signOut } from "@/lib/server-api";
 import { cn } from "@/lib/utils";
 
-export function LogoutButton({ className }: { className?: string }) {
+export function LogoutButton({
+  className,
+  variant = "outline",
+}: {
+  className?: string;
+  variant?: "outline" | "ghost";
+}) {
   const navigate = useNavigate();
   const [mounted, setMounted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,13 +44,16 @@ export function LogoutButton({ className }: { className?: string }) {
     <div className="space-y-2">
       <Button
         type="button"
-        variant="outline"
-        size="lg"
-        className={cn("min-h-11", className)}
+        variant={variant}
+        size={variant === "ghost" ? "default" : "lg"}
+        className={cn(variant === "ghost" ? "min-h-9" : "min-h-11", className)}
         onClick={handleLogout}
         disabled={busy || !mounted}
       >
-        {busy ? "Cerrando sesión…" : "Cerrar sesión"}
+        {variant === "ghost" ? (
+          <LogOut aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        ) : null}
+        <span>{busy ? "Cerrando sesión…" : "Cerrar sesión"}</span>
       </Button>
       {failed ? (
         <p role="status" aria-live="polite" className="text-sm text-destructive">

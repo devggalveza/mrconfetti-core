@@ -465,9 +465,10 @@ test("links to mi perfil from home and shows only the caller's own data and assi
   await expect(page.getByRole("heading", { name: "Mi perfil" })).toBeVisible();
   await expect(page.getByText("Persona")).toBeVisible();
   await expect(page.getByText("member@example.test")).toBeVisible();
-  await expect(page.getByText("Administración")).toBeVisible();
-  await expect(page.getByText("Atención y ventas")).toBeVisible();
-  await expect(page.getByText("Preparación y despacho")).toHaveCount(0);
+  const profile = page.getByRole("region", { name: "Mi perfil" });
+  await expect(profile.getByText("Administración")).toBeVisible();
+  await expect(profile.getByText("Atención y ventas")).toBeVisible();
+  await expect(profile.getByText("Preparación y despacho")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
   expect(counts.staffProfile).toBeGreaterThanOrEqual(2);
 });
@@ -595,12 +596,12 @@ test("shows a retryable error state on mi perfil when the staff profile request 
   await expect(page.getByText("No pudimos cargar tu perfil. Intentá nuevamente.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Mi perfil" })).toHaveCount(0);
   await expect(page.getByText("member@example.test")).toHaveCount(0);
-  await expect(page.getByText("Administración")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Mi perfil" }).getByText("Administración")).toHaveCount(0);
   expect(await page.content()).not.toContain("private-staff-detail");
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(page.getByRole("heading", { name: "Mi perfil" })).toBeVisible();
   await expect(page.getByText("member@example.test")).toBeVisible();
-  await expect(page.getByText("Administración")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Mi perfil" }).getByText("Administración")).toBeVisible();
   expect(staffCalls).toBe(3);
 });
 
