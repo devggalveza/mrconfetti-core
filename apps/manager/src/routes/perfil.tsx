@@ -11,6 +11,7 @@ import {
   type StaffProfile,
   type StaffRole,
 } from "@/lib/server-api";
+import { pageTitle } from "@/lib/page-title";
 
 const ROLE_LABELS: Record<StaffRole, string> = {
   administration: "Administración",
@@ -24,6 +25,7 @@ type ProfileState =
   | { phase: "ready"; user: SessionUser; profile: StaffProfile };
 
 export const Route = createFileRoute("/perfil")({
+  head: () => pageTitle("Mi perfil"),
   component: ProfilePage,
 });
 

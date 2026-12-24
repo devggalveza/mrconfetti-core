@@ -24,7 +24,7 @@ export function ThemeToggle() {
             title={label}
             onClick={() => setTheme(value)}
             className={cn(
-              "grid size-8 place-items-center rounded-md outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              "grid size-8 place-items-center rounded-md outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring",
               selected
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:bg-muted hover:text-foreground",

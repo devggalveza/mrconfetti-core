@@ -3,15 +3,16 @@ import { useEffect, useRef, useState } from "react";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import { InventoryMovementForm } from "@/components/inventory-movement-form";
 import { InventoryMovementHistory } from "@/components/inventory-movement-history";
+import { InventoryAvailableQuantity } from "@/components/inventory-quantity";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
 import { formatQuetzales, getCatalogProduct, presentationCost } from "@/lib/catalog-api";
 import {
   getInventoryStock,
-  packagingTypeLabel,
   variantLabel,
   type InventoryStockResponse,
 } from "@/lib/inventory-api";
+import { packagingSummary } from "@/lib/inventory-quantity";
 import { API_BASE } from "@/lib/server-api";
 
 type StockState =
@@ -243,9 +244,7 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
         <>
           <div>
             <p className="text-sm text-muted-foreground">
-              {variantLabel(stockState.stock)} ·{" "}
-              {packagingTypeLabel(stockState.stock.packagingType)} ·{" "}
-              {stockState.stock.unitsPerPresentation} unidades
+              {variantLabel(stockState.stock)} · {packagingSummary(stockState.stock)}
             </p>
             {cost !== undefined ? (
               <p className="mt-1 text-sm text-muted-foreground">
@@ -255,10 +254,25 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
           </div>
           <div className="rounded-xl border bg-card p-4 text-card-foreground">
             <h2 className="font-semibold">Stock</h2>
-            <p className="mt-2 text-sm">
-              Existencia: {stockState.stock.onHand} · Reservado: {stockState.stock.reserved} ·{" "}
-              Disponible: {stockState.stock.available}
-            </p>
+            <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-4 tabular-nums">
+              <div className="w-full">
+                <dt className="text-sm text-muted-foreground">Disponible</dt>
+                <dd className="mt-1 text-sm font-medium">
+                  <InventoryAvailableQuantity
+                    stock={stockState.stock}
+                    valueClassName="text-3xl font-semibold tracking-tight"
+                  />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-muted-foreground">Existencia</dt>
+                <dd className="text-base font-medium">{stockState.stock.onHand}</dd>
+              </div>
+              <div>
+                <dt className="text-sm text-muted-foreground">Reservado</dt>
+                <dd className="text-base font-medium">{stockState.stock.reserved}</dd>
+              </div>
+            </dl>
           </div>
           {canManage && !archived ? (
             <InventoryMovementForm

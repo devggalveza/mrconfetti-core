@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { API_BASE, isRecord, loadSession } from "@/lib/server-api";
+import { pageTitle } from "@/lib/page-title";
 
 type Stage =
   | "loading"
@@ -30,6 +31,7 @@ const MESSAGES: Record<Stage, string> = {
 };
 
 export const Route = createFileRoute("/invitations/accept")({
+  head: () => pageTitle("Aceptar invitación"),
   component: AcceptInvitationPage,
 });
 

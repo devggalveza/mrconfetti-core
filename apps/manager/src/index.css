@@ -74,7 +74,7 @@
     --accent-foreground: #18181b;
     --destructive: #c81e2b;
     --border: #e6e6ea;
-    --input: #dcdce2;
+    --input: #8c8c96;
     --ring: #7a55e6;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
@@ -116,7 +116,7 @@
     --accent-foreground: #f4f4f6;
     --destructive: #ff7b80;
     --border: #2e2e36;
-    --input: #3b3b45;
+    --input: #6e6e7a;
     --ring: #9d84f2;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
@@ -142,7 +142,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
     }
   body {
     @apply bg-background text-foreground;

@@ -285,7 +285,7 @@ describe("inventory stock listing API", () => {
     }
   });
 
-  it("matches trimmed Unicode product names case-insensitively and ignores variant attributes", async () => {
+  it("matches trimmed Unicode product names case-insensitively and finds variant attributes", async () => {
     const database = await openDatabase();
     const rojo = await seedPresentation(database, {
       productName: "Muñeco rojo",
@@ -325,7 +325,10 @@ describe("inventory stock listing API", () => {
 
     const variantAttribute = await app.request(`${LIST_PATH}?query=plateado`);
     expect(variantAttribute.status).toBe(200);
-    await expect(variantAttribute.json()).resolves.toEqual([]);
+    await expect(variantAttribute.json()).resolves.toEqual([
+      expectedRow(rojo, { onHand: 0, reserved: 0, available: 0 }),
+      expectedRow(azul, { onHand: 0, reserved: 0, available: 0 }),
+    ]);
 
     const missing = await app.request(`${LIST_PATH}?query=inexistente`);
     expect(missing.status).toBe(200);
@@ -335,6 +338,52 @@ describe("inventory stock listing API", () => {
     expect(blank.status).toBe(200);
     const all = (await blank.json()) as unknown[];
     expect(all).toHaveLength(3);
+  });
+
+  it("matches every word across product and variant fields ignoring accents", async () => {
+    const database = await openDatabase();
+    const curtain = await seedPresentation(database, {
+      productName: "Cortina metálica",
+      now: 1_000,
+      color: "Dorado",
+    });
+    const navy = await seedPresentation(database, {
+      productName: "Globo látex",
+      now: 2_000,
+      size: "12 pulgadas",
+      color: "Azul marino",
+      design: "Corazón",
+      material: "Látex",
+    });
+    const silver = await seedPresentation(database, {
+      productName: "Globo número 5",
+      now: 3_000,
+      color: "Plateado",
+      material: "Aluminio",
+    });
+    const app = administrationApp(database);
+    const search = async (query: string, extra = "") => {
+      const response = await app.request(
+        `${LIST_PATH}?query=${encodeURIComponent(query)}${extra}`,
+      );
+      expect(response.status).toBe(200);
+      const rows = (await response.json()) as { presentationId: string }[];
+      return rows.map((row) => row.presentationId);
+    };
+
+    expect(await search("metalica")).toEqual([curtain.presentation.id]);
+    expect(await search("METÁLICA")).toEqual([curtain.presentation.id]);
+    expect(await search("numéro")).toEqual([silver.presentation.id]);
+    expect(await search("azul marino")).toEqual([navy.presentation.id]);
+    expect(await search("globo plateado")).toEqual([silver.presentation.id]);
+    expect(await search("plateado   globo")).toEqual([silver.presentation.id]);
+    expect(await search("12 corazon latex")).toEqual([navy.presentation.id]);
+    expect(await search("aluminio")).toEqual([silver.presentation.id]);
+    expect(await search("globo dorado")).toEqual([]);
+    expect(await search("globo", "&limit=1")).toEqual([navy.presentation.id]);
+    expect(await search("globo", `&limit=1&after=${navy.presentation.id}`)).toEqual([
+      silver.presentation.id,
+    ]);
   });
 
   it("paginates with limit and after without duplicates or gaps when presentations share created_at", async () => {
