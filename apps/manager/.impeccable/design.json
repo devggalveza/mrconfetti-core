@@ -1,0 +1,761 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-24T20:39:38.450Z",
+  "title": "Design System: MrConfetti Manager",
+  "extensions": {
+    "colorMeta": {
+      "background": {
+        "role": "neutral",
+        "displayName": "Gris mostrador",
+        "canonical": "#f5f5f6",
+        "tonalRamp": [
+          "oklch(15% 0.001 286)",
+          "oklch(27% 0.001 286)",
+          "oklch(38% 0.001 286)",
+          "oklch(50% 0.001 286)",
+          "oklch(61% 0.001 286)",
+          "oklch(73% 0.001 286)",
+          "oklch(84% 0.001 286)",
+          "oklch(95% 0.000 286)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Tinta",
+        "canonical": "#18181b",
+        "tonalRamp": [
+          "oklch(15% 0.003 286)",
+          "oklch(27% 0.004 286)",
+          "oklch(38% 0.006 286)",
+          "oklch(50% 0.006 286)",
+          "oklch(61% 0.006 286)",
+          "oklch(73% 0.004 286)",
+          "oklch(84% 0.002 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Superficie",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 148)",
+          "oklch(27% 0.000 148)",
+          "oklch(38% 0.000 148)",
+          "oklch(50% 0.000 148)",
+          "oklch(61% 0.000 148)",
+          "oklch(73% 0.000 148)",
+          "oklch(84% 0.000 148)",
+          "oklch(95% 0.000 148)"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Violeta de acción",
+        "canonical": "#5a2bd6",
+        "tonalRamp": [
+          "oklch(15% 0.118 286)",
+          "oklch(27% 0.177 286)",
+          "oklch(38% 0.236 286)",
+          "oklch(50% 0.236 286)",
+          "oklch(61% 0.225 286)",
+          "oklch(73% 0.165 286)",
+          "oklch(84% 0.095 286)",
+          "oklch(95% 0.047 286)"
+        ]
+      },
+      "primary-foreground": {
+        "role": "primary",
+        "displayName": "primary-foreground",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 148)",
+          "oklch(27% 0.000 148)",
+          "oklch(38% 0.000 148)",
+          "oklch(50% 0.000 148)",
+          "oklch(61% 0.000 148)",
+          "oklch(73% 0.000 148)",
+          "oklch(84% 0.000 148)",
+          "oklch(95% 0.000 148)"
+        ]
+      },
+      "secondary": {
+        "role": "primary",
+        "displayName": "Violeta suave",
+        "canonical": "#efecfb",
+        "tonalRamp": [
+          "oklch(15% 0.010 295)",
+          "oklch(27% 0.015 295)",
+          "oklch(38% 0.020 295)",
+          "oklch(50% 0.020 295)",
+          "oklch(61% 0.019 295)",
+          "oklch(73% 0.014 295)",
+          "oklch(84% 0.008 295)",
+          "oklch(95% 0.004 295)"
+        ]
+      },
+      "secondary-foreground": {
+        "role": "primary",
+        "displayName": "secondary-foreground",
+        "canonical": "#3f1da0",
+        "tonalRamp": [
+          "oklch(15% 0.096 284)",
+          "oklch(27% 0.143 284)",
+          "oklch(38% 0.191 284)",
+          "oklch(50% 0.191 284)",
+          "oklch(61% 0.182 284)",
+          "oklch(73% 0.134 284)",
+          "oklch(84% 0.076 284)",
+          "oklch(95% 0.038 284)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Gris de apoyo",
+        "canonical": "#f3f3f5",
+        "tonalRamp": [
+          "oklch(15% 0.001 286)",
+          "oklch(27% 0.002 286)",
+          "oklch(38% 0.003 286)",
+          "oklch(50% 0.003 286)",
+          "oklch(61% 0.003 286)",
+          "oklch(73% 0.002 286)",
+          "oklch(84% 0.001 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Tinta secundaria",
+        "canonical": "#62626b",
+        "tonalRamp": [
+          "oklch(15% 0.007 286)",
+          "oklch(27% 0.011 286)",
+          "oklch(38% 0.014 286)",
+          "oklch(50% 0.014 286)",
+          "oklch(61% 0.013 286)",
+          "oklch(73% 0.010 286)",
+          "oklch(84% 0.006 286)",
+          "oklch(95% 0.003 286)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Borde",
+        "canonical": "#e6e6ea",
+        "tonalRamp": [
+          "oklch(15% 0.003 286)",
+          "oklch(27% 0.004 286)",
+          "oklch(38% 0.005 286)",
+          "oklch(50% 0.005 286)",
+          "oklch(61% 0.005 286)",
+          "oklch(73% 0.004 286)",
+          "oklch(84% 0.002 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Borde de campo",
+        "canonical": "#dcdce2",
+        "tonalRamp": [
+          "oklch(15% 0.004 286)",
+          "oklch(27% 0.006 286)",
+          "oklch(38% 0.008 286)",
+          "oklch(50% 0.008 286)",
+          "oklch(61% 0.008 286)",
+          "oklch(73% 0.006 286)",
+          "oklch(84% 0.003 286)",
+          "oklch(95% 0.002 286)"
+        ]
+      },
+      "ring": {
+        "role": "primary",
+        "displayName": "Violeta de foco",
+        "canonical": "#7a55e6",
+        "tonalRamp": [
+          "oklch(15% 0.104 290)",
+          "oklch(27% 0.156 290)",
+          "oklch(38% 0.209 290)",
+          "oklch(50% 0.209 290)",
+          "oklch(61% 0.198 290)",
+          "oklch(73% 0.146 290)",
+          "oklch(84% 0.083 290)",
+          "oklch(95% 0.042 290)"
+        ]
+      },
+      "destructive": {
+        "role": "semantic",
+        "displayName": "Rojo de error",
+        "canonical": "#c81e2b",
+        "tonalRamp": [
+          "oklch(15% 0.101 25)",
+          "oklch(27% 0.151 25)",
+          "oklch(38% 0.201 25)",
+          "oklch(50% 0.201 25)",
+          "oklch(61% 0.191 25)",
+          "oklch(73% 0.141 25)",
+          "oklch(84% 0.081 25)",
+          "oklch(95% 0.040 25)"
+        ]
+      },
+      "success": {
+        "role": "semantic",
+        "displayName": "Verde disponible",
+        "canonical": "#0b6b22",
+        "tonalRamp": [
+          "oklch(15% 0.068 146)",
+          "oklch(27% 0.102 146)",
+          "oklch(38% 0.136 146)",
+          "oklch(50% 0.136 146)",
+          "oklch(61% 0.129 146)",
+          "oklch(73% 0.095 146)",
+          "oklch(84% 0.054 146)",
+          "oklch(95% 0.027 146)"
+        ]
+      },
+      "success-soft": {
+        "role": "semantic",
+        "displayName": "success-soft",
+        "canonical": "#e4fbe6",
+        "tonalRamp": [
+          "oklch(15% 0.018 148)",
+          "oklch(27% 0.028 148)",
+          "oklch(38% 0.037 148)",
+          "oklch(50% 0.037 148)",
+          "oklch(61% 0.035 148)",
+          "oklch(73% 0.026 148)",
+          "oklch(84% 0.015 148)",
+          "oklch(95% 0.007 148)"
+        ]
+      },
+      "success-solid": {
+        "role": "semantic",
+        "displayName": "success-solid",
+        "canonical": "#12b32f",
+        "tonalRamp": [
+          "oklch(15% 0.104 144)",
+          "oklch(27% 0.157 144)",
+          "oklch(38% 0.209 144)",
+          "oklch(50% 0.209 144)",
+          "oklch(61% 0.198 144)",
+          "oklch(73% 0.146 144)",
+          "oklch(84% 0.084 144)",
+          "oklch(95% 0.042 144)"
+        ]
+      },
+      "danger": {
+        "role": "semantic",
+        "displayName": "Rojo sin disponible",
+        "canonical": "#b3142a",
+        "tonalRamp": [
+          "oklch(15% 0.094 22)",
+          "oklch(27% 0.141 22)",
+          "oklch(38% 0.188 22)",
+          "oklch(50% 0.188 22)",
+          "oklch(61% 0.179 22)",
+          "oklch(73% 0.132 22)",
+          "oklch(84% 0.075 22)",
+          "oklch(95% 0.038 22)"
+        ]
+      },
+      "danger-soft": {
+        "role": "semantic",
+        "displayName": "danger-soft",
+        "canonical": "#ffecee",
+        "tonalRamp": [
+          "oklch(15% 0.010 10)",
+          "oklch(27% 0.016 10)",
+          "oklch(38% 0.021 10)",
+          "oklch(50% 0.021 10)",
+          "oklch(61% 0.020 10)",
+          "oklch(73% 0.015 10)",
+          "oklch(84% 0.008 10)",
+          "oklch(95% 0.004 10)"
+        ]
+      },
+      "danger-solid": {
+        "role": "semantic",
+        "displayName": "danger-solid",
+        "canonical": "#f0202e",
+        "tonalRamp": [
+          "oklch(15% 0.117 26)",
+          "oklch(27% 0.176 26)",
+          "oklch(38% 0.235 26)",
+          "oklch(50% 0.235 26)",
+          "oklch(61% 0.223 26)",
+          "oklch(73% 0.164 26)",
+          "oklch(84% 0.094 26)",
+          "oklch(95% 0.047 26)"
+        ]
+      },
+      "sidebar-foreground": {
+        "role": "neutral",
+        "displayName": "sidebar-foreground",
+        "canonical": "#55555e",
+        "tonalRamp": [
+          "oklch(15% 0.007 286)",
+          "oklch(27% 0.011 286)",
+          "oklch(38% 0.015 286)",
+          "oklch(50% 0.015 286)",
+          "oklch(61% 0.014 286)",
+          "oklch(73% 0.010 286)",
+          "oklch(84% 0.006 286)",
+          "oklch(95% 0.003 286)"
+        ]
+      },
+      "background-dark": {
+        "role": "neutral",
+        "displayName": "Gris mostrador (oscuro)",
+        "canonical": "#121215",
+        "tonalRamp": [
+          "oklch(15% 0.003 286)",
+          "oklch(27% 0.005 286)",
+          "oklch(38% 0.006 286)",
+          "oklch(50% 0.006 286)",
+          "oklch(61% 0.006 286)",
+          "oklch(73% 0.004 286)",
+          "oklch(84% 0.002 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "foreground-dark": {
+        "role": "neutral",
+        "displayName": "Tinta (oscuro)",
+        "canonical": "#f4f4f6",
+        "tonalRamp": [
+          "oklch(15% 0.001 286)",
+          "oklch(27% 0.002 286)",
+          "oklch(38% 0.003 286)",
+          "oklch(50% 0.003 286)",
+          "oklch(61% 0.003 286)",
+          "oklch(73% 0.002 286)",
+          "oklch(84% 0.001 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "card-dark": {
+        "role": "neutral",
+        "displayName": "Superficie (oscuro)",
+        "canonical": "#1b1b20",
+        "tonalRamp": [
+          "oklch(15% 0.005 286)",
+          "oklch(27% 0.007 286)",
+          "oklch(38% 0.010 286)",
+          "oklch(50% 0.010 286)",
+          "oklch(61% 0.009 286)",
+          "oklch(73% 0.007 286)",
+          "oklch(84% 0.004 286)",
+          "oklch(95% 0.002 286)"
+        ]
+      },
+      "primary-dark": {
+        "role": "primary",
+        "displayName": "Violeta de acción (oscuro)",
+        "canonical": "#7350e8",
+        "tonalRamp": [
+          "oklch(15% 0.109 288)",
+          "oklch(27% 0.163 288)",
+          "oklch(38% 0.217 288)",
+          "oklch(50% 0.217 288)",
+          "oklch(61% 0.207 288)",
+          "oklch(73% 0.152 288)",
+          "oklch(84% 0.087 288)",
+          "oklch(95% 0.043 288)"
+        ]
+      },
+      "secondary-dark": {
+        "role": "primary",
+        "displayName": "Violeta suave (oscuro)",
+        "canonical": "#2c2545",
+        "tonalRamp": [
+          "oklch(15% 0.029 292)",
+          "oklch(27% 0.043 292)",
+          "oklch(38% 0.058 292)",
+          "oklch(50% 0.058 292)",
+          "oklch(61% 0.055 292)",
+          "oklch(73% 0.040 292)",
+          "oklch(84% 0.023 292)",
+          "oklch(95% 0.012 292)"
+        ]
+      },
+      "secondary-foreground-dark": {
+        "role": "primary",
+        "displayName": "secondary-foreground (oscuro)",
+        "canonical": "#d9cffc",
+        "tonalRamp": [
+          "oklch(15% 0.031 295)",
+          "oklch(27% 0.047 295)",
+          "oklch(38% 0.062 295)",
+          "oklch(50% 0.062 295)",
+          "oklch(61% 0.059 295)",
+          "oklch(73% 0.044 295)",
+          "oklch(84% 0.025 295)",
+          "oklch(95% 0.012 295)"
+        ]
+      },
+      "muted-dark": {
+        "role": "neutral",
+        "displayName": "Gris de apoyo (oscuro)",
+        "canonical": "#27272e",
+        "tonalRamp": [
+          "oklch(15% 0.006 286)",
+          "oklch(27% 0.010 286)",
+          "oklch(38% 0.013 286)",
+          "oklch(50% 0.013 286)",
+          "oklch(61% 0.012 286)",
+          "oklch(73% 0.009 286)",
+          "oklch(84% 0.005 286)",
+          "oklch(95% 0.003 286)"
+        ]
+      },
+      "muted-foreground-dark": {
+        "role": "neutral",
+        "displayName": "Tinta secundaria (oscuro)",
+        "canonical": "#a6a6b0",
+        "tonalRamp": [
+          "oklch(15% 0.007 286)",
+          "oklch(27% 0.011 286)",
+          "oklch(38% 0.014 286)",
+          "oklch(50% 0.014 286)",
+          "oklch(61% 0.014 286)",
+          "oklch(73% 0.010 286)",
+          "oklch(84% 0.006 286)",
+          "oklch(95% 0.003 286)"
+        ]
+      },
+      "border-dark": {
+        "role": "neutral",
+        "displayName": "Borde (oscuro)",
+        "canonical": "#2e2e36",
+        "tonalRamp": [
+          "oklch(15% 0.007 286)",
+          "oklch(27% 0.011 286)",
+          "oklch(38% 0.014 286)",
+          "oklch(50% 0.014 286)",
+          "oklch(61% 0.014 286)",
+          "oklch(73% 0.010 286)",
+          "oklch(84% 0.006 286)",
+          "oklch(95% 0.003 286)"
+        ]
+      },
+      "input-dark": {
+        "role": "neutral",
+        "displayName": "Borde de campo (oscuro)",
+        "canonical": "#3b3b45",
+        "tonalRamp": [
+          "oklch(15% 0.009 285)",
+          "oklch(27% 0.013 285)",
+          "oklch(38% 0.017 285)",
+          "oklch(50% 0.017 285)",
+          "oklch(61% 0.016 285)",
+          "oklch(73% 0.012 285)",
+          "oklch(84% 0.007 285)",
+          "oklch(95% 0.003 285)"
+        ]
+      },
+      "ring-dark": {
+        "role": "primary",
+        "displayName": "Violeta de foco (oscuro)",
+        "canonical": "#9d84f2",
+        "tonalRamp": [
+          "oklch(15% 0.079 292)",
+          "oklch(27% 0.119 292)",
+          "oklch(38% 0.159 292)",
+          "oklch(50% 0.159 292)",
+          "oklch(61% 0.151 292)",
+          "oklch(73% 0.111 292)",
+          "oklch(84% 0.063 292)",
+          "oklch(95% 0.032 292)"
+        ]
+      },
+      "destructive-dark": {
+        "role": "semantic",
+        "displayName": "Rojo de error (oscuro)",
+        "canonical": "#ff7b80",
+        "tonalRamp": [
+          "oklch(15% 0.080 20)",
+          "oklch(27% 0.121 20)",
+          "oklch(38% 0.161 20)",
+          "oklch(50% 0.161 20)",
+          "oklch(61% 0.153 20)",
+          "oklch(73% 0.113 20)",
+          "oklch(84% 0.064 20)",
+          "oklch(95% 0.032 20)"
+        ]
+      },
+      "success-dark": {
+        "role": "semantic",
+        "displayName": "Verde disponible (oscuro)",
+        "canonical": "#7be495",
+        "tonalRamp": [
+          "oklch(15% 0.074 150)",
+          "oklch(27% 0.111 150)",
+          "oklch(38% 0.148 150)",
+          "oklch(50% 0.148 150)",
+          "oklch(61% 0.141 150)",
+          "oklch(73% 0.104 150)",
+          "oklch(84% 0.059 150)",
+          "oklch(95% 0.030 150)"
+        ]
+      },
+      "success-soft-dark": {
+        "role": "semantic",
+        "displayName": "success-soft (oscuro)",
+        "canonical": "#143220",
+        "tonalRamp": [
+          "oklch(15% 0.025 155)",
+          "oklch(27% 0.037 155)",
+          "oklch(38% 0.049 155)",
+          "oklch(50% 0.049 155)",
+          "oklch(61% 0.047 155)",
+          "oklch(73% 0.034 155)",
+          "oklch(84% 0.020 155)",
+          "oklch(95% 0.010 155)"
+        ]
+      },
+      "success-solid-dark": {
+        "role": "semantic",
+        "displayName": "success-solid (oscuro)",
+        "canonical": "#2fbf55",
+        "tonalRamp": [
+          "oklch(15% 0.095 148)",
+          "oklch(27% 0.142 148)",
+          "oklch(38% 0.189 148)",
+          "oklch(50% 0.189 148)",
+          "oklch(61% 0.180 148)",
+          "oklch(73% 0.133 148)",
+          "oklch(84% 0.076 148)",
+          "oklch(95% 0.038 148)"
+        ]
+      },
+      "danger-dark": {
+        "role": "semantic",
+        "displayName": "Rojo sin disponible (oscuro)",
+        "canonical": "#ff9a9f",
+        "tonalRamp": [
+          "oklch(15% 0.061 17)",
+          "oklch(27% 0.091 17)",
+          "oklch(38% 0.121 17)",
+          "oklch(50% 0.121 17)",
+          "oklch(61% 0.115 17)",
+          "oklch(73% 0.085 17)",
+          "oklch(84% 0.048 17)",
+          "oklch(95% 0.024 17)"
+        ]
+      },
+      "danger-soft-dark": {
+        "role": "semantic",
+        "displayName": "danger-soft (oscuro)",
+        "canonical": "#411a20",
+        "tonalRamp": [
+          "oklch(15% 0.030 12)",
+          "oklch(27% 0.046 12)",
+          "oklch(38% 0.061 12)",
+          "oklch(50% 0.061 12)",
+          "oklch(61% 0.058 12)",
+          "oklch(73% 0.043 12)",
+          "oklch(84% 0.024 12)",
+          "oklch(95% 0.012 12)"
+        ]
+      },
+      "danger-solid-dark": {
+        "role": "semantic",
+        "displayName": "danger-solid (oscuro)",
+        "canonical": "#f0525c",
+        "tonalRamp": [
+          "oklch(15% 0.097 21)",
+          "oklch(27% 0.145 21)",
+          "oklch(38% 0.193 21)",
+          "oklch(50% 0.193 21)",
+          "oklch(61% 0.184 21)",
+          "oklch(73% 0.135 21)",
+          "oklch(84% 0.077 21)",
+          "oklch(95% 0.039 21)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Título único de cada pantalla y cifra destacada de un resumen."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Título de una sección o formulario."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Contenido, tablas, ayudas y mensajes."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Etiquetas, botones, navegación y nombres de fila."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Encabezados de tabla y estados."
+      }
+    },
+    "shadows": [
+      {
+        "name": "nav-active",
+        "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        "purpose": "Sección activa de la barra lateral."
+      },
+      {
+        "name": "isolated-card",
+        "value": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+        "purpose": "Pantallas sin navegación."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control-feedback",
+        "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Hover, foco y presión de controles."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botón principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción principal de un formulario o bloque de decisión.",
+      "html": "<button class=\"ds-btn-primary\">Registrar movimiento</button>",
+      "css": ".ds-btn-primary{font-family:var(--font-sans,'Geist Variable',ui-sans-serif,system-ui,sans-serif);display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 12px;border:1px solid transparent;border-radius:10px;font-size:14px;line-height:20px;font-weight:500;cursor:pointer;transition:all 150ms cubic-bezier(0.4,0,0.2,1);background:var(--primary);color:var(--primary-foreground);} .ds-btn-primary:hover{background:color-mix(in oklab,var(--primary) 80%,transparent);} .ds-btn-primary:focus-visible{border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab,var(--ring) 50%,transparent);outline:none;} .ds-btn-primary:active{transform:translateY(1px);} .ds-btn-primary:disabled{opacity:.5;pointer-events:none;}"
+    },
+    {
+      "name": "Botón con borde",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Acciones secundarias, de fila y de reintento.",
+      "html": "<button class=\"ds-btn-outline\">Buscar</button>",
+      "css": ".ds-btn-outline{font-family:var(--font-sans,'Geist Variable',ui-sans-serif,system-ui,sans-serif);display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 12px;border:1px solid transparent;border-radius:10px;font-size:14px;line-height:20px;font-weight:500;cursor:pointer;transition:all 150ms cubic-bezier(0.4,0,0.2,1);background:var(--card);color:var(--foreground);border-color:var(--border);} .ds-btn-outline:hover{background:var(--muted);} .ds-btn-outline:focus-visible{border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab,var(--ring) 50%,transparent);outline:none;} .ds-btn-outline:active{transform:translateY(1px);} .ds-btn-outline:disabled{opacity:.5;pointer-events:none;}"
+    },
+    {
+      "name": "Botón destructivo",
+      "kind": "button",
+      "description": "Confirmación de archivo o descarte; nunca el primer clic.",
+      "html": "<button class=\"ds-btn-destructive\">Confirmar archivo</button>",
+      "css": ".ds-btn-destructive{font-family:var(--font-sans,'Geist Variable',ui-sans-serif,system-ui,sans-serif);display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 12px;border:1px solid transparent;border-radius:10px;font-size:14px;line-height:20px;font-weight:500;cursor:pointer;transition:all 150ms cubic-bezier(0.4,0,0.2,1);background:color-mix(in oklab,var(--destructive) 10%,transparent);color:var(--destructive);} .ds-btn-destructive:hover{background:color-mix(in oklab,var(--destructive) 20%,transparent);} .ds-btn-destructive:focus-visible{border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab,var(--ring) 50%,transparent);outline:none;} .ds-btn-destructive:active{transform:translateY(1px);} .ds-btn-destructive:disabled{opacity:.5;pointer-events:none;}"
+    },
+    {
+      "name": "Campo de texto",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Campo de formulario con etiqueta visible.",
+      "html": "<div class=\"ds-field\"><label class=\"ds-label\" for=\"ds-qty\">Cantidad</label><input class=\"ds-input\" id=\"ds-qty\" inputmode=\"numeric\" value=\"12\"></div>",
+      "css": ".ds-field{font-family:var(--font-sans,'Geist Variable',ui-sans-serif,system-ui,sans-serif);display:grid;gap:8px;color:var(--foreground);} .ds-label{font-size:14px;line-height:20px;font-weight:500;} .ds-input{box-sizing:border-box;width:100%;height:40px;padding:0 12px;border:1px solid var(--input);border-radius:10px;background:var(--card);color:var(--foreground);font:inherit;font-size:14px;} .ds-input:hover{border-color:var(--input);} .ds-input:focus-visible{border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab,var(--ring) 50%,transparent);outline:none;}"
+    },
+    {
+      "name": "Estado disponible",
+      "kind": "chip",
+      "refersTo": "badge-success",
+      "description": "Presentación con unidades disponibles.",
+      "html": "<span class=\"ds-badge-success\">Con disponible</span>",
+      "css": ".ds-badge-success{font-family:var(--font-sans,'Geist Variable',ui-sans-serif,system-ui,sans-serif);display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:9999px;font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;background:var(--success-soft);color:var(--success);} .ds-badge-success::before{content:\"\";width:6px;height:6px;border-radius:9999px;background:currentColor;}"
+    },
+    {
+      "name": "Estado sin disponible",
+      "kind": "chip",
+      "refersTo": "badge-danger",
+      "description": "Presentación sin unidades disponibles.",
+      "html": "<span class=\"ds-badge-danger\">Sin disponible</span>",
+      "css": ".ds-badge-danger{font-family:var(--font-sans,'Geist Variable',ui-sans-serif,system-ui,sans-serif);display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:9999px;font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;background:var(--danger-soft);color:var(--danger);} .ds-badge-danger::before{content:\"\";width:6px;height:6px;border-radius:9999px;background:currentColor;}"
+    },
+    {
+      "name": "Estado neutro",
+      "kind": "chip",
+      "refersTo": "badge-neutral",
+      "description": "Elemento archivado.",
+      "html": "<span class=\"ds-badge-neutral\">Archivado</span>",
+      "css": ".ds-badge-neutral{font-family:var(--font-sans,'Geist Variable',ui-sans-serif,system-ui,sans-serif);display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:9999px;font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;background:var(--muted);color:var(--muted-foreground);} .ds-badge-neutral::before{content:\"\";width:6px;height:6px;border-radius:9999px;background:currentColor;}"
+    },
+    {
+      "name": "Navegación lateral",
+      "kind": "nav",
+      "description": "Secciones permitidas por las capacidades de la persona.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Ejemplo\"><a class=\"ds-nav-link\" href=\"#\">Catálogo</a><a class=\"ds-nav-link ds-nav-active\" href=\"#\" aria-current=\"page\">Inventario</a></nav>",
+      "css": ".ds-nav{font-family:var(--font-sans,'Geist Variable',ui-sans-serif,system-ui,sans-serif);display:grid;gap:4px;width:200px;padding:20px;background:var(--sidebar);} .ds-nav-link{display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:10px;font-size:14px;font-weight:500;color:var(--sidebar-foreground);text-decoration:none;} .ds-nav-link:hover{background:color-mix(in oklab,var(--sidebar-accent) 60%,transparent);color:var(--sidebar-accent-foreground);} .ds-nav-link:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in oklab,var(--sidebar-ring) 50%,transparent);} .ds-nav-active{background:var(--sidebar-accent);color:var(--sidebar-accent-foreground);box-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);}"
+    },
+    {
+      "name": "Tabla de existencias",
+      "kind": "custom",
+      "refersTo": "table-header",
+      "description": "Comparación de cantidades con énfasis en lo disponible. Datos de ejemplo.",
+      "html": "<div class=\"ds-table-card\"><table class=\"ds-table\"><thead><tr><th scope=\"col\">Producto</th><th scope=\"col\" class=\"ds-num\">Reservado</th><th scope=\"col\" class=\"ds-num\">Disponible</th></tr></thead><tbody><tr><th scope=\"row\">Globo plateado</th><td class=\"ds-num\">2</td><td class=\"ds-num ds-strong\">10</td></tr></tbody></table></div>",
+      "css": ".ds-table-card{font-family:var(--font-sans,'Geist Variable',ui-sans-serif,system-ui,sans-serif);padding:16px;border:1px solid var(--border);border-radius:14px;background:var(--card);} .ds-table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;color:var(--muted-foreground);} .ds-table thead th{padding:12px;background:var(--muted);color:var(--foreground);font-size:12px;font-weight:500;} .ds-table thead th:first-child{border-radius:10px 0 0 10px;} .ds-table thead th:last-child{border-radius:0 10px 10px 0;} .ds-table tbody th,.ds-table tbody td{padding:14px 12px;} .ds-table tbody th{font-weight:500;color:var(--foreground);} .ds-table .ds-num{text-align:right;font-variant-numeric:tabular-nums;} .ds-table .ds-strong{font-weight:500;color:var(--foreground);}"
+    }
+  ],
+  "narrative": {
+    "northStar": "El mostrador ordenado",
+    "overview": "El Manager se siente como un mostrador bien atendido: lo que se pide está a mano, cada cosa tiene un lugar fijo y nada estorba mientras se responde a un cliente. La superficie es neutra y tranquila para que resalten los nombres, las cantidades y la acción siguiente.\n\nEl sistema es deliberadamente familiar. Usa controles estándar, una sola familia tipográfica y tarjetas blancas sobre un gris muy claro. El color aparece cuando informa: violeta para actuar o elegir, verde y rojo para disponibilidad y resultados.\n\nNo debe parecer la tienda ni algo festivo: no lleva confeti, colores de globos ni ilustraciones de fiesta. Tampoco debe parecer un ERP denso y gris, con barras repletas, letra diminuta y todo a la vez.",
+    "keyCharacteristics": [
+      "Fondo neutro con contenido agrupado en superficies planas y bordes finos.",
+      "Un único acento violeta, usado con moderación.",
+      "Texto de trabajo de 14px y jerarquía por peso antes que por tamaño.",
+      "Temas claro, oscuro y del sistema con los mismos roles de color.",
+      "Estados siempre escritos, nunca comunicados solo con color."
+    ],
+    "rules": [
+      {
+        "name": "Regla del violeta",
+        "body": "El violeta se reserva para acción, selección, foco y marca. No decora encabezados, fondos ni resúmenes, y no comunica estados.",
+        "section": "colors"
+      },
+      {
+        "name": "Regla del estado escrito",
+        "body": "Verde y rojo siempre acompañan un texto que dice lo mismo. Si se quita el color, el estado se sigue entendiendo.",
+        "section": "colors"
+      },
+      {
+        "name": "Regla del token",
+        "body": "Todo color nuevo se define en `:root` y en `.dark`. Un componente nunca usa un color fijo.",
+        "section": "colors"
+      },
+      {
+        "name": "Regla de las cifras alineadas",
+        "body": "En tablas y resúmenes, las cantidades usan cifras tabulares. En tablas van alineadas a la derecha.",
+        "section": "typography"
+      },
+      {
+        "name": "Regla de la superficie plana",
+        "body": "Dentro de la aplicación, una tarjeta se distingue por borde y tono, nunca por sombra.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do reservar el violeta (#5a2bd6; oscuro #7350e8) para acción, selección, foco y marca.",
+      "Do destacar «Disponible» por encima de existencia y reservado cuando aparezcan juntos.",
+      "Do definir cada color nuevo en `:root` y `.dark`, y comprobar contraste AA en ambos temas y en hover.",
+      "Do usar `DataTable`, `ListFilters` y `StatusBadge` en los listados.",
+      "Do usar al menos 40px de alto en las acciones principales de formularios.",
+      "Do escribir el estado y el resultado con palabras, además del color."
+    ],
+    "donts": [
+      "Don't usar confeti, colores de globos ni ilustraciones de fiesta.",
+      "Don't construir pantallas de ERP densas y grises, con barras repletas, letra menor a 12px o todo visible a la vez.",
+      "Don't usar violeta para comunicar estados ni decorar superficies.",
+      "Don't agregar sombras a tarjetas dentro de la aplicación.",
+      "Don't usar colores fijos de Tailwind, como `emerald-600`, en lugar de los tokens semánticos.",
+      "Don't importar estilos ni componentes de la tienda (`apps/web`)."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "0f3bed580046dba1ba6a4527366c4cff51330de34b31621dfcfc8a2145a48863"
+  }
+}
