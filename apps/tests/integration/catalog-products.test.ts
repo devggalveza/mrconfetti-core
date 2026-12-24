@@ -199,6 +199,19 @@ describe("catalog persistence lifecycle", () => {
     await expect(getProductForAdministration(database.db, MISSING_ID)).resolves.toBeNull();
   });
 
+  it("keeps the legacy name-only createProduct return shape for direct database callers", async () => {
+    const database = await openDatabase();
+    const product = await createProduct(database.db, { name: "Globo", now: 1_000 });
+    expect(product).toEqual({
+      id: expect.any(String),
+      name: "Globo",
+      archivedAt: null,
+      createdAt: 1_000,
+      updatedAt: 1_000,
+    });
+    expect("variants" in product).toBe(false);
+  });
+
   it("updates selling price and cost independently with monotonic timestamps", async () => {
     const database = await openDatabase();
     const product = await createProduct(database.db, { name: "Globo", now: 1_000 });

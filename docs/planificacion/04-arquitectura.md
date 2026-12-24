@@ -31,7 +31,7 @@ Rutas bajo `/api/catalog` con sesión y guarda del personal; las respuestas y er
 | --- | --- | --- |
 | `GET /api/catalog/products` | Listar catálogo con búsqueda y paginación opcionales | `catalog:read` |
 | `GET /api/catalog/products/{productId}` | Consultar producto | `catalog:read` |
-| `POST /api/catalog/products` | Crear producto | `catalog:manage` |
+| `POST /api/catalog/products` | Crear producto con variantes opcionales en una sola transacción | `catalog:manage` |
 | `PATCH /api/catalog/products/{productId}` | Actualizar nombre del producto | `catalog:manage` |
 | `POST /api/catalog/products/{productId}/archive` | Archivar producto | `catalog:manage` |
 | `POST /api/catalog/products/{productId}/unarchive` | Desarchivar producto | `catalog:manage` |
@@ -46,6 +46,8 @@ Rutas bajo `/api/catalog` con sesión y guarda del personal; las respuestas y er
 | `PATCH /api/catalog/presentations/{presentationId}/prices` | Actualizar precio de venta y costo | `catalog:manage` |
 
 `GET /api/catalog/products` acepta parámetros opcionales: `query` (búsqueda sin distinguir mayúsculas sobre el nombre del producto, máximo 100 caracteres, sin ignorar acentos), `includeArchived` (`true` o `false`, por defecto `false`), `limit` (1 a 100; ausente no acota) y `after` (identificador de producto anterior en el orden de creación e identificador; desconocido o inválido devuelve 400). Sin parámetros responde como antes: la lista completa sin paginar y sin registros archivados. Cuando `limit` está ausente, la búsqueda devuelve todas las coincidencias, en el mismo orden y forma, sin fallar por el límite de variables de SQLite/libSQL y manteniendo la lectura en una instantánea consistente. Si la lectura no se estabiliza tras tres reintentos devuelve 409 «Conflict» en lugar de una página corta. Las rutas `PATCH` actualizan el nombre del producto, los atributos de la variante (`null` limpia un atributo) o el tipo de empaque, las unidades por presentación y la marca de venta solo completa; cambiar empaque o unidades de una presentación con movimientos de stock se rechaza con 409 («Catalog presentation with stock movements cannot change packaging or units»).
+
+`POST /api/catalog/products` acepta `{ name, variants? }`. Las variantes son opcionales (ausentes o lista vacía conservan el alta solo con nombre) y cada una reutiliza la validación y el mapeo de atributos del alta individual: recorta espacios y rechaza atributos vacíos con 400. El producto y todas sus variantes se guardan en una única transacción de escritura; si dos variantes repiten la combinación de atributos, se devuelve 409 («Catalog variant combination already exists for product») y se revierte todo, sin dejar producto ni variantes parciales. La respuesta 201 mantiene la forma del producto con las variantes creadas, cada una con `presentations: []`; las presentaciones se agregan después en el detalle.
 
 `archivedAt` es la marca propia de cada registro (nullable); el archivo efectivo es la marca propia o la de cualquier ancestro. La lista por defecto oculta productos archivados y variantes o presentaciones efectivamente archivadas, mientras el detalle devuelve el árbol completo. Editar, cambiar precios o crear hijos bajo un registro archivado se rechaza con 409; los movimientos nuevos sobre presentaciones efectivamente archivadas se rechazan con 409 y las lecturas de stock siguen disponibles. Archivar registra la marca propia (es no-op si ya está puesta, incluso bajo un ancestro archivado) y desarchivar limpia solo la marca propia, sin borrar datos.
 

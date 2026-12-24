@@ -166,12 +166,6 @@ export const CatalogProductParamsSchema = z.object({ productId: CatalogIdSchema 
 export const CatalogVariantParamsSchema = z.object({ variantId: CatalogIdSchema });
 export const CatalogPresentationParamsSchema = z.object({ presentationId: CatalogIdSchema });
 
-export const CreateCatalogProductBodySchema = z.object({
-  name: z.string().trim().min(1),
-});
-
-export type CreateCatalogProductBody = z.infer<typeof CreateCatalogProductBodySchema>;
-
 export const AddCatalogVariantBodySchema = z.object({
   size: CatalogAttributeSchema,
   color: CatalogAttributeSchema,
@@ -180,6 +174,13 @@ export const AddCatalogVariantBodySchema = z.object({
 });
 
 export type AddCatalogVariantBody = z.infer<typeof AddCatalogVariantBodySchema>;
+
+export const CreateCatalogProductBodySchema = z.object({
+  name: z.string().trim().min(1),
+  variants: z.array(AddCatalogVariantBodySchema).optional(),
+});
+
+export type CreateCatalogProductBody = z.infer<typeof CreateCatalogProductBodySchema>;
 
 export const AddCatalogPresentationBodySchema = z.object({
   packagingType: CatalogPackagingTypeSchema,

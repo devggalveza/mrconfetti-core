@@ -1073,6 +1073,10 @@ function createComponents() {
         required: ["name"],
         properties: {
           name: { type: "string", minLength: 1 },
+          variants: {
+            type: "array",
+            items: { $ref: "#/components/schemas/AddCatalogVariantRequest" },
+          },
         },
       },
       AddCatalogVariantRequest: {
