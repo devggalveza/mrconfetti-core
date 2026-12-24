@@ -34,7 +34,7 @@ const LINK_CLASS =
   "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-2 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50";
 const ACTIVE_LINK_CLASS = "bg-sidebar-primary text-sidebar-primary-foreground";
 const IDLE_LINK_CLASS = "text-sidebar-foreground";
-const ICON_CLASS = "size-5 shrink-0 transition-colors";
+const ICON_CLASS = "size-4 shrink-0 transition-colors";
 const DESKTOP_QUERY = "(min-width: 64rem)";
 
 function SidebarContent({
@@ -83,7 +83,7 @@ function SidebarContent({
             onClick={onHide}
             className="manager-sidebar-item shrink-0 rounded-md text-muted-foreground"
           >
-            <PanelLeftClose aria-hidden="true" className="size-5" />
+            <PanelLeftClose aria-hidden="true" className="size-4" />
           </Button>
         ) : null}
       </div>
@@ -158,7 +158,7 @@ function SidebarContent({
           <ChevronRight
             aria-hidden="true"
             className={cn(
-              "size-5 shrink-0 transition-transform group-hover:translate-x-0.5",
+              "size-4 shrink-0 transition-transform group-hover:translate-x-0.5",
               profileActive ? "text-sidebar-primary-foreground" : "text-muted-foreground",
             )}
           />
@@ -187,7 +187,7 @@ function MobileNavigation() {
       <Dialog.Trigger
         render={<Button variant="outline" size="icon-lg" aria-label="Abrir menú" className="lg:hidden" />}
       >
-        <Menu aria-hidden="true" className="size-5" />
+        <Menu aria-hidden="true" className="size-4" />
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
@@ -204,7 +204,7 @@ function MobileNavigation() {
               />
             }
           >
-            <X aria-hidden="true" className="size-5" />
+            <X aria-hidden="true" className="size-4" />
           </Dialog.Close>
         </Dialog.Popup>
       </Dialog.Portal>
@@ -269,7 +269,7 @@ export function ManagerShell({ children }: { children: ReactNode }) {
               onClick={handleShow}
               className="manager-sidebar-item hidden rounded-md text-muted-foreground lg:inline-flex"
             >
-              <PanelLeftOpen aria-hidden="true" className="size-5" />
+              <PanelLeftOpen aria-hidden="true" className="size-4" />
             </Button>
           ) : null}
           <MobileNavigation />

@@ -70,7 +70,7 @@ test("manager home renders its heading for an active member", async ({ page }) =
   await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
 });
 
-test("enlarges brand and Lucide icons with flat 36px sidebar alignment", async ({ page }) => {
+test("keeps only the brand enlarged with 16px icons and flat 36px sidebar alignment", async ({ page }) => {
   await openCatalogApi(page, {
     profile: { roles: [], capabilities: ["catalog:read", "stock:read"] },
     products: createSeedCatalog(),
@@ -106,8 +106,8 @@ test("enlarges brand and Lucide icons with flat 36px sidebar alignment", async (
     profile.locator("svg").first(),
   ]) {
     const box = await icon.boundingBox();
-    expect(box?.width).toBe(20);
-    expect(box?.height).toBe(20);
+    expect(box?.width).toBe(16);
+    expect(box?.height).toBe(16);
   }
 });
 

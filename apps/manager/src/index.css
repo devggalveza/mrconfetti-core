@@ -170,11 +170,6 @@
   transition: background-color 180ms ease, color 180ms ease;
 }
 
-.manager-sidebar-item svg {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
 .manager-sidebar-item * {
   transition: color 180ms ease;
 }
