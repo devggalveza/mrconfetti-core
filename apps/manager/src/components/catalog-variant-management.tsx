@@ -1,10 +1,17 @@
 import { useNavigate } from "@tanstack/react-router";
+import { Plus, Tag } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { CatalogArchiveAction } from "@/components/catalog-archive-action";
 import { PresentationEditForm, VariantAttributesForm } from "@/components/catalog-edit-forms";
 import { CatalogFormAlert, CatalogUncertainResult } from "@/components/catalog-states";
-import { DataTableCell } from "@/components/data-table";
-import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/status-badge";
+import {
+  FIELD_GRID_CLASS,
+  FIELD_INPUT_CLASS,
+  FIELD_LABEL_CLASS,
+  SwitchField,
+} from "@/components/ui/field";
+import { FormModal, FormModalActions, ModalTrigger } from "@/components/ui/modal";
 import {
   AddCatalogPresentationBodySchema,
   AddCatalogVariantBodySchema,
@@ -26,11 +33,6 @@ import {
   type UpdateCatalogPresentationPricesBody,
 } from "@/lib/catalog-api";
 import { API_BASE } from "@/lib/server-api";
-
-const INPUT_CLASS =
-  "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive";
-
-const LABEL_CLASS = "text-sm font-medium";
 
 type VariantValues = {
   size: string;
@@ -54,6 +56,7 @@ export function AddCatalogVariantForm({
   onChanged: () => void;
 }) {
   const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
   const [values, setValues] = useState<VariantValues>(EMPTY_VARIANT);
   const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
@@ -84,7 +87,7 @@ export function AddCatalogVariantForm({
     const result = await addCatalogVariant(API_BASE, productId, parsed.data);
     setSubmitting(false);
     if (result.ok) {
-      setValues(EMPTY_VARIANT);
+      setOpen(false);
       onChanged();
       return;
     }
@@ -113,97 +116,135 @@ export function AddCatalogVariantForm({
     setUncertain(true);
   }
 
+  function openForm() {
+    setValues(EMPTY_VARIANT);
+    setError(null);
+    setUncertain(false);
+    setOpen(true);
+  }
+
+  function closeForm() {
+    setOpen(false);
+    if (uncertain) {
+      onChanged();
+    }
+  }
+
   function updateField(field: keyof VariantValues, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
   }
 
   return (
-    <form
-      aria-label="Agregar variante"
-      noValidate
-      className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground"
-      onSubmit={handleSubmit}
-    >
-      <h2 className="font-semibold">Agregar variante</h2>
-      {uncertain ? <CatalogUncertainResult /> : null}
-      {error ? <CatalogFormAlert message={error} /> : null}
-      <div className="space-y-4">
-        <div className="space-y-2">
-          <label htmlFor="variant-size" className={LABEL_CLASS}>
-            Talla
-          </label>
-          <input
-            id="variant-size"
-            name="size"
-            type="text"
-            autoComplete="off"
-            value={values.size}
-            disabled={submitting}
-            onChange={(event) => updateField("size", event.target.value)}
-            className={INPUT_CLASS}
+    <>
+      <ModalTrigger
+        label="Agregar variante"
+        icon={Plus}
+        variant="default"
+        size="default"
+        onClick={openForm}
+      />
+      <FormModal
+        open={open}
+        title="Agregar variante"
+        description="Completá solo los datos que diferencian esta variante."
+        submitting={submitting}
+        onClose={closeForm}
+      >
+        <form
+          aria-label="Agregar variante"
+          noValidate
+          className="space-y-5"
+          onSubmit={handleSubmit}
+        >
+          {uncertain ? <CatalogUncertainResult /> : null}
+          {error ? <CatalogFormAlert message={error} /> : null}
+          <div className={FIELD_GRID_CLASS}>
+            <div className="space-y-2">
+              <label htmlFor="variant-size" className={FIELD_LABEL_CLASS}>
+                Talla
+              </label>
+              <input
+                id="variant-size"
+                name="size"
+                type="text"
+                autoComplete="off"
+                value={values.size}
+                disabled={submitting}
+                onChange={(event) => updateField("size", event.target.value)}
+                className={FIELD_INPUT_CLASS}
+              />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="variant-color" className={FIELD_LABEL_CLASS}>
+                Color
+              </label>
+              <input
+                id="variant-color"
+                name="color"
+                type="text"
+                autoComplete="off"
+                value={values.color}
+                disabled={submitting}
+                onChange={(event) => updateField("color", event.target.value)}
+                className={FIELD_INPUT_CLASS}
+              />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="variant-design" className={FIELD_LABEL_CLASS}>
+                Diseño
+              </label>
+              <input
+                id="variant-design"
+                name="design"
+                type="text"
+                autoComplete="off"
+                value={values.design}
+                disabled={submitting}
+                onChange={(event) => updateField("design", event.target.value)}
+                className={FIELD_INPUT_CLASS}
+              />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="variant-material" className={FIELD_LABEL_CLASS}>
+                Material
+              </label>
+              <input
+                id="variant-material"
+                name="material"
+                type="text"
+                autoComplete="off"
+                value={values.material}
+                disabled={submitting}
+                onChange={(event) => updateField("material", event.target.value)}
+                className={FIELD_INPUT_CLASS}
+              />
+            </div>
+          </div>
+          <FormModalActions
+            submitLabel="Agregar variante"
+            pendingLabel="Agregando…"
+            submitting={submitting}
+            onCancel={closeForm}
           />
-        </div>
-        <div className="space-y-2">
-          <label htmlFor="variant-color" className={LABEL_CLASS}>
-            Color
-          </label>
-          <input
-            id="variant-color"
-            name="color"
-            type="text"
-            autoComplete="off"
-            value={values.color}
-            disabled={submitting}
-            onChange={(event) => updateField("color", event.target.value)}
-            className={INPUT_CLASS}
-          />
-        </div>
-        <div className="space-y-2">
-          <label htmlFor="variant-design" className={LABEL_CLASS}>
-            Diseño
-          </label>
-          <input
-            id="variant-design"
-            name="design"
-            type="text"
-            autoComplete="off"
-            value={values.design}
-            disabled={submitting}
-            onChange={(event) => updateField("design", event.target.value)}
-            className={INPUT_CLASS}
-          />
-        </div>
-        <div className="space-y-2">
-          <label htmlFor="variant-material" className={LABEL_CLASS}>
-            Material
-          </label>
-          <input
-            id="variant-material"
-            name="material"
-            type="text"
-            autoComplete="off"
-            value={values.material}
-            disabled={submitting}
-            onChange={(event) => updateField("material", event.target.value)}
-            className={INPUT_CLASS}
-          />
-        </div>
-      </div>
-      <Button type="submit" className="min-h-10" disabled={submitting}>
-        {submitting ? "Agregando…" : "Agregar variante"}
-      </Button>
-    </form>
+        </form>
+      </FormModal>
+    </>
   );
 }
 
 function AddCatalogPresentationForm({
   variantId,
+  variantLabel,
+  disabled,
   onChanged,
 }: {
   variantId: string;
+  variantLabel: string;
+  disabled: boolean;
   onChanged: () => void;
 }) {
   const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
   const [packagingType, setPackagingType] = useState<CatalogPackagingType>("closed_packaging");
   const [units, setUnits] = useState("1");
   const [soldOnlyComplete, setSoldOnlyComplete] = useState(false);
@@ -243,9 +284,7 @@ function AddCatalogPresentationForm({
     const result = await addCatalogPresentation(API_BASE, variantId, parsed.data);
     setSubmitting(false);
     if (result.ok) {
-      setPackagingType("closed_packaging");
-      setUnits("1");
-      setSoldOnlyComplete(false);
+      setOpen(false);
       onChanged();
       return;
     }
@@ -274,74 +313,123 @@ function AddCatalogPresentationForm({
     setUncertain(true);
   }
 
+  function openForm() {
+    setPackagingType("closed_packaging");
+    setUnits("1");
+    setSoldOnlyComplete(false);
+    setUnitsError(null);
+    setError(null);
+    setUncertain(false);
+    setOpen(true);
+  }
+
+  function closeForm() {
+    setOpen(false);
+    if (uncertain) {
+      onChanged();
+    }
+  }
+
   return (
-    <form
-      aria-label={`Agregar presentación para variante ${variantId}`}
-      noValidate
-      className="space-y-3 rounded-lg border border-dashed p-3"
-      onSubmit={handleSubmit}
-    >
-      {uncertain ? <CatalogUncertainResult /> : null}
-      {error ? <CatalogFormAlert message={error} /> : null}
-      <div className="space-y-4">
-        <div className="space-y-2">
-          <label htmlFor={packagingId} className={LABEL_CLASS}>
-            Tipo de presentación
-          </label>
-          <select
-            id={packagingId}
-            name="packagingType"
-            value={packagingType}
+    <>
+      <ModalTrigger
+        label="Agregar presentación"
+        icon={Plus}
+        disabled={disabled}
+        onClick={openForm}
+      />
+      <FormModal
+        open={open}
+        title="Agregar presentación"
+        description={variantLabel}
+        submitting={submitting}
+        onClose={closeForm}
+      >
+        <form
+          aria-label={`Agregar presentación para variante ${variantId}`}
+          noValidate
+          className="space-y-5"
+          onSubmit={handleSubmit}
+        >
+          {uncertain ? <CatalogUncertainResult /> : null}
+          {error ? <CatalogFormAlert message={error} /> : null}
+          <div className={FIELD_GRID_CLASS}>
+            <div className="space-y-2">
+              <label htmlFor={packagingId} className={FIELD_LABEL_CLASS}>
+                Tipo de presentación
+              </label>
+              <select
+                id={packagingId}
+                name="packagingType"
+                value={packagingType}
+                disabled={submitting}
+                onChange={(event) => setPackagingType(event.target.value as CatalogPackagingType)}
+                className={FIELD_INPUT_CLASS}
+              >
+                <option value="closed_packaging">Empaque cerrado</option>
+                <option value="loose_units">Unidades sueltas</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor={unitsId} className={FIELD_LABEL_CLASS}>
+                Unidades por presentación
+              </label>
+              <input
+                id={unitsId}
+                name="unitsPerPresentation"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={units}
+                disabled={submitting}
+                aria-invalid={unitsError ? "true" : undefined}
+                aria-describedby={unitsError ? `${unitsId}-error` : undefined}
+                onChange={(event) => setUnits(event.target.value)}
+                className={FIELD_INPUT_CLASS}
+              />
+              {unitsError ? (
+                <p id={`${unitsId}-error`} className="text-sm text-destructive">
+                  {unitsError}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          <SwitchField
+            id={soldOnlyId}
+            name="soldOnlyComplete"
+            label="Se vende completo"
+            description="Solo se ofrece la presentación entera."
+            checked={soldOnlyComplete}
             disabled={submitting}
-            onChange={(event) => setPackagingType(event.target.value as CatalogPackagingType)}
-            className={INPUT_CLASS}
-          >
-            <option value="closed_packaging">Empaque cerrado</option>
-            <option value="loose_units">Unidades sueltas</option>
-          </select>
-        </div>
-        <div className="space-y-2">
-          <label htmlFor={unitsId} className={LABEL_CLASS}>
-            Unidades por presentación
-          </label>
-          <input
-            id={unitsId}
-            name="unitsPerPresentation"
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            value={units}
-            disabled={submitting}
-            aria-invalid={unitsError ? "true" : undefined}
-            aria-describedby={unitsError ? `${unitsId}-error` : undefined}
-            onChange={(event) => setUnits(event.target.value)}
-            className={INPUT_CLASS}
+            onChange={(event) => setSoldOnlyComplete(event.target.checked)}
           />
-          {unitsError ? (
-            <p id={`${unitsId}-error`} className="text-sm text-destructive">
-              {unitsError}
-            </p>
-          ) : null}
-        </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <input
-          id={soldOnlyId}
-          name="soldOnlyComplete"
-          type="checkbox"
-          checked={soldOnlyComplete}
-          disabled={submitting}
-          onChange={(event) => setSoldOnlyComplete(event.target.checked)}
-          className="size-4 rounded border border-input accent-primary"
-        />
-        <label htmlFor={soldOnlyId} className={LABEL_CLASS}>
-          Se vende completo
-        </label>
-      </div>
-      <Button type="submit" variant="outline" size="sm" disabled={submitting}>
-        {submitting ? "Agregando…" : "Agregar presentación"}
-      </Button>
-    </form>
+          <FormModalActions
+            submitLabel="Agregar presentación"
+            pendingLabel="Agregando…"
+            submitting={submitting}
+            onCancel={closeForm}
+          />
+        </form>
+      </FormModal>
+    </>
+  );
+}
+
+function presentationLabel(presentation: CatalogPresentationResponse) {
+  const packaging =
+    presentation.packagingType === "closed_packaging" ? "Empaque cerrado" : "Unidades sueltas";
+  return `${packaging} · ${presentation.unitsPerPresentation} unidades`;
+}
+
+function PresentationAmount({ label, value }: { label: string; value: string }) {
+  return (
+    <p className="text-sm">
+      <span className="block text-xs text-muted-foreground">
+        {label}
+        <span className="sr-only">: </span>
+      </span>
+      <span className="font-medium text-foreground tabular-nums">{value}</span>
+    </p>
   );
 }
 
@@ -415,11 +503,7 @@ function PresentationPriceEditor({
     }
     setErrors({});
     setSubmitting(true);
-    const result = await updateCatalogPresentationPrices(
-      API_BASE,
-      presentation.id,
-      validated.data,
-    );
+    const result = await updateCatalogPresentationPrices(API_BASE, presentation.id, validated.data);
     setSubmitting(false);
     if (result.ok) {
       setEditing(false);
@@ -431,7 +515,10 @@ function PresentationPriceEditor({
       return;
     }
     if (result.failure.kind === "conflict") {
-      setErrors({ form: catalogArchivedConflictCopy(result.failure.message) ?? CATALOG_NEUTRAL_CONFLICT_MESSAGE });
+      setErrors({
+        form:
+          catalogArchivedConflictCopy(result.failure.message) ?? CATALOG_NEUTRAL_CONFLICT_MESSAGE,
+      });
       return;
     }
     if (result.failure.kind === "unauthenticated") {
@@ -445,86 +532,173 @@ function PresentationPriceEditor({
     setErrors({ form: "No pudimos guardar los precios. Intentá nuevamente." });
   }
 
-  if (!editing) {
-    return (
-      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={openEditor}>
-        Editar precios
-      </Button>
-    );
+  function closeEditor() {
+    setEditing(false);
+    setErrors({});
   }
 
   return (
-    <form noValidate aria-label="Editar precios" className="mt-3 space-y-3 border-t pt-3" onSubmit={handleSubmit}>
-      {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
-      <div className="space-y-4">
-        <div className="space-y-2">
-          <label htmlFor={`selling-${presentation.id}`} className={LABEL_CLASS}>
-            Precio de venta (Q)
-          </label>
-          <input
-            id={`selling-${presentation.id}`}
-            name="sellingPrice"
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
-            value={sellingInput}
-            disabled={locked}
-            aria-invalid={errors.selling ? "true" : undefined}
-            aria-describedby={errors.selling ? `selling-${presentation.id}-error` : undefined}
-            onChange={(event) => setSellingInput(event.target.value)}
-            className={INPUT_CLASS}
-          />
-          {errors.selling ? (
-            <p id={`selling-${presentation.id}-error`} className="text-sm text-destructive">
-              {errors.selling}
-            </p>
-          ) : null}
-        </div>
-        {canReadCosts ? (
-          <div className="space-y-2">
-            <label htmlFor={`cost-${presentation.id}`} className={LABEL_CLASS}>
-              Costo (Q)
-            </label>
-            <input
-              id={`cost-${presentation.id}`}
-              name="cost"
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              value={costInput}
-              disabled={locked}
-              aria-invalid={errors.cost ? "true" : undefined}
-              aria-describedby={errors.cost ? `cost-${presentation.id}-error` : undefined}
-              onChange={(event) => setCostInput(event.target.value)}
-              className={INPUT_CLASS}
-            />
-            {errors.cost ? (
-              <p id={`cost-${presentation.id}-error`} className="text-sm text-destructive">
-                {errors.cost}
-              </p>
+    <>
+      <ModalTrigger label="Editar precios" icon={Tag} disabled={disabled} onClick={openEditor} />
+      <FormModal
+        open={editing}
+        title="Editar precios"
+        description={presentationLabel(presentation)}
+        submitting={submitting}
+        onClose={closeEditor}
+      >
+        <form noValidate aria-label="Editar precios" className="space-y-5" onSubmit={handleSubmit}>
+          {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
+          <div className={FIELD_GRID_CLASS}>
+            <div className="space-y-2">
+              <label htmlFor={`selling-${presentation.id}`} className={FIELD_LABEL_CLASS}>
+                Precio de venta (Q)
+              </label>
+              <input
+                id={`selling-${presentation.id}`}
+                name="sellingPrice"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                value={sellingInput}
+                disabled={locked}
+                aria-invalid={errors.selling ? "true" : undefined}
+                aria-describedby={errors.selling ? `selling-${presentation.id}-error` : undefined}
+                onChange={(event) => setSellingInput(event.target.value)}
+                className={FIELD_INPUT_CLASS}
+              />
+              {errors.selling ? (
+                <p id={`selling-${presentation.id}-error`} className="text-sm text-destructive">
+                  {errors.selling}
+                </p>
+              ) : null}
+            </div>
+            {canReadCosts ? (
+              <div className="space-y-2">
+                <label htmlFor={`cost-${presentation.id}`} className={FIELD_LABEL_CLASS}>
+                  Costo (Q)
+                </label>
+                <input
+                  id={`cost-${presentation.id}`}
+                  name="cost"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={costInput}
+                  disabled={locked}
+                  aria-invalid={errors.cost ? "true" : undefined}
+                  aria-describedby={errors.cost ? `cost-${presentation.id}-error` : undefined}
+                  onChange={(event) => setCostInput(event.target.value)}
+                  className={FIELD_INPUT_CLASS}
+                />
+                {errors.cost ? (
+                  <p id={`cost-${presentation.id}-error`} className="text-sm text-destructive">
+                    {errors.cost}
+                  </p>
+                ) : null}
+              </div>
             ) : null}
           </div>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={locked}>
-          {submitting ? "Guardando…" : "Guardar precios"}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={submitting}
-          onClick={() => setEditing(false)}
-        >
-          Cancelar
-        </Button>
-      </div>
-    </form>
+          <FormModalActions
+            submitLabel="Guardar precios"
+            pendingLabel="Guardando…"
+            submitting={submitting}
+            disabled={disabled}
+            onCancel={closeEditor}
+          />
+        </form>
+      </FormModal>
+    </>
   );
 }
 
-export function CatalogVariantRow({
+function CatalogPresentationItem({
+  presentation,
+  variantArchived,
+  canManage,
+  canReadCosts,
+  disabled,
+  onChanged,
+  onNotFound,
+}: {
+  presentation: CatalogPresentationResponse;
+  variantArchived: boolean;
+  canManage: boolean;
+  canReadCosts: boolean;
+  disabled: boolean;
+  onChanged: () => void;
+  onNotFound: () => void;
+}) {
+  const cost = presentationCost(presentation, canReadCosts);
+  const archived = variantArchived || presentation.archivedAt !== null;
+  const editable = canManage && !archived;
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
+      <div className="min-w-0 flex-1 basis-56 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm font-medium">{presentationLabel(presentation)}</p>
+          {archived ? <StatusBadge tone="neutral">Presentación archivada</StatusBadge> : null}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Se vende completo: {presentation.soldOnlyComplete ? "Sí" : "No"}
+        </p>
+      </div>
+      <div className="flex gap-6">
+        <div className="w-32">
+          {presentation.sellingPriceCentavos === null ? (
+            <p className="text-sm text-muted-foreground">Sin precio de venta</p>
+          ) : (
+            <PresentationAmount
+              label="Precio de venta"
+              value={formatQuetzales(presentation.sellingPriceCentavos)}
+            />
+          )}
+        </div>
+        {cost !== undefined ? (
+          <div className="w-24">
+            {cost === null ? (
+              <p className="text-sm text-muted-foreground">Sin costo</p>
+            ) : (
+              <PresentationAmount label="Costo" value={formatQuetzales(cost)} />
+            )}
+          </div>
+        ) : null}
+      </div>
+      {canManage && !variantArchived ? (
+        <div className="flex items-center gap-1 sm:min-w-56 sm:justify-end">
+          {editable ? (
+            <>
+              <PresentationPriceEditor
+                presentation={presentation}
+                canReadCosts={canReadCosts}
+                disabled={disabled}
+                onChanged={onChanged}
+              />
+              <PresentationEditForm
+                presentation={presentation}
+                disabled={disabled}
+                onChanged={onChanged}
+                onNotFound={onNotFound}
+              />
+            </>
+          ) : null}
+          <CatalogArchiveAction
+            target="presentation"
+            id={presentation.id}
+            archived={presentation.archivedAt !== null}
+            disabled={disabled}
+            iconOnly
+            onChanged={onChanged}
+            onNotFound={onNotFound}
+          />
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+export function CatalogVariantCard({
   variant,
   productArchived,
   canManage,
@@ -542,129 +716,80 @@ export function CatalogVariantRow({
   onNotFound: () => void;
 }) {
   const attributes = [
-    variant.size ? `Talla: ${variant.size}` : null,
-    variant.color ? `Color: ${variant.color}` : null,
-    variant.design ? `Diseño: ${variant.design}` : null,
-    variant.material ? `Material: ${variant.material}` : null,
-  ].filter((item): item is string => item !== null);
+    { label: "Talla", value: variant.size },
+    { label: "Color", value: variant.color },
+    { label: "Diseño", value: variant.design },
+    { label: "Material", value: variant.material },
+  ].filter((item) => Boolean(item.value));
   const variantArchived = productArchived || variant.archivedAt !== null;
+  const variantLabel =
+    attributes.length > 0
+      ? attributes.map(({ label, value }) => `${label}: ${value}`).join(" · ")
+      : "Variante sin atributos";
+  const titleId = `variant-${variant.id}-title`;
 
   return (
-    <tr>
-      <th
-        scope="row"
-        className="min-w-56 px-3 py-3.5 text-left align-top font-medium text-foreground"
-      >
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <p id={`variant-${variant.id}-title`} className="font-semibold">
-              {attributes.length > 0 ? attributes.join(" · ") : "Variante sin atributos"}
-            </p>
-            {variantArchived ? (
-              <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-                Variante archivada
-              </span>
-            ) : null}
-          </div>
-          {canManage && !variantArchived ? (
-            <VariantAttributesForm
-              variant={variant}
-              disabled={disabled}
-              onChanged={onChanged}
-              onNotFound={onNotFound}
-            />
-          ) : null}
-          {canManage && !productArchived ? (
+    <article
+      aria-labelledby={titleId}
+      className="overflow-hidden rounded-xl border bg-card text-card-foreground"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 id={titleId} className="min-w-0 text-sm font-semibold break-words">
+            {variantLabel}
+          </h3>
+          {variantArchived ? <StatusBadge tone="neutral">Variante archivada</StatusBadge> : null}
+        </div>
+        {canManage && !productArchived ? (
+          <div className="flex items-center gap-1">
+            {variantArchived ? null : (
+              <>
+                <AddCatalogPresentationForm
+                  variantId={variant.id}
+                  variantLabel={variantLabel}
+                  disabled={disabled}
+                  onChanged={onChanged}
+                />
+                <VariantAttributesForm
+                  variant={variant}
+                  disabled={disabled}
+                  onChanged={onChanged}
+                  onNotFound={onNotFound}
+                />
+              </>
+            )}
             <CatalogArchiveAction
               target="variant"
               id={variant.id}
               archived={variant.archivedAt !== null}
               disabled={disabled}
+              iconOnly
               onChanged={onChanged}
               onNotFound={onNotFound}
             />
-          ) : null}
-        </div>
-      </th>
-      <DataTableCell className="min-w-80 align-top">
-        <div className="space-y-4">
-          {variant.presentations.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Esta variante todavía no tiene presentaciones.
-            </p>
-          ) : (
-            <ul className="space-y-3">
-              {variant.presentations.map((presentation) => {
-                const packagingLabel =
-                  presentation.packagingType === "closed_packaging"
-                    ? "Empaque cerrado"
-                    : "Unidades sueltas";
-                const cost = presentationCost(presentation, canReadCosts);
-                const presentationArchived = variantArchived || presentation.archivedAt !== null;
-                return (
-                  <li
-                    key={presentation.id}
-                    className="rounded-lg border bg-background px-3 py-3 text-sm"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-medium">
-                          {packagingLabel} · {presentation.unitsPerPresentation} unidades
-                        </p>
-                        {presentationArchived ? (
-                          <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-                            Presentación archivada
-                          </span>
-                        ) : null}
-                      </div>
-                      {canManage && !variantArchived ? (
-                        <CatalogArchiveAction
-                          target="presentation"
-                          id={presentation.id}
-                          archived={presentation.archivedAt !== null}
-                          disabled={disabled}
-                          onChanged={onChanged}
-                          onNotFound={onNotFound}
-                        />
-                      ) : null}
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-                      <p>Se vende completo: {presentation.soldOnlyComplete ? "Sí" : "No"}</p>
-                      {cost !== undefined ? (
-                        <p>{cost === null ? "Sin costo" : `Costo: ${formatQuetzales(cost)}`}</p>
-                      ) : null}
-                    </div>
-                    <p className="mt-1">
-                      {presentation.sellingPriceCentavos === null
-                        ? "Sin precio de venta"
-                        : `Precio de venta: ${formatQuetzales(presentation.sellingPriceCentavos)}`}
-                    </p>
-                    {canManage && !presentationArchived ? (
-                      <PresentationEditForm
-                        presentation={presentation}
-                        disabled={disabled}
-                        onChanged={onChanged}
-                        onNotFound={onNotFound}
-                      />
-                    ) : null}
-                    {canManage && !presentationArchived ? (
-                      <PresentationPriceEditor
-                        presentation={presentation}
-                        canReadCosts={canReadCosts}
-                        disabled={disabled}
-                        onChanged={onChanged}
-                      />
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {canManage && !variantArchived ? (
-            <AddCatalogPresentationForm variantId={variant.id} onChanged={onChanged} />
-          ) : null}
-        </div>
-      </DataTableCell>
-    </tr>
+          </div>
+        ) : null}
+      </div>
+      {variant.presentations.length === 0 ? (
+        <p className="px-4 py-6 text-sm text-muted-foreground">
+          Esta variante todavía no tiene presentaciones.
+        </p>
+      ) : (
+        <ul className="divide-y">
+          {variant.presentations.map((presentation) => (
+            <CatalogPresentationItem
+              key={presentation.id}
+              presentation={presentation}
+              variantArchived={variantArchived}
+              canManage={canManage}
+              canReadCosts={canReadCosts}
+              disabled={disabled}
+              onChanged={onChanged}
+              onNotFound={onNotFound}
+            />
+          ))}
+        </ul>
+      )}
+    </article>
   );
 }

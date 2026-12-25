@@ -56,7 +56,18 @@ async function openProductEditor(page: Page) {
 }
 
 function variantRow(page: Page, hasText: string) {
-  return page.getByRole("region", { name: "Variantes del producto" }).getByRole("row").filter({ hasText });
+  return page.getByRole("region", { name: "Variantes del producto" }).getByRole("article").filter({ hasText });
+}
+
+async function openAddVariant(page: Page) {
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Agregar variante" }).click();
+  return page.getByRole("dialog").getByRole("form", { name: "Agregar variante" });
+}
+
+async function openAddPresentation(page: Page, hasText: string) {
+  await variantRow(page, hasText).getByRole("button", { name: "Agregar presentación" }).click();
+  return page.getByRole("dialog").getByRole("form", { name: /^Agregar presentación para variante/ });
 }
 
 function seedVariantRow(page: Page) {
@@ -66,7 +77,7 @@ function seedVariantRow(page: Page) {
 async function openVariantEditor(page: Page) {
   const card = seedVariantRow(page);
   await card.getByRole("button", { name: "Editar variante" }).click();
-  return card.getByRole("form", { name: "Editar variante" });
+  return page.getByRole("dialog").getByRole("form", { name: "Editar variante" });
 }
 
 function seedPresentationItem(page: Page) {
@@ -76,7 +87,7 @@ function seedPresentationItem(page: Page) {
 async function openPresentationEditor(page: Page) {
   const item = seedPresentationItem(page);
   await item.getByRole("button", { name: "Editar presentación" }).click();
-  return item.getByRole("form", { name: "Editar presentación" });
+  return page.getByRole("dialog").getByRole("form", { name: "Editar presentación" });
 }
 
 type ArchiveTarget = "product" | "variant" | "presentation";
@@ -251,6 +262,7 @@ test("shows catalog navigation only for capabilities and keeps profile and sign-
   await expect(nav.getByRole("link", { name: "Catálogo" })).toHaveAttribute("href", "/catalogo");
   await expect(nav.getByRole("link", { name: "Inventario" })).toHaveAttribute("href", "/inventario");
   await expect(nav.getByRole("link", { name: "Clientes" })).toHaveAttribute("href", "/clientes");
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   await expect(page.getByRole("link", { name: "Mi perfil" })).toHaveAttribute("href", "/perfil");
   await expect(page.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
 });
@@ -260,6 +272,7 @@ test("hides catalog navigation for fulfillment and shows a clear denial on direc
 
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Navegación principal" });
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   await expect(page.getByRole("link", { name: "Mi perfil" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Catálogo" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Inventario" })).toHaveCount(0);
@@ -387,20 +400,22 @@ test("manages variants, presentations and prices with duplicate and validation f
   await expect(page.getByText("Costo: Q 3.00")).toBeVisible();
   await expect(page.getByText("Precio de venta: Q 5.00")).toBeVisible();
 
-  await page.getByLabel("Color").fill("Rojo");
-  await page.getByLabel("Talla").fill("#5");
-  await page.getByLabel("Diseño").fill("Liso");
-  await page.getByLabel("Material").fill("Látex");
+  await openAddVariant(page);
+  await page.getByRole("dialog").getByLabel("Color").fill("Rojo");
+  await page.getByRole("dialog").getByLabel("Talla").fill("#5");
+  await page.getByRole("dialog").getByLabel("Diseño").fill("Liso");
+  await page.getByRole("dialog").getByLabel("Material").fill("Látex");
   await page.getByRole("button", { name: "Agregar variante" }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: "Ya existe una variante con esa combinación para este producto." }),
   ).toBeVisible();
 
-  await page.getByLabel("Color").fill("Azul");
+  await page.getByRole("dialog").getByLabel("Color").fill("Azul");
   await page.getByRole("button", { name: "Agregar variante" }).click();
-  await expect(page.getByText("Azul")).toBeVisible();
+  await expect(variantRow(page, "Azul")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  const variantSections = variantRow(page, "Azul");
+  const variantSections = await openAddPresentation(page, "Azul");
   await variantSections.getByLabel("Unidades por presentación").fill("0");
   await variantSections.getByRole("button", { name: "Agregar presentación" }).click();
   await expect(variantSections.getByText("Ingresá una cantidad de unidades mayor a 0.")).toBeVisible();
@@ -411,9 +426,9 @@ test("manages variants, presentations and prices with duplicate and validation f
   const newPresentation = page.locator("li", { hasText: "Unidades sueltas" });
   await expect(newPresentation).toBeVisible();
   await newPresentation.getByRole("button", { name: "Editar precios" }).click();
-  await newPresentation.getByLabel("Precio de venta (Q)").fill("7.50");
-  await newPresentation.getByLabel("Costo (Q)").fill("4.25");
-  await newPresentation.getByRole("button", { name: "Guardar precios" }).click();
+  await page.getByLabel("Precio de venta (Q)").fill("7.50");
+  await page.getByLabel("Costo (Q)").fill("4.25");
+  await page.getByRole("button", { name: "Guardar precios" }).click();
   await expect(page.getByText("Precio de venta: Q 7.50")).toBeVisible();
   await expect(page.getByText("Costo: Q 4.25")).toBeVisible();
   expect(await patchBodies(page)).toContainEqual({
@@ -1003,7 +1018,8 @@ test("shows uncertain-result warnings on variant and presentation mutations", as
   });
 
   await page.goto("/catalogo/product-1");
-  await page.getByLabel("Color").fill("Verde");
+  await openAddVariant(page);
+  await page.getByRole("dialog").getByLabel("Color").fill("Verde");
   await page.getByRole("button", { name: "Agregar variante" }).click();
   const variantAlert = page
     .getByRole("alert")
@@ -1018,8 +1034,9 @@ test("shows uncertain-result warnings on variant and presentation mutations", as
   const greenVariant = variantRow(page, "Verde");
   await expect(greenVariant).toBeVisible();
 
-  await greenVariant.getByRole("button", { name: "Agregar presentación" }).click();
-  const presentationAlert = greenVariant
+  const presentationForm = await openAddPresentation(page, "Verde");
+  await presentationForm.getByRole("button", { name: "Agregar presentación" }).click();
+  const presentationAlert = presentationForm
     .getByRole("alert")
     .filter({ hasText: "No pudimos confirmar si se guardó; revisá el listado antes de reintentar." });
   await expect(presentationAlert).toBeVisible();
@@ -1027,9 +1044,9 @@ test("shows uncertain-result warnings on variant and presentation mutations", as
     presentationAlert.getByRole("link", { name: "Revisar el catálogo" }),
   ).toHaveAttribute("href", "/catalogo");
   await expect(
-    greenVariant.getByText("No pudimos guardar la presentación. Intentá nuevamente."),
+    presentationForm.getByText("No pudimos guardar la presentación. Intentá nuevamente."),
   ).toHaveCount(0);
-  await greenVariant.getByRole("button", { name: "Agregar presentación" }).click();
+  await presentationForm.getByRole("button", { name: "Agregar presentación" }).click();
   await expect(greenVariant.getByText("Empaque cerrado · 1 unidades")).toBeVisible();
 });
 
@@ -1060,7 +1077,8 @@ test("shows a saved notice with retry when a mutation refresh fails", async ({ p
 
   await page.goto("/catalogo/product-1");
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
-  await page.getByLabel("Color").fill("Azul");
+  await openAddVariant(page);
+  await page.getByRole("dialog").getByLabel("Color").fill("Azul");
   await page.getByRole("button", { name: "Agregar variante" }).click();
 
   const notice = page
@@ -1085,9 +1103,11 @@ test("keeps the newest product snapshot when refresh responses resolve out of or
   await page.goto("/catalogo/product-1");
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
 
-  await page.getByLabel("Color").fill("Azul");
+  await openAddVariant(page);
+  await page.getByRole("dialog").getByLabel("Color").fill("Azul");
   await page.getByRole("button", { name: "Agregar variante" }).click();
-  await page.getByLabel("Color").fill("Verde");
+  await openAddVariant(page);
+  await page.getByRole("dialog").getByLabel("Color").fill("Verde");
   await page.getByRole("button", { name: "Agregar variante" }).click();
 
   secondRefresh.resolve();
@@ -1117,7 +1137,8 @@ for (const scenario of [
 
     await page.goto("/catalogo/product-1");
     await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
-    await page.getByLabel("Color").fill("Azul");
+    await openAddVariant(page);
+    await page.getByRole("dialog").getByLabel("Color").fill("Azul");
     await page.getByRole("button", { name: "Agregar variante" }).click();
 
     await expect(page.getByText(scenario.message)).toBeVisible();
@@ -1134,7 +1155,8 @@ test("redirects to login when a mutation refresh session expires", async ({ page
 
   await page.goto("/catalogo/product-1");
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
-  await page.getByLabel("Color").fill("Azul");
+  await openAddVariant(page);
+  await page.getByRole("dialog").getByLabel("Color").fill("Azul");
   await page.getByRole("button", { name: "Agregar variante" }).click();
 
   await expect(page).toHaveURL(/\/login$/);
@@ -1198,10 +1220,10 @@ for (const target of ["product", "variant", "presentation"] as const) {
 
     if (target === "product") {
       await expect(page.getByRole("button", { name: "Editar producto" })).toHaveCount(0);
-      await expect(page.getByRole("form", { name: "Agregar variante" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
       await expect(
-        page.getByRole("form", { name: "Agregar presentación para variante variant-1" }),
+        page.getByRole("button", { name: "Agregar presentación" }),
       ).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
@@ -1209,7 +1231,7 @@ for (const target of ["product", "variant", "presentation"] as const) {
       await expect(page.getByText("Presentación archivada", { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
       await expect(
-        page.getByRole("form", { name: "Agregar presentación para variante variant-1" }),
+        page.getByRole("button", { name: "Agregar presentación" }),
       ).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
@@ -1219,7 +1241,7 @@ for (const target of ["product", "variant", "presentation"] as const) {
       await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar variante" })).toBeVisible();
       await expect(
-        page.getByRole("form", { name: "Agregar presentación para variante variant-1" }),
+        page.getByRole("button", { name: "Agregar presentación" }),
       ).toBeVisible();
     }
 
@@ -1453,7 +1475,7 @@ test("maps archived, duplicate and neutral conflicts on creation forms", async (
   });
 
   await page.goto("/catalogo/product-1");
-  const addVariant = page.getByRole("form", { name: "Agregar variante" });
+  const addVariant = await openAddVariant(page);
   await addVariant.getByLabel("Color").fill("Verde");
   await addVariant.getByRole("button", { name: "Agregar variante" }).click();
   await expect(
@@ -1474,9 +1496,9 @@ test("maps archived, duplicate and neutral conflicts on creation forms", async (
       .filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
   ).toBeVisible();
 
-  const addPresentation = page.getByRole("form", {
-    name: "Agregar presentación para variante variant-1",
-  });
+  await addVariant.getByRole("button", { name: "Cancelar" }).click();
+
+  const addPresentation = await openAddPresentation(page, "Talla: #5");
   await addPresentation.getByRole("button", { name: "Agregar presentación" }).click();
   await expect(
     addPresentation
@@ -1811,4 +1833,59 @@ test("retries a failed catalog page with the same cursor", async ({ page }) => {
   expect(new URL(requests[1]?.url ?? "").searchParams.get("after")).toBe("product-20");
   expect(new URL(requests[2]?.url ?? "").searchParams.get("after")).toBe("product-20");
   expect(new URL(requests[2]?.url ?? "").searchParams.get("limit")).toBe("21");
+});
+
+test("opens detail edits in modals that keep the draft on outside clicks and restore focus", async ({ page }) => {
+  const api = await openCatalogApi(page, { profile: ADMIN });
+  await page.goto("/catalogo/product-1");
+  const trigger = page.getByRole("button", { name: "Agregar variante" });
+  await expect(trigger).toBeVisible();
+  await expect(page.getByRole("form")).toHaveCount(0);
+
+  const form = await openAddVariant(page);
+  await form.getByLabel("Color").fill("Azul");
+  await page.mouse.click(5, 5);
+  await expect(form.getByLabel("Color")).toHaveValue("Azul");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await openAddVariant(page);
+  await expect(form.getByLabel("Color")).toHaveValue("");
+  await page.getByRole("button", { name: "Cerrar" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await api.fetchLog()).filter((entry) => entry.method !== "GET")).toHaveLength(0);
+});
+
+test("reloads the product when an uncertain variant creation is dismissed", async ({ page }) => {
+  const api = await openCatalogApi(page, {
+    profile: ADMIN,
+    failures: { variantFailures: [503] },
+  });
+  await page.goto("/catalogo/product-1");
+  const form = await openAddVariant(page);
+  await form.getByLabel("Color").fill("Azul");
+  await form.getByRole("button", { name: "Agregar variante" }).click();
+  await expect(form.getByRole("alert")).toBeVisible();
+  const reads = async () =>
+    (await api.fetchLog()).filter(
+      (entry) => entry.method === "GET" && entry.url.endsWith("/products/product-1"),
+    ).length;
+  const before = await reads();
+  await form.getByRole("button", { name: "Cancelar" }).click();
+  await expect.poll(reads).toBe(before + 1);
+});
+
+test("keeps the product detail within a phone viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCatalogApi(page, { profile: ADMIN });
+  await page.goto("/catalogo/product-1");
+  await expect(seedPresentationItem(page)).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+  await openVariantEditor(page);
+  const box = (await page.getByRole("dialog").boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
 });
