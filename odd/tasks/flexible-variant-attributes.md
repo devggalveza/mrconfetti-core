@@ -1,6 +1,6 @@
 # Feature: Flexible variant attributes
 
-Branch: `style/manager-sidebar-notion` · Base: `d0a43c4` · Status: implemented and verified
+Branch: `style/manager-sidebar-notion` · Base: `d0a43c4` · Status: implemented, independently verified; native review blocked by candidate context budget
 Scope: catálogo, inventario y pantallas del Manager ya autorizadas para esas APIs.
 
 ## Specs
@@ -41,3 +41,4 @@ Scope: catálogo, inventario y pantallas del Manager ya autorizadas para esas AP
 - **L6.** T3 `9388637` updated Manager catalog creation/detail and inventory UI for draft attributes, dynamic variant modals, attribute management modals, dynamic cards/labels and the search placeholder «Buscar producto o atributo». Manager types, build and lint passed.
 - **L7.** T4a `3ab430f` added E2E mocks/specs covering flexible attributes and updated existing catalog/inventory specs; full Playwright suite: 302/302 passed. T4 docs updated `docs/planificacion/02-inventario.md`, `docs/planificacion/04-arquitectura.md`, `docs/planificacion/07-historial-preguntas.md` (P114), `docs/planificacion/09-persistencia.md`, `docs/planificacion/10-acceso-interno.md`, `AGENTS.md`, `apps/manager/DESIGN.md` and this log; the docs commit follows `3ab430f`. The worktree branch accumulates large slices beyond the ~400-line review boundary, so delivery/review should keep the slice boundary explicit.
 - **L8.** Docs commit `93d2d3e`; full verification: `bun run lint` passed, `bun run check-types` passed (7/7 packages), `bun run openapi:verify` passed, Manager build passed, `bun run test` initially caught `orders-schema.test.ts` using old columns and after `7f5148c` passed 45 files / 526 tests, and Playwright passed 302 tests. The feature branch is ready for explicit delivery/review decisions; no push, PR or merge was performed.
+- **L9.** Independent verifier (`gentle-ai-verify`) reported PASS for S1-S8 with no blocking findings; it re-ran OpenAPI verify, lint, 526 workspace tests, focused flexible-attributes e2e (4 passed) and 170 relevant catalog/inventory e2e tests. Documentation nits fixed in `4de56c7`. Native `gentle_review_run` on base `d0a43c4` with `escalate` item 1 was blocked with `lens_context_budget_exceeded` before `review.start`; no review authority or lineage was created. The provider requires smaller review candidates (per work-unit commit) for native review; no push, PR or merge was performed.
