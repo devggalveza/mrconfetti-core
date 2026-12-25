@@ -68,6 +68,17 @@ async function openStepsToPreview(page: Page, name: string) {
   await page.getByRole("button", { name: "Siguiente" }).click();
 }
 
+async function addDraftAttribute(page: Page, name: string) {
+  await page
+    .getByRole("region", { name: "Atributos de variante" })
+    .getByRole("button", { name: "Agregar atributo" })
+    .click();
+  const form = page.getByRole("form", { name: "Agregar atributo" });
+  await form.getByLabel("Nombre del atributo").fill(name);
+  await form.getByRole("button", { name: "Agregar atributo" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
 test("renders a centered three-step form with a vertical name field and a floating action bar", async ({
   page,
 }) => {
@@ -149,12 +160,32 @@ test("builds variants in a table draft, edits, removes and preserves them across
   await expect(page.getByText("02/03")).toBeVisible();
 
   const variants = page.getByRole("region", { name: "Variantes del producto" });
+  const attributes = page.getByRole("region", { name: "Atributos de variante" });
+  await expect(attributes.getByRole("heading", { name: "Atributos de variante" })).toBeVisible();
+  await expect(
+    attributes.getByText("Definí qué atributos describen las variantes del producto."),
+  ).toBeVisible();
+  await expect(
+    attributes.getByText(
+      "Todavía no definiste atributos de variante; las variantes pueden quedar sin atributos.",
+    ),
+  ).toBeVisible();
   await expect(variants).toBeVisible();
   await expect(variants.getByRole("columnheader", { name: "Variante" })).toBeVisible();
-  await expect(variants.getByRole("columnheader", { name: "Talla" })).toBeVisible();
+  await expect(variants.getByRole("columnheader", { name: "Acciones" })).toBeVisible();
   await expect(variants.getByText("Sin variantes")).toBeVisible();
   expect(createPosts(await api.fetchLog())).toHaveLength(0);
   expect(api.products).toHaveLength(1);
+
+  await addDraftAttribute(page, "Talla");
+  await addDraftAttribute(page, "Color");
+  await addDraftAttribute(page, "Diseño");
+  await addDraftAttribute(page, "Material");
+  const definedAttributes = page.getByRole("list", { name: "Atributos de variante definidos" });
+  for (const name of ["Talla", "Color", "Diseño", "Material"]) {
+    await expect(definedAttributes.getByRole("button", { name: `Renombrar atributo ${name}` })).toBeVisible();
+    await expect(definedAttributes.getByRole("button", { name: `Quitar atributo ${name}` })).toBeVisible();
+  }
 
   await page.getByRole("button", { name: "Nuevo" }).click();
   const addVariant = page.getByRole("form", { name: "Agregar variante" });
@@ -216,7 +247,7 @@ test("builds variants in a table draft, edits, removes and preserves them across
   const preview = page.getByRole("region", { name: "Vista previa del producto" });
   const previewRow = preview.getByRole("row").filter({ hasText: "Color: Azul" });
   await expect(previewRow).toBeVisible();
-  await expect(previewRow.getByText("M", { exact: true })).toBeVisible();
+  await expect(previewRow).toContainText("Talla: M · Color: Azul · Diseño: Estrellas · Material: Algodón");
   await expect(page.getByRole("button", { name: "Anterior" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Guardar" })).toBeVisible();
   expect(createPosts(await api.fetchLog())).toHaveLength(0);
@@ -256,11 +287,36 @@ test("builds variants in a table draft, edits, removes and preserves them across
   expect(posts[0]?.body).toBe(
     JSON.stringify({
       name: "Inflador",
-      variants: [{ size: "M", color: "Azul", design: "Estrellas", material: "Algodón" }],
+      variantAttributes: [
+        { name: "Talla" },
+        { name: "Color" },
+        { name: "Diseño" },
+        { name: "Material" },
+      ],
+      variants: [
+        {
+          attributes: [
+            { attributeName: "Talla", value: "M" },
+            { attributeName: "Color", value: "Azul" },
+            { attributeName: "Diseño", value: "Estrellas" },
+            { attributeName: "Material", value: "Algodón" },
+          ],
+        },
+      ],
     }),
   );
-  expect(api.products.find((product) => product.name === "Inflador")?.variants).toMatchObject([
-    { size: "M", color: "Azul", design: "Estrellas", material: "Algodón" },
+  const created = api.products.find((product) => product.name === "Inflador");
+  expect(created?.variantAttributes.map((attribute) => attribute.name)).toEqual([
+    "Talla",
+    "Color",
+    "Diseño",
+    "Material",
+  ]);
+  expect(created?.variants[0]?.attributes.map((entry) => entry.value)).toEqual([
+    "M",
+    "Azul",
+    "Estrellas",
+    "Algodón",
   ]);
 });
 
@@ -271,6 +327,8 @@ test("creates and edits draft variants in a modal that discards changes on cance
   await page.goto("/catalogo/nuevo");
   await page.getByLabel("Nombre").fill("Inflador");
   await page.getByRole("button", { name: "Siguiente" }).click();
+  await addDraftAttribute(page, "Talla");
+  await addDraftAttribute(page, "Color");
 
   const variants = page.getByRole("region", { name: "Variantes del producto" });
   const openNew = page.getByRole("button", { name: "Nuevo" });
@@ -353,6 +411,8 @@ test("keeps the preview and draft when the final save is invalid or a duplicate 
   await page.goto("/catalogo/nuevo");
   await page.getByLabel("Nombre").fill("Rechazado");
   await page.getByRole("button", { name: "Siguiente" }).click();
+  await addDraftAttribute(page, "Talla");
+  await addDraftAttribute(page, "Color");
   await page.getByRole("button", { name: "Nuevo" }).click();
   const addVariant = page.getByRole("form", { name: "Agregar variante" });
   await addVariant.getByLabel("Talla").fill("M");
@@ -393,8 +453,11 @@ test("keeps the preview and draft when the final save is invalid or a duplicate 
   await expect(page).toHaveURL(/\/catalogo\/product-\d+$/);
   await expect(page.getByRole("heading", { level: 1, name: "Rechazado" })).toBeVisible();
   expect(createPosts(await api.fetchLog())).toHaveLength(3);
-  expect(api.products.find((product) => product.name === "Rechazado")?.variants).toMatchObject([
-    { color: "Rojo" },
+  const rejected = api.products.find((product) => product.name === "Rechazado");
+  expect(rejected?.variants).toHaveLength(1);
+  expect(rejected?.variants[0]?.attributes.map((entry) => entry.value)).toEqual([
+    "M",
+    "Rojo",
   ]);
 });
 
@@ -568,10 +631,10 @@ test("keeps archived variant and presentation states read-only with unarchive ac
   product.variants.push({
     id: "variant-2",
     productId: "product-1",
-    size: "M",
-    color: "Verde",
-    design: null,
-    material: null,
+    attributes: [
+      { attributeId: "attribute-1", value: "M" },
+      { attributeId: "attribute-2", value: "Verde" },
+    ],
     archivedAt: 1500,
     createdAt: 1400,
     updatedAt: 1400,

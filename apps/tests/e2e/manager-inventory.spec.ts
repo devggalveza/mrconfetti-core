@@ -53,12 +53,17 @@ function presentationProduct(
   name: string,
   archived: { product?: number; variant?: number; presentation?: number } = {},
   createdAt = 1200,
+  variantAttributes: Array<{ name: string; value?: string }> = [],
 ) {
   const productId = `product-${presentationId}`;
   const variantId = `variant-${presentationId}`;
   return {
     id: productId,
     name,
+    variantAttributes: variantAttributes.map((attribute, index) => ({
+      id: `attribute-${presentationId}-${index + 1}`,
+      name: attribute.name,
+    })),
     archivedAt: archived.product ?? null,
     createdAt: 1000,
     updatedAt: 1000,
@@ -66,10 +71,16 @@ function presentationProduct(
       {
         id: variantId,
         productId,
-        size: null,
-        color: null,
-        design: null,
-        material: null,
+        attributes: variantAttributes.flatMap((attribute, index) =>
+          attribute.value === undefined
+            ? []
+            : [
+                {
+                  attributeId: `attribute-${presentationId}-${index + 1}`,
+                  value: attribute.value,
+                },
+              ],
+        ),
         archivedAt: archived.variant ?? null,
         createdAt: 1100,
         updatedAt: 1100,
@@ -362,7 +373,7 @@ test("searches inventory presentations, validates the query and shows filtered e
   expect(initialUrl.searchParams.has("query")).toBe(false);
   expect(initialUrl.searchParams.has("includeArchived")).toBe(false);
 
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("serpentina");
+  await page.getByLabel("Buscar producto o atributo").fill("serpentina");
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
@@ -373,7 +384,7 @@ test("searches inventory presentations, validates the query and shows filtered e
   await expect(page).toHaveURL(/\/inventario\?q=serpentina$/);
 
   const beforeInvalid = (await inventoryListRequests(page)).length;
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("x".repeat(101));
+  await page.getByLabel("Buscar producto o atributo").fill("x".repeat(101));
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(
     page
@@ -383,7 +394,7 @@ test("searches inventory presentations, validates the query and shows filtered e
   await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
   expect((await inventoryListRequests(page)).length).toBe(beforeInvalid);
 
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("No existe");
+  await page.getByLabel("Buscar producto o atributo").fill("No existe");
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByText("No encontramos presentaciones con esos criterios.")).toBeVisible();
   expect(api.products).toHaveLength(3);
@@ -485,7 +496,7 @@ test("ignores a stale inventory page after a newer search", async ({ page }) => 
   await page.getByRole("button", { name: "Cargar más" }).click();
   await expect.poll(async () => (await inventoryListRequests(page)).length).toBe(2);
 
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("Producto 21");
+  await page.getByLabel("Buscar producto o atributo").fill("Producto 21");
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeVisible();
 
@@ -1521,12 +1532,12 @@ function searchProducts() {
 }
 
 async function expectFilters(page: Page, query: string, archived: boolean) {
-  await expect(page.getByLabel("Buscar nombre, color o tamaño")).toHaveValue(query);
+  await expect(page.getByLabel("Buscar producto o atributo")).toHaveValue(query);
   await expect(page.getByLabel("Mostrar archivados")).toBeChecked({ checked: archived });
 }
 
 async function searchArchivedSerpentinas(page: Page) {
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("serpentina");
+  await page.getByLabel("Buscar producto o atributo").fill("serpentina");
   await page.getByLabel("Mostrar archivados").check();
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByRole("link", { name: "Serpentina archivada" })).toBeVisible();
@@ -1636,11 +1647,11 @@ test("announces loading, counts and no results in one persistent line", async ({
   await page.getByRole("button", { name: "Cargar más" }).click();
   await expect(status).toHaveText("21 presentaciones");
 
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("Producto 21");
+  await page.getByLabel("Buscar producto o atributo").fill("Producto 21");
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(status).toHaveText("1 presentación");
 
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("No existe");
+  await page.getByLabel("Buscar producto o atributo").fill("No existe");
   await page.getByRole("button", { name: "Buscar" }).click();
   await expect(status).toHaveText("No encontramos presentaciones con esos criterios.");
   await expect(page.getByText("No encontramos presentaciones con esos criterios.")).toHaveCount(1);
@@ -1656,7 +1667,7 @@ test("keeps the search field in place in every list phase", async ({ page }) => 
   });
 
   await page.goto("/inventario");
-  const search = page.getByLabel("Buscar nombre, color o tamaño");
+  const search = page.getByLabel("Buscar producto o atributo");
   const top = async () => (await search.boundingBox())?.y;
   await expect(page.getByRole("status")).toHaveText("Cargando inventario…");
   const loading = await top();
@@ -1734,4 +1745,49 @@ test("keeps focus on a live element when retrying the list", async ({ page }) =>
   retried.resolve();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
   await expect(page.getByRole("status")).toBeFocused();
+});
+
+test("searches and labels inventory presentations with custom attribute values", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: SALES,
+    products: [
+      presentationProduct("presentation-1", "Torta dulce", {}, 1000, [
+        { name: "Sabor", value: "Chocolate" },
+        { name: "Cobertura", value: "Belga" },
+      ]),
+      presentationProduct("presentation-2", "Ramo primaveral", {}, 1100, [
+        { name: "Flor", value: "Tulipán" },
+        { name: "Color", value: "Amarillo" },
+      ]),
+      presentationProduct("presentation-3", "Caja sin atributos", {}, 1200, []),
+    ],
+  });
+
+  await page.goto("/inventario");
+  await expect(page.getByRole("link", { name: "Torta dulce" })).toBeVisible();
+  await expect(page.getByText("Sabor: Chocolate · Cobertura: Belga")).toBeVisible();
+  await expect(page.getByText("Flor: Tulipán · Color: Amarillo")).toBeVisible();
+  await expect(page.getByText("Variante sin atributos")).toBeVisible();
+
+  const search = page.getByLabel("Buscar producto o atributo");
+  await search.fill("chocolate");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page.getByRole("link", { name: "Torta dulce" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ramo primaveral" })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/inventario\?q=chocolate$/);
+
+  await search.fill("tulipan");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page.getByRole("link", { name: "Ramo primaveral" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Torta dulce" })).toHaveCount(0);
+
+  await search.fill("amarillo tulipan");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page.getByRole("link", { name: "Ramo primaveral" })).toBeVisible();
+
+  await search.fill("chocolate tulipan");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(
+    page.getByText("No encontramos presentaciones con esos criterios."),
+  ).toBeVisible();
 });
