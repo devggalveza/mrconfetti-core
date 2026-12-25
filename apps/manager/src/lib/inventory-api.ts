@@ -9,6 +9,7 @@ import {
   InventoryPresentationParamsSchema,
   InventoryStockListResponseSchema,
   InventoryStockResponseSchema,
+  InventoryVariantAttributeSchema,
   ListInventoryMovementsQuerySchema,
   ListInventoryQuerySchema,
   RecordInventoryMovementBodySchema,
@@ -21,6 +22,7 @@ import {
   type InventoryPackagingType,
   type InventoryStockListResponse,
   type InventoryStockResponse,
+  type InventoryVariantAttribute,
   type ListInventoryMovementsQuery,
   type ListInventoryQuery,
   type RecordInventoryMovementBody,
@@ -38,6 +40,7 @@ export {
   InventoryPresentationParamsSchema,
   InventoryStockListResponseSchema,
   InventoryStockResponseSchema,
+  InventoryVariantAttributeSchema,
   ListInventoryMovementsQuerySchema,
   ListInventoryQuerySchema,
   RecordInventoryMovementBodySchema,
@@ -52,6 +55,7 @@ export type {
   InventoryPackagingType,
   InventoryStockListResponse,
   InventoryStockResponse,
+  InventoryVariantAttribute,
   ListInventoryMovementsQuery,
   ListInventoryQuery,
   RecordInventoryMovementBody,
@@ -242,17 +246,9 @@ export function parseQuantityInput(value: string): number | null {
 }
 
 export function variantLabel(variant: {
-  size: string | null;
-  color: string | null;
-  design: string | null;
-  material: string | null;
+  variantAttributes: InventoryVariantAttribute[];
 }): string {
-  const attributes = [
-    variant.size ? `Talla: ${variant.size}` : null,
-    variant.color ? `Color: ${variant.color}` : null,
-    variant.design ? `Diseño: ${variant.design}` : null,
-    variant.material ? `Material: ${variant.material}` : null,
-  ].filter((item): item is string => item !== null);
+  const attributes = variant.variantAttributes.map(({ name, value }) => `${name}: ${value}`);
   return attributes.length > 0 ? attributes.join(" · ") : "Variante sin atributos";
 }
 

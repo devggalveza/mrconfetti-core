@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { CatalogArchiveAction } from "@/components/catalog-archive-action";
 import { ProductNameForm } from "@/components/catalog-edit-forms";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
+import { ProductVariantAttributesSection } from "@/components/catalog-variant-attributes";
 import { AddCatalogVariantForm, CatalogVariantCard } from "@/components/catalog-variant-management";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
@@ -217,6 +218,15 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
               Este producto está archivado y es de solo lectura.
             </p>
           ) : null}
+          <ProductVariantAttributesSection
+            productId={state.product.id}
+            attributes={state.product.variantAttributes}
+            canManage={canManage}
+            archived={state.product.archivedAt !== null}
+            disabled={refreshState !== "idle"}
+            onChanged={reloadProduct}
+            onNotFound={handleNotFound}
+          />
           <section aria-label="Variantes del producto" className="space-y-5 border-t pt-8">
             <FormSectionHeader
               title="Variantes"
@@ -230,7 +240,12 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
               )}`}
               actions={
                 canManage && state.product.archivedAt === null ? (
-                  <AddCatalogVariantForm productId={state.product.id} onChanged={reloadProduct} />
+                  <AddCatalogVariantForm
+                    productId={state.product.id}
+                    variantAttributes={state.product.variantAttributes}
+                    onChanged={reloadProduct}
+                    onNotFound={handleNotFound}
+                  />
                 ) : undefined
               }
             />
@@ -244,6 +259,7 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
                   <CatalogVariantCard
                     key={variant.id}
                     variant={variant}
+                    variantAttributes={state.product.variantAttributes}
                     productArchived={state.product.archivedAt !== null}
                     canManage={canManage}
                     canReadCosts={canReadCosts}

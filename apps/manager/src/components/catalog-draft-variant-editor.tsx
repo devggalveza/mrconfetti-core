@@ -1,76 +1,62 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
+import type { DraftVariantAttribute } from "@/components/catalog-draft-attributes";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { FIELD_GRID_CLASS, FIELD_INPUT_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/field";
 import { FormModal, FormModalActions } from "@/components/ui/modal";
-import { AddCatalogVariantBodySchema, type AddCatalogVariantBody } from "@/lib/catalog-api";
+import {
+  CreateCatalogProductVariantBodySchema,
+  type CreateCatalogProductVariantBody,
+} from "@/lib/catalog-api";
 
-export type DraftVariantValues = {
-  size: string;
-  color: string;
-  design: string;
-  material: string;
-};
+export type DraftVariantValues = Record<string, string>;
 
-export const EMPTY_DRAFT_VARIANT: DraftVariantValues = {
-  size: "",
-  color: "",
-  design: "",
-  material: "",
-};
-
-export function draftVariantValues(body: AddCatalogVariantBody): DraftVariantValues {
-  return {
-    size: body.size ?? "",
-    color: body.color ?? "",
-    design: body.design ?? "",
-    material: body.material ?? "",
-  };
-}
-
-export function compactDraftVariant(body: AddCatalogVariantBody): AddCatalogVariantBody {
-  const compact: AddCatalogVariantBody = {};
-  if (body.size !== undefined) {
-    compact.size = body.size;
-  }
-  if (body.color !== undefined) {
-    compact.color = body.color;
-  }
-  if (body.design !== undefined) {
-    compact.design = body.design;
-  }
-  if (body.material !== undefined) {
-    compact.material = body.material;
+export function compactDraftVariantValues(
+  attributes: DraftVariantAttribute[],
+  values: DraftVariantValues,
+): DraftVariantValues {
+  const compact: DraftVariantValues = {};
+  for (const attribute of attributes) {
+    const trimmed = (values[attribute.id] ?? "").trim();
+    if (trimmed.length > 0) {
+      compact[attribute.id] = trimmed;
+    }
   }
   return compact;
 }
 
-function optionalAttribute(value: string): string | undefined {
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+export function draftVariantBody(
+  attributes: DraftVariantAttribute[],
+  values: DraftVariantValues,
+): CreateCatalogProductVariantBody {
+  const entries = attributes.flatMap((attribute) => {
+    const value = (values[attribute.id] ?? "").trim();
+    return value.length > 0 ? [{ attributeName: attribute.name, value }] : [];
+  });
+  return entries.length > 0 ? { attributes: entries } : {};
 }
 
-function parseValues(values: DraftVariantValues): AddCatalogVariantBody | null {
-  const parsed = AddCatalogVariantBodySchema.safeParse({
-    size: optionalAttribute(values.size),
-    color: optionalAttribute(values.color),
-    design: optionalAttribute(values.design),
-    material: optionalAttribute(values.material),
+export function draftVariantSummary(
+  attributes: DraftVariantAttribute[],
+  values: DraftVariantValues,
+): string {
+  const parts = attributes.flatMap((attribute) => {
+    const value = (values[attribute.id] ?? "").trim();
+    return value.length > 0 ? [`${attribute.name}: ${value}`] : [];
   });
-  if (!parsed.success) {
-    return null;
-  }
-  return compactDraftVariant(parsed.data);
+  return parts.length > 0 ? parts.join(" · ") : "Variante sin atributos";
 }
 
 export function DraftVariantEditor({
   mode,
+  attributes,
   initialValues,
   onSave,
   onCancel,
 }: {
   mode: "add" | "edit";
+  attributes: DraftVariantAttribute[];
   initialValues: DraftVariantValues;
-  onSave: (body: AddCatalogVariantBody) => void;
+  onSave: (values: DraftVariantValues) => void;
   onCancel: () => void;
 }) {
   const [values, setValues] = useState<DraftVariantValues>(initialValues);
@@ -78,8 +64,8 @@ export function DraftVariantEditor({
   const isAdd = mode === "add";
   const prefix = isAdd ? "draft-variant-new" : "draft-variant-edit";
 
-  function updateField(field: keyof DraftVariantValues, value: string) {
-    setValues((current) => ({ ...current, [field]: value }));
+  function updateField(attributeId: string, value: string) {
+    setValues((current) => ({ ...current, [attributeId]: value }));
     if (error !== null) {
       setError(null);
     }
@@ -93,19 +79,25 @@ export function DraftVariantEditor({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const body = parseValues(values);
-    if (body === null) {
+    const parsed = CreateCatalogProductVariantBodySchema.safeParse(
+      draftVariantBody(attributes, values),
+    );
+    if (!parsed.success) {
       setError("Revisá los datos de la variante.");
       return;
     }
-    onSave(body);
+    onSave(compactDraftVariantValues(attributes, values));
   }
 
   return (
     <FormModal
       open
       title={isAdd ? "Nueva variante" : "Editar variante"}
-      description="Completá solo los datos que diferencian esta variante."
+      description={
+        attributes.length === 0
+          ? "Todavía no hay atributos de variante; la variante se guardará sin atributos."
+          : "Completá solo los datos que diferencian esta variante."
+      }
       onClose={onCancel}
     >
       <form
@@ -116,64 +108,29 @@ export function DraftVariantEditor({
         onSubmit={handleSubmit}
       >
         {error ? <CatalogFormAlert message={error} /> : null}
-        <div className={FIELD_GRID_CLASS}>
-          <div className="space-y-2">
-            <label htmlFor={`${prefix}-size`} className={FIELD_LABEL_CLASS}>
-              Talla
-            </label>
-            <input
-              id={`${prefix}-size`}
-              name="size"
-              type="text"
-              autoComplete="off"
-              value={values.size}
-              onChange={(event) => updateField("size", event.target.value)}
-              className={FIELD_INPUT_CLASS}
-            />
+        {attributes.length > 0 ? (
+          <div className={FIELD_GRID_CLASS}>
+            {attributes.map((attribute) => {
+              const inputId = `${prefix}-attribute-${attribute.id}`;
+              return (
+                <div key={attribute.id} className="space-y-2">
+                  <label htmlFor={inputId} className={FIELD_LABEL_CLASS}>
+                    {attribute.name}
+                  </label>
+                  <input
+                    id={inputId}
+                    name={`attribute-${attribute.id}`}
+                    type="text"
+                    autoComplete="off"
+                    value={values[attribute.id] ?? ""}
+                    onChange={(event) => updateField(attribute.id, event.target.value)}
+                    className={FIELD_INPUT_CLASS}
+                  />
+                </div>
+              );
+            })}
           </div>
-          <div className="space-y-2">
-            <label htmlFor={`${prefix}-color`} className={FIELD_LABEL_CLASS}>
-              Color
-            </label>
-            <input
-              id={`${prefix}-color`}
-              name="color"
-              type="text"
-              autoComplete="off"
-              value={values.color}
-              onChange={(event) => updateField("color", event.target.value)}
-              className={FIELD_INPUT_CLASS}
-            />
-          </div>
-          <div className="space-y-2">
-            <label htmlFor={`${prefix}-design`} className={FIELD_LABEL_CLASS}>
-              Diseño
-            </label>
-            <input
-              id={`${prefix}-design`}
-              name="design"
-              type="text"
-              autoComplete="off"
-              value={values.design}
-              onChange={(event) => updateField("design", event.target.value)}
-              className={FIELD_INPUT_CLASS}
-            />
-          </div>
-          <div className="space-y-2">
-            <label htmlFor={`${prefix}-material`} className={FIELD_LABEL_CLASS}>
-              Material
-            </label>
-            <input
-              id={`${prefix}-material`}
-              name="material"
-              type="text"
-              autoComplete="off"
-              value={values.material}
-              onChange={(event) => updateField("material", event.target.value)}
-              className={FIELD_INPUT_CLASS}
-            />
-          </div>
-        </div>
+        ) : null}
         <FormModalActions
           submitLabel={isAdd ? "Agregar variante" : "Guardar variante"}
           onCancel={onCancel}

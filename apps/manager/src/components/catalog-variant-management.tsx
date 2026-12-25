@@ -15,6 +15,8 @@ import { FormModal, FormModalActions, ModalTrigger } from "@/components/ui/modal
 import {
   AddCatalogPresentationBodySchema,
   AddCatalogVariantBodySchema,
+  CATALOG_ATTRIBUTE_NOT_FOUND_COPY,
+  CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE,
   CATALOG_DUPLICATE_PRESENTATION_MESSAGE,
   CATALOG_DUPLICATE_VARIANT_MESSAGE,
   CATALOG_NEUTRAL_CONFLICT_MESSAGE,
@@ -29,35 +31,28 @@ import {
   updateCatalogPresentationPrices,
   type CatalogPackagingType,
   type CatalogPresentationResponse,
+  type CatalogVariantAttribute,
   type CatalogVariantResponse,
   type UpdateCatalogPresentationPricesBody,
 } from "@/lib/catalog-api";
 import { API_BASE } from "@/lib/server-api";
 
-type VariantValues = {
-  size: string;
-  color: string;
-  design: string;
-  material: string;
-};
-
-const EMPTY_VARIANT: VariantValues = {
-  size: "",
-  color: "",
-  design: "",
-  material: "",
-};
+type VariantValues = Record<string, string>;
 
 export function AddCatalogVariantForm({
   productId,
+  variantAttributes,
   onChanged,
+  onNotFound,
 }: {
   productId: string;
+  variantAttributes: CatalogVariantAttribute[];
   onChanged: () => void;
+  onNotFound: () => void;
 }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [values, setValues] = useState<VariantValues>(EMPTY_VARIANT);
+  const [values, setValues] = useState<VariantValues>({});
   const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -68,12 +63,13 @@ export function AddCatalogVariantForm({
       return;
     }
     setUncertain(false);
-    const parsed = AddCatalogVariantBodySchema.safeParse({
-      size: values.size.trim() || undefined,
-      color: values.color.trim() || undefined,
-      design: values.design.trim() || undefined,
-      material: values.material.trim() || undefined,
+    const entries = variantAttributes.flatMap((attribute) => {
+      const trimmed = (values[attribute.id] ?? "").trim();
+      return trimmed.length > 0 ? [{ attributeId: attribute.id, value: trimmed }] : [];
     });
+    const parsed = AddCatalogVariantBodySchema.safeParse(
+      entries.length > 0 ? { attributes: entries } : {},
+    );
     if (!parsed.success) {
       setError("Revisá los datos de la variante.");
       return;
@@ -113,11 +109,19 @@ export function AddCatalogVariantForm({
       setError("No tenés permiso para modificar el catálogo.");
       return;
     }
+    if (result.failure.kind === "not-found") {
+      if (result.failure.message === CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE) {
+        setError(CATALOG_ATTRIBUTE_NOT_FOUND_COPY);
+        return;
+      }
+      onNotFound();
+      return;
+    }
     setUncertain(true);
   }
 
   function openForm() {
-    setValues(EMPTY_VARIANT);
+    setValues({});
     setError(null);
     setUncertain(false);
     setOpen(true);
@@ -130,8 +134,8 @@ export function AddCatalogVariantForm({
     }
   }
 
-  function updateField(field: keyof VariantValues, value: string) {
-    setValues((current) => ({ ...current, [field]: value }));
+  function updateValue(attributeId: string, value: string) {
+    setValues((current) => ({ ...current, [attributeId]: value }));
   }
 
   return (
@@ -146,7 +150,11 @@ export function AddCatalogVariantForm({
       <FormModal
         open={open}
         title="Agregar variante"
-        description="Completá solo los datos que diferencian esta variante."
+        description={
+          variantAttributes.length === 0
+            ? "Este producto no tiene atributos de variante definidos; la variante se agregará sin atributos."
+            : "Completá solo los datos que diferencian esta variante."
+        }
         submitting={submitting}
         onClose={closeForm}
       >
@@ -158,68 +166,30 @@ export function AddCatalogVariantForm({
         >
           {uncertain ? <CatalogUncertainResult /> : null}
           {error ? <CatalogFormAlert message={error} /> : null}
-          <div className={FIELD_GRID_CLASS}>
-            <div className="space-y-2">
-              <label htmlFor="variant-size" className={FIELD_LABEL_CLASS}>
-                Talla
-              </label>
-              <input
-                id="variant-size"
-                name="size"
-                type="text"
-                autoComplete="off"
-                value={values.size}
-                disabled={submitting}
-                onChange={(event) => updateField("size", event.target.value)}
-                className={FIELD_INPUT_CLASS}
-              />
+          {variantAttributes.length > 0 ? (
+            <div className={FIELD_GRID_CLASS}>
+              {variantAttributes.map((attribute) => {
+                const inputId = `variant-attribute-${attribute.id}`;
+                return (
+                  <div key={attribute.id} className="space-y-2">
+                    <label htmlFor={inputId} className={FIELD_LABEL_CLASS}>
+                      {attribute.name}
+                    </label>
+                    <input
+                      id={inputId}
+                      name={`attribute-${attribute.id}`}
+                      type="text"
+                      autoComplete="off"
+                      value={values[attribute.id] ?? ""}
+                      disabled={submitting}
+                      onChange={(event) => updateValue(attribute.id, event.target.value)}
+                      className={FIELD_INPUT_CLASS}
+                    />
+                  </div>
+                );
+              })}
             </div>
-            <div className="space-y-2">
-              <label htmlFor="variant-color" className={FIELD_LABEL_CLASS}>
-                Color
-              </label>
-              <input
-                id="variant-color"
-                name="color"
-                type="text"
-                autoComplete="off"
-                value={values.color}
-                disabled={submitting}
-                onChange={(event) => updateField("color", event.target.value)}
-                className={FIELD_INPUT_CLASS}
-              />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="variant-design" className={FIELD_LABEL_CLASS}>
-                Diseño
-              </label>
-              <input
-                id="variant-design"
-                name="design"
-                type="text"
-                autoComplete="off"
-                value={values.design}
-                disabled={submitting}
-                onChange={(event) => updateField("design", event.target.value)}
-                className={FIELD_INPUT_CLASS}
-              />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="variant-material" className={FIELD_LABEL_CLASS}>
-                Material
-              </label>
-              <input
-                id="variant-material"
-                name="material"
-                type="text"
-                autoComplete="off"
-                value={values.material}
-                disabled={submitting}
-                onChange={(event) => updateField("material", event.target.value)}
-                className={FIELD_INPUT_CLASS}
-              />
-            </div>
-          </div>
+          ) : null}
           <FormModalActions
             submitLabel="Agregar variante"
             pendingLabel="Agregando…"
@@ -700,6 +670,7 @@ function CatalogPresentationItem({
 
 export function CatalogVariantCard({
   variant,
+  variantAttributes,
   productArchived,
   canManage,
   canReadCosts,
@@ -708,6 +679,7 @@ export function CatalogVariantCard({
   onNotFound,
 }: {
   variant: CatalogVariantResponse;
+  variantAttributes: CatalogVariantAttribute[];
   productArchived: boolean;
   canManage: boolean;
   canReadCosts: boolean;
@@ -715,16 +687,10 @@ export function CatalogVariantCard({
   onChanged: () => void;
   onNotFound: () => void;
 }) {
-  const attributes = [
-    { label: "Talla", value: variant.size },
-    { label: "Color", value: variant.color },
-    { label: "Diseño", value: variant.design },
-    { label: "Material", value: variant.material },
-  ].filter((item) => Boolean(item.value));
   const variantArchived = productArchived || variant.archivedAt !== null;
   const variantLabel =
-    attributes.length > 0
-      ? attributes.map(({ label, value }) => `${label}: ${value}`).join(" · ")
+    variant.attributes.length > 0
+      ? variant.attributes.map(({ name, value }) => `${name}: ${value}`).join(" · ")
       : "Variante sin atributos";
   const titleId = `variant-${variant.id}-title`;
 
@@ -752,6 +718,7 @@ export function CatalogVariantCard({
                 />
                 <VariantAttributesForm
                   variant={variant}
+                  variantAttributes={variantAttributes}
                   disabled={disabled}
                   onChanged={onChanged}
                   onNotFound={onNotFound}

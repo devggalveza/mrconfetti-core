@@ -1,19 +1,25 @@
 import {
   AddCatalogPresentationBodySchema,
+  AddCatalogVariantAttributeBodySchema,
   AddCatalogVariantBodySchema,
   CatalogAdministrationPresentationSchema,
   CatalogErrorResponseSchema,
   CatalogPresentationResponseSchema,
   CatalogProductListResponseSchema,
   CatalogProductResponseSchema,
+  CatalogVariantAttributeSchema,
   CatalogVariantResponseSchema,
+  CreateCatalogProductAttributeBodySchema,
   CreateCatalogProductBodySchema,
+  CreateCatalogProductVariantBodySchema,
   ListCatalogQuerySchema,
+  RenameCatalogVariantAttributeBodySchema,
   UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
   UpdateCatalogProductBodySchema,
   UpdateCatalogVariantBodySchema,
   type AddCatalogPresentationBody,
+  type AddCatalogVariantAttributeBody,
   type AddCatalogVariantBody,
   type CatalogAdministrationPresentation,
   type CatalogPackagingType,
@@ -21,9 +27,14 @@ import {
   type CatalogProductListResponse,
   type CatalogProductResponse,
   type CatalogSalesPresentation,
+  type CatalogVariantAttribute,
+  type CatalogVariantAttributeValue,
   type CatalogVariantResponse,
+  type CreateCatalogProductAttributeBody,
   type CreateCatalogProductBody,
+  type CreateCatalogProductVariantBody,
   type ListCatalogQuery,
+  type RenameCatalogVariantAttributeBody,
   type UpdateCatalogPresentationBody,
   type UpdateCatalogPresentationPricesBody,
   type UpdateCatalogProductBody,
@@ -33,14 +44,19 @@ import { openTimedRequest } from "./server-api";
 
 export {
   AddCatalogPresentationBodySchema,
+  AddCatalogVariantAttributeBodySchema,
   AddCatalogVariantBodySchema,
   CatalogErrorResponseSchema,
   CatalogPresentationResponseSchema,
   CatalogProductListResponseSchema,
   CatalogProductResponseSchema,
+  CatalogVariantAttributeSchema,
   CatalogVariantResponseSchema,
+  CreateCatalogProductAttributeBodySchema,
   CreateCatalogProductBodySchema,
+  CreateCatalogProductVariantBodySchema,
   ListCatalogQuerySchema,
+  RenameCatalogVariantAttributeBodySchema,
   UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
   UpdateCatalogProductBodySchema,
@@ -48,6 +64,7 @@ export {
 };
 export type {
   AddCatalogPresentationBody,
+  AddCatalogVariantAttributeBody,
   AddCatalogVariantBody,
   CatalogAdministrationPresentation,
   CatalogPackagingType,
@@ -55,9 +72,14 @@ export type {
   CatalogProductListResponse,
   CatalogProductResponse,
   CatalogSalesPresentation,
+  CatalogVariantAttribute,
+  CatalogVariantAttributeValue,
   CatalogVariantResponse,
+  CreateCatalogProductAttributeBody,
   CreateCatalogProductBody,
+  CreateCatalogProductVariantBody,
   ListCatalogQuery,
+  RenameCatalogVariantAttributeBody,
   UpdateCatalogPresentationBody,
   UpdateCatalogPresentationPricesBody,
   UpdateCatalogProductBody,
@@ -69,7 +91,7 @@ export type CatalogFailure =
   | { kind: "unauthenticated" }
   | { kind: "invalid"; message: string | null }
   | { kind: "conflict"; message: string | null }
-  | { kind: "not-found" }
+  | { kind: "not-found"; message: string | null }
   | { kind: "unavailable" };
 
 export type CatalogResult<T> =
@@ -94,6 +116,23 @@ export const CATALOG_DUPLICATE_PRESENTATION_MESSAGE =
 export const CATALOG_PRESENTATION_STOCK_MOVEMENTS_MESSAGE =
   "Catalog presentation with stock movements cannot change packaging or units";
 
+export const CATALOG_DUPLICATE_ATTRIBUTE_MESSAGE =
+  "Catalog variant attribute name already exists for product";
+
+export const CATALOG_ATTRIBUTE_HAS_VALUES_MESSAGE =
+  "Catalog variant attribute with values cannot be deleted";
+
+export const CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE = "Catalog variant attribute not found";
+
+export const CATALOG_DUPLICATE_ATTRIBUTE_COPY =
+  "Ya existe un atributo con ese nombre para este producto.";
+
+export const CATALOG_ATTRIBUTE_HAS_VALUES_COPY =
+  "No se puede eliminar un atributo que ya tiene valores en variantes.";
+
+export const CATALOG_ATTRIBUTE_NOT_FOUND_COPY =
+  "El atributo ya no existe. Recargá el producto e intentá de nuevo.";
+
 export function catalogArchivedConflictCopy(message: string | null): string | null {
   if (message === "Catalog product is archived") {
     return "El producto está archivado y no se puede modificar.";
@@ -107,8 +146,22 @@ export function catalogArchivedConflictCopy(message: string | null): string | nu
   return null;
 }
 
+export function catalogAttributeConflictCopy(message: string | null): string | null {
+  if (message === CATALOG_DUPLICATE_ATTRIBUTE_MESSAGE) {
+    return CATALOG_DUPLICATE_ATTRIBUTE_COPY;
+  }
+  if (message === CATALOG_ATTRIBUTE_HAS_VALUES_MESSAGE) {
+    return CATALOG_ATTRIBUTE_HAS_VALUES_COPY;
+  }
+  return null;
+}
+
 export function catalogConflictCopy(message: string | null): string {
-  return catalogArchivedConflictCopy(message) ?? CATALOG_NEUTRAL_CONFLICT_MESSAGE;
+  return (
+    catalogArchivedConflictCopy(message) ??
+    catalogAttributeConflictCopy(message) ??
+    CATALOG_NEUTRAL_CONFLICT_MESSAGE
+  );
 }
 
 function readErrorMessage(text: string): string | null {
@@ -125,7 +178,7 @@ async function catalogRequest<T>(
   base: string,
   path: string,
   options: {
-    method: "GET" | "POST" | "PATCH";
+    method: "GET" | "POST" | "PATCH" | "DELETE";
     body?: unknown;
     schema: Parseable<T>;
     expectedStatus: number;
@@ -149,8 +202,10 @@ async function catalogRequest<T>(
       return { ok: false, failure: { kind: "forbidden" } };
     }
     if (response.status === 404) {
-      response.close();
-      return { ok: false, failure: { kind: "not-found" } };
+      return {
+        ok: false,
+        failure: { kind: "not-found", message: readErrorMessage(await response.text()) },
+      };
     }
     if (response.status === 409) {
       return {
@@ -316,6 +371,43 @@ export function addCatalogVariant(base: string, productId: string, body: AddCata
     base,
     `/api/catalog/products/${encodeURIComponent(productId)}/variants`,
     { method: "POST", body, schema: CatalogVariantResponseSchema, expectedStatus: 201 },
+  );
+}
+
+export function addCatalogVariantAttribute(
+  base: string,
+  productId: string,
+  body: AddCatalogVariantAttributeBody,
+) {
+  return catalogRequest<CatalogVariantAttribute>(
+    base,
+    `/api/catalog/products/${encodeURIComponent(productId)}/variant-attributes`,
+    { method: "POST", body, schema: CatalogVariantAttributeSchema, expectedStatus: 201 },
+  );
+}
+
+export function renameCatalogVariantAttribute(
+  base: string,
+  productId: string,
+  attributeId: string,
+  body: RenameCatalogVariantAttributeBody,
+) {
+  return catalogRequest<CatalogVariantAttribute>(
+    base,
+    `/api/catalog/products/${encodeURIComponent(productId)}/variant-attributes/${encodeURIComponent(attributeId)}`,
+    { method: "PATCH", body, schema: CatalogVariantAttributeSchema, expectedStatus: 200 },
+  );
+}
+
+export function deleteCatalogVariantAttribute(
+  base: string,
+  productId: string,
+  attributeId: string,
+) {
+  return catalogRequest<CatalogVariantAttribute>(
+    base,
+    `/api/catalog/products/${encodeURIComponent(productId)}/variant-attributes/${encodeURIComponent(attributeId)}`,
+    { method: "DELETE", schema: CatalogVariantAttributeSchema, expectedStatus: 200 },
   );
 }
 
