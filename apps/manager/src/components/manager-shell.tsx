@@ -1,29 +1,69 @@
 import { Dialog } from "@base-ui/react/dialog";
 import {
+  BadgeDollarSign,
+  BarChart3,
   Boxes,
-  ChevronRight,
+  ClipboardList,
+  FileText,
   Menu,
+  PackageSearch,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
+  ShoppingCart,
   Tag,
-  UserRound,
+  Truck,
+  UserCog,
   Users,
   X,
 } from "lucide-react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { LogoutButton } from "@/components/logout-button";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { BreadcrumbSlotProvider } from "@/components/breadcrumb-slot";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageContainer } from "@/components/page-container";
+import { SidebarAccount } from "@/components/sidebar-account";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
-  { label: "Catálogo", href: "/catalogo", capability: "catalog:read", icon: Tag },
-  { label: "Inventario", href: "/inventario", capability: "stock:read", icon: Boxes },
-  { label: "Clientes", href: "/clientes", capability: "customers:manage", icon: Users },
+  { label: "Catálogo", href: "/catalogo", capability: "catalog:read", icon: Tag, group: "Productos" },
+  { label: "Inventario", href: "/inventario", capability: "stock:read", icon: Boxes, group: "Productos" },
+  { label: "Clientes", href: "/clientes", capability: "customers:manage", icon: Users, group: "Comercial" },
 ] as const;
+
+const NAV_PREVIEW_GROUPS = [
+  {
+    label: "Productos",
+    previewItems: [{ label: "Precios", icon: BadgeDollarSign }],
+  },
+  {
+    label: "Comercial",
+    previewItems: [
+      { label: "Cotizaciones", icon: FileText },
+      { label: "Pedidos", icon: ClipboardList },
+      { label: "Ventas", icon: ShoppingCart },
+    ],
+  },
+  {
+    label: "Abastecimiento",
+    previewItems: [
+      { label: "Compras", icon: PackageSearch },
+      { label: "Proveedores", icon: Truck },
+    ],
+  },
+  {
+    label: "Administración",
+    previewItems: [
+      { label: "Personal", icon: UserCog },
+      { label: "Reportes", icon: BarChart3 },
+      { label: "Configuración", icon: Settings },
+    ],
+  },
+] as const;
+
+const SHOW_PREVIEW_NAV = import.meta.env.DEV;
 
 const ROLE_LABELS = {
   administration: "Administración",
@@ -32,8 +72,8 @@ const ROLE_LABELS = {
 } as const;
 
 const LINK_CLASS =
-  "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-4 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring";
-const ACTIVE_LINK_CLASS = "bg-sidebar-primary text-sidebar-primary-foreground";
+  "manager-sidebar-item group flex h-9 min-h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring";
+const ACTIVE_LINK_CLASS = "bg-sidebar-active font-semibold text-sidebar-active-foreground";
 const IDLE_LINK_CLASS = "text-sidebar-foreground";
 const ICON_CLASS = "size-4 shrink-0 transition-colors";
 const DESKTOP_QUERY = "(min-width: 64rem)";
@@ -52,22 +92,44 @@ function SidebarContent({
   const roleSummary = profile.roles.map((role) => ROLE_LABELS[role]).join(" · ");
   const profileLabel = roleSummary ? `Mi perfil, ${roleSummary}` : "Mi perfil";
 
+  function renderLink({ href, label, icon: Icon }: (typeof NAV_ITEMS)[number]) {
+    const active = pathname === href || pathname.startsWith(`${href}/`);
+    return (
+      <Link
+        key={href}
+        to={href}
+        onClick={onNavigate}
+        aria-current={active ? "page" : undefined}
+        className={cn(LINK_CLASS, active ? ACTIVE_LINK_CLASS : IDLE_LINK_CLASS)}
+      >
+        <Icon
+          aria-hidden="true"
+          className={cn(
+            ICON_CLASS,
+            active ? "text-sidebar-active-foreground" : "text-sidebar-foreground",
+          )}
+        />
+        <span className="truncate">{label}</span>
+      </Link>
+    );
+  }
+
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-3 text-sidebar-foreground">
-      <div className={cn("flex items-center justify-between gap-2", onHide ? null : "pr-10")}>
+    <div className="flex h-full flex-col gap-7 overflow-hidden px-2.5 pt-5 pb-3 text-sidebar-foreground">
+      <div className={cn("flex shrink-0 items-center justify-between gap-2", onHide ? null : "pr-10")}>
         <Link
           to="/"
           activeOptions={{ exact: true }}
           onClick={onNavigate}
-          className="flex min-h-9 min-w-0 items-center gap-2.5 rounded-md px-4 text-base font-semibold tracking-tight text-sidebar-accent-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring"
+          className="flex h-9 min-w-0 items-center gap-2.5 rounded-md px-2.5 text-base font-medium tracking-tight text-sidebar-accent-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring"
         >
           <img
             src="/logo-variante-1.png"
             alt=""
             aria-hidden="true"
-            width={32}
-            height={32}
-            className="size-8 shrink-0 rounded-md object-cover"
+            width={24}
+            height={24}
+            className="size-6 shrink-0 rounded-[5px] object-cover"
           />
           <span className="truncate">MrConfetti</span>
         </Link>
@@ -82,88 +144,48 @@ function SidebarContent({
             aria-controls="manager-sidebar"
             aria-expanded={true}
             onClick={onHide}
-            className="manager-sidebar-item shrink-0 rounded-md text-muted-foreground"
+            className="manager-sidebar-item shrink-0 rounded-md text-sidebar-foreground"
           >
             <PanelLeftClose aria-hidden="true" className="size-4" />
           </Button>
         ) : null}
       </div>
       {visibleItems.length > 0 ? (
-        <nav aria-label="Navegación principal" className="space-y-1">
-          <p className="px-4 pb-1 text-xs font-medium text-muted-foreground">Menú principal</p>
-          {visibleItems.map(({ href, label, icon: Icon }) => {
-            const active = pathname === href || pathname.startsWith(`${href}/`);
-            return (
-              <Link
-                key={href}
-                to={href}
-                onClick={onNavigate}
-                aria-current={active ? "page" : undefined}
-                className={cn(LINK_CLASS, active ? ACTIVE_LINK_CLASS : IDLE_LINK_CLASS)}
-              >
-                <Icon
-                  aria-hidden="true"
-                  className={cn(
-                    ICON_CLASS,
-                    active ? "text-sidebar-primary-foreground" : "text-muted-foreground",
-                  )}
-                />
-                <span className="truncate">{label}</span>
-              </Link>
-            );
-          })}
+        <nav aria-label="Navegación principal" className="min-h-0 flex-1 overflow-y-auto">
+          {SHOW_PREVIEW_NAV ? (
+            <div className="space-y-4">
+              {NAV_PREVIEW_GROUPS.map((group) => (
+                <div key={group.label} className="space-y-0.5">
+                  <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{group.label}</p>
+                  {visibleItems.filter((item) => item.group === group.label).map(renderLink)}
+                  {group.previewItems.map(({ label, icon: Icon }) => (
+                    <span
+                      key={label}
+                      aria-disabled="true"
+                      className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-sidebar-foreground opacity-60"
+                    >
+                      <Icon aria-hidden="true" className={ICON_CLASS} />
+                      <span className="truncate">{label}</span>
+                    </span>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-0.5">
+              <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">Menú principal</p>
+              {visibleItems.map(renderLink)}
+            </div>
+          )}
         </nav>
       ) : null}
-      <div className="mt-auto space-y-1">
-        <LogoutButton
-          variant="ghost"
-          className="manager-sidebar-item h-9 min-h-9 w-full justify-start gap-3 rounded-md border-0 px-4 py-0 text-sm font-medium text-sidebar-foreground focus-visible:ring-sidebar-ring"
+      <div className="mt-auto shrink-0">
+        <SidebarAccount
+          roleSummary={roleSummary}
+          profileLabel={profileLabel}
+          profileActive={profileActive}
+          onNavigate={onNavigate}
         />
-        <Link
-          to="/perfil"
-          onClick={onNavigate}
-          aria-label={profileLabel}
-          aria-current={profileActive ? "page" : undefined}
-          className={cn(
-            "manager-sidebar-item group flex min-h-9 items-center gap-3 rounded-md px-4 py-1 outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring",
-            profileActive ? ACTIVE_LINK_CLASS : IDLE_LINK_CLASS,
-          )}
-        >
-          <UserRound
-            aria-hidden="true"
-            className={cn(
-              ICON_CLASS,
-              profileActive ? "text-sidebar-primary-foreground" : "text-muted-foreground",
-            )}
-          />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span
-              className={cn(
-                "text-sm leading-5 font-semibold",
-                profileActive ? "text-sidebar-primary-foreground" : "text-sidebar-accent-foreground",
-              )}
-            >
-              Mi perfil
-            </span>
-            {roleSummary ? (
-              <span
-                className={cn(
-                  "text-xs leading-4 break-words whitespace-normal",
-                  profileActive ? "text-sidebar-primary-foreground" : "text-muted-foreground",
-                )}
-              >
-                {roleSummary}
-              </span>
-            ) : null}
-          </span>
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              "size-4 shrink-0 transition-transform group-hover:translate-x-0.5",
-              profileActive ? "text-sidebar-primary-foreground" : "text-muted-foreground",
-            )}
-          />
-        </Link>
       </div>
     </div>
   );
@@ -186,7 +208,7 @@ function MobileNavigation() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
-        render={<Button variant="outline" size="icon-lg" aria-label="Abrir menú" className="lg:hidden" />}
+        render={<Button variant="ghost" size="icon" aria-label="Abrir menú" className="lg:hidden" />}
       >
         <Menu aria-hidden="true" className="size-4" />
       </Dialog.Trigger>
@@ -201,7 +223,7 @@ function MobileNavigation() {
                 variant="ghost"
                 size="icon"
                 aria-label="Cerrar menú"
-                className="manager-sidebar-item absolute top-3 right-3 rounded-md"
+                className="manager-sidebar-item absolute top-5 right-2.5 rounded-md"
               />
             }
           >
@@ -215,6 +237,8 @@ function MobileNavigation() {
 
 export function ManagerShell({ children }: { children: ReactNode }) {
   const [desktopOpen, setDesktopOpen] = useState(true);
+  const [breadcrumbElement, setBreadcrumbElement] = useState<HTMLElement | null>(null);
+  const breadcrumbSlot = useMemo(() => ({ element: breadcrumbElement }), [breadcrumbElement]);
   const focusTargetRef = useRef<"hide" | "show" | null>(null);
 
   useEffect(() => {
@@ -251,12 +275,12 @@ export function ManagerShell({ children }: { children: ReactNode }) {
         inert={desktopOpen ? undefined : true}
         className="manager-sidebar sticky top-0 hidden h-screen overflow-hidden lg:block"
       >
-        <div className="h-full w-64 border-r border-sidebar-border">
+        <div className="h-full w-64 border-r border-sidebar-border bg-sidebar">
           <SidebarContent onHide={handleHide} />
         </div>
       </aside>
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b bg-background px-4 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b bg-background px-3 sm:px-4">
           {!desktopOpen ? (
             <Button
               id="manager-sidebar-show"
@@ -274,11 +298,14 @@ export function ManagerShell({ children }: { children: ReactNode }) {
             </Button>
           ) : null}
           <MobileNavigation />
-          <div className="ml-auto">
+          <div ref={setBreadcrumbElement} data-slot="navbar-breadcrumb" className="flex min-w-0 flex-1" />
+          <div className="shrink-0">
             <ThemeToggle />
           </div>
         </header>
-        <PageContainer>{children}</PageContainer>
+        <BreadcrumbSlotProvider value={breadcrumbSlot}>
+          <PageContainer>{children}</PageContainer>
+        </BreadcrumbSlotProvider>
       </div>
     </div>
   );

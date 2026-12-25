@@ -99,7 +99,7 @@ function ProfileContent() {
           title="Mi perfil"
           titleId="profile-title"
           description="Consultá tus datos de cuenta y perfiles asignados."
-          breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Mi perfil" }]}
+          breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Mi perfil", to: "/perfil" }]}
         />
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
           Cargando tu perfil…
@@ -116,7 +116,7 @@ function ProfileContent() {
         title="Mi perfil"
         titleId="profile-title"
         description="Consultá tus datos de cuenta y perfiles asignados."
-        breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Mi perfil" }]}
+        breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Mi perfil", to: "/perfil" }]}
       />
       <dl className="space-y-3 rounded-xl border bg-card p-6 text-sm text-card-foreground">
         {user.name ? (

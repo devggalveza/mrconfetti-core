@@ -285,7 +285,7 @@ export function InventoryStockList({ search }: { search: InventorySearch }) {
         title="Inventario"
         titleId="inventory-title"
         description="Consultá existencias y movimientos por presentación."
-        breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Inventario" }]}
+        breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Inventario", to: "/inventario" }]}
       />
 
       <div className="@container space-y-4 rounded-xl border bg-card p-4 text-card-foreground">

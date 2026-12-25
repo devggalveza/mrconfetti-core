@@ -134,7 +134,7 @@ export function CustomerList() {
         title="Clientes"
         titleId="customers-title"
         description="Consultá y gestioná los clientes registrados."
-        breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Clientes" }]}
+        breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Clientes", to: "/clientes" }]}
         actions={
           canManage ? (
             <Link to="/clientes/nuevo" className={buttonVariants()}>
