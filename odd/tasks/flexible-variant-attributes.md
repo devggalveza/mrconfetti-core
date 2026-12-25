@@ -29,7 +29,7 @@ Scope: catálogo, inventario y pantallas del Manager ya autorizadas para esas AP
 | T1 | S1-S5 | `packages/db/src/catalog/*`, migrations and DB helpers — schema, migration with backfill, domain reads/writes/search and integration tests | 521953f |
 | T2 | S1, S4, S6 | `packages/api` contracts and document/openapi, `apps/server/src/modules/catalog`, `apps/server/src/modules/inventory` — API routes, validation and unit/integration tests | c53db4a |
 | T3 | S1, S4, S7 | `apps/manager/src/components` + routes — dynamic create/detail/inventory UI and modal management, design docs | 9388637 |
-| T4 | S1, S4-S8 | E2E mocks/specs, remaining docs and full verification | 3ab430f |
+| T4 | S1, S4-S8 | E2E mocks/specs, remaining docs and full verification | 3ab430f + 93d2d3e + 7f5148c |
 
 ## Log
 
@@ -40,3 +40,4 @@ Scope: catálogo, inventario y pantallas del Manager ya autorizadas para esas AP
 - **L5.** T2 `c53db4a` exposed catalog and inventory contracts/routes for dynamic attributes: product creation with `variantAttributes` plus variants by `attributeName`, variant edits by attribute id with `null` clearing, nested product variant-attribute routes, dynamic inventory responses and accent/case-insensitive search by product name or attribute values of the same variant; OpenAPI document and `openapi.json` kept in parity. API tests: 182/182 passed.
 - **L6.** T3 `9388637` updated Manager catalog creation/detail and inventory UI for draft attributes, dynamic variant modals, attribute management modals, dynamic cards/labels and the search placeholder «Buscar producto o atributo». Manager types, build and lint passed.
 - **L7.** T4a `3ab430f` added E2E mocks/specs covering flexible attributes and updated existing catalog/inventory specs; full Playwright suite: 302/302 passed. T4 docs updated `docs/planificacion/02-inventario.md`, `docs/planificacion/04-arquitectura.md`, `docs/planificacion/07-historial-preguntas.md` (P114), `docs/planificacion/09-persistencia.md`, `docs/planificacion/10-acceso-interno.md`, `AGENTS.md`, `apps/manager/DESIGN.md` and this log; the docs commit follows `3ab430f`. The worktree branch accumulates large slices beyond the ~400-line review boundary, so delivery/review should keep the slice boundary explicit.
+- **L8.** Docs commit `93d2d3e`; full verification: `bun run lint` passed, `bun run check-types` passed (7/7 packages), `bun run openapi:verify` passed, Manager build passed, `bun run test` initially caught `orders-schema.test.ts` using old columns and after `7f5148c` passed 45 files / 526 tests, and Playwright passed 302 tests. The feature branch is ready for explicit delivery/review decisions; no push, PR or merge was performed.
