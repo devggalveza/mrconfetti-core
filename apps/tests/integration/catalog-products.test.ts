@@ -47,13 +47,29 @@ const expectCode = async (action: Promise<unknown>, code: CatalogErrorCode): Pro
 const seedPresentation = async (
   db: Database,
 ): Promise<{ productId: string; variantId: string; presentationId: string }> => {
-  const product = await createProduct(db, { name: "Globo plateado tamaño #5", now: 1_000 });
+  const product = await createProduct(db, {
+    name: "Globo plateado tamaño #5",
+    variantAttributes: [
+      { name: "Talla" },
+      { name: "Color" },
+      { name: "Diseño" },
+      { name: "Material" },
+    ],
+    now: 1_000,
+  });
+  const attributeId = (name: string): string => {
+    const attribute = product.variantAttributes.find((entry) => entry.name === name);
+    if (attribute === undefined) throw new Error(`Missing attribute ${name}`);
+    return attribute.id;
+  };
   const variant = await addVariant(db, {
     productId: product.id,
-    size: "#5",
-    color: "plateado",
-    design: "liso",
-    material: "látex",
+    attributes: [
+      { attributeId: attributeId("Talla"), value: "#5" },
+      { attributeId: attributeId("Color"), value: "plateado" },
+      { attributeId: attributeId("Diseño"), value: "liso" },
+      { attributeId: attributeId("Material"), value: "látex" },
+    ],
     now: 1_100,
   });
   const presentation = await addPresentation(db, {
@@ -115,22 +131,40 @@ afterEach(async () => {
 describe("catalog persistence lifecycle", () => {
   it("stores products, variants and presentations with cost only in administration projections", async () => {
     const database = await openDatabase();
-    const product = await createProduct(database.db, { name: "  Globo plateado tamaño #5  ", now: 1_000 });
+    const product = await createProduct(database.db, {
+      name: "  Globo plateado tamaño #5  ",
+      variantAttributes: [
+        { name: "Talla" },
+        { name: "Color" },
+        { name: "Diseño" },
+        { name: "Material" },
+      ],
+      now: 1_000,
+    });
     expect(product.name).toBe("Globo plateado tamaño #5");
+    const attributeId = (name: string): string => {
+      const attribute = product.variantAttributes.find((entry) => entry.name === name);
+      if (attribute === undefined) throw new Error(`Missing attribute ${name}`);
+      return attribute.id;
+    };
     const variant = await addVariant(database.db, {
       productId: product.id,
-      size: "#5",
-      color: "plateado",
-      design: "liso",
-      material: "látex",
+      attributes: [
+        { attributeId: attributeId("Talla"), value: "#5" },
+        { attributeId: attributeId("Color"), value: "plateado" },
+        { attributeId: attributeId("Diseño"), value: "liso" },
+        { attributeId: attributeId("Material"), value: "látex" },
+      ],
       now: 1_100,
     });
     expect(variant).toMatchObject({
       productId: product.id,
-      size: "#5",
-      color: "plateado",
-      design: "liso",
-      material: "látex",
+      attributes: [
+        { attributeId: attributeId("Talla"), name: "Talla", value: "#5" },
+        { attributeId: attributeId("Color"), name: "Color", value: "plateado" },
+        { attributeId: attributeId("Diseño"), name: "Diseño", value: "liso" },
+        { attributeId: attributeId("Material"), name: "Material", value: "látex" },
+      ],
       createdAt: 1_100,
       updatedAt: 1_100,
     });
@@ -205,6 +239,7 @@ describe("catalog persistence lifecycle", () => {
     expect(product).toEqual({
       id: expect.any(String),
       name: "Globo",
+      variantAttributes: [],
       archivedAt: null,
       createdAt: 1_000,
       updatedAt: 1_000,
@@ -238,6 +273,9 @@ describe("catalog persistence lifecycle", () => {
   it("rejects invalid input and missing references without changing stored data", async () => {
     const database = await openDatabase();
     const { productId, variantId, presentationId } = await seedPresentation(database.db);
+    const product = await getProductForAdministration(database.db, productId);
+    const attributeId = product?.variantAttributes.find((entry) => entry.name === "Color")?.id;
+    if (attributeId === undefined) throw new Error("Missing Color attribute");
     const before = await listCatalogForAdministration(database.db);
 
     await expectCode(createProduct(database.db, { name: "" }), "INVALID_INPUT");
@@ -245,7 +283,8 @@ describe("catalog persistence lifecycle", () => {
     await expectCode(createProduct(database.db, { name: "Válido", now: -1 }), "INVALID_INPUT");
     await expectCode(addVariant(database.db, { productId: MISSING_ID }), "PRODUCT_NOT_FOUND");
     await expectCode(addVariant(database.db, { productId: "not-a-uuid" }), "INVALID_INPUT");
-    await expectCode(addVariant(database.db, { productId, color: "" }), "INVALID_INPUT");
+    await expectCode(addVariant(database.db, { productId, attributes: [{ attributeId, value: "" }] }), "INVALID_INPUT");
+    await expectCode(addVariant(database.db, { productId, attributes: [{ attributeId, value: "#7" }, { attributeId, value: "#8" }] }), "INVALID_INPUT");
     await expectCode(addPresentation(database.db, { variantId: MISSING_ID, packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }), "VARIANT_NOT_FOUND");
     await expectCode(addPresentation(database.db, { variantId: "not-a-uuid", packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }), "INVALID_INPUT");
     await expectCode(addPresentation(database.db, { variantId, packagingType: "loose_units", unitsPerPresentation: 0, soldOnlyComplete: false }), "INVALID_INPUT");
@@ -264,18 +303,67 @@ describe("catalog persistence lifecycle", () => {
 
   it("enforces unique variant attribute combinations per product including empty attributes", async () => {
     const database = await openDatabase();
-    const first = await createProduct(database.db, { name: "Globo rojo" });
-    const second = await createProduct(database.db, { name: "Globo azul" });
-    await addVariant(database.db, { productId: first.id, size: "#5", color: "rojo", design: "liso" });
+    const first = await createProduct(database.db, {
+      name: "Globo rojo",
+      variantAttributes: [{ name: "Talla" }, { name: "Color" }, { name: "Diseño" }],
+    });
+    const second = await createProduct(database.db, {
+      name: "Globo azul",
+      variantAttributes: [{ name: "Talla" }, { name: "Color" }, { name: "Diseño" }],
+    });
+    const attributeId = (product: typeof first, name: string): string => {
+      const attribute = product.variantAttributes.find((entry) => entry.name === name);
+      if (attribute === undefined) throw new Error(`Missing attribute ${name}`);
+      return attribute.id;
+    };
+    const firstTalla = attributeId(first, "Talla");
+    const firstColor = attributeId(first, "Color");
+    const firstDesign = attributeId(first, "Diseño");
+    const secondTalla = attributeId(second, "Talla");
+    const secondColor = attributeId(second, "Color");
+    const secondDesign = attributeId(second, "Diseño");
+    await addVariant(database.db, {
+      productId: first.id,
+      attributes: [
+        { attributeId: firstTalla, value: "#5" },
+        { attributeId: firstColor, value: "rojo" },
+        { attributeId: firstDesign, value: "liso" },
+      ],
+    });
     await expectCode(
-      addVariant(database.db, { productId: first.id, size: "#5", color: "rojo", design: "liso" }),
+      addVariant(database.db, {
+        productId: first.id,
+        attributes: [
+          { attributeId: firstDesign, value: "liso" },
+          { attributeId: firstTalla, value: "#5" },
+          { attributeId: firstColor, value: "rojo" },
+        ],
+      }),
       "DUPLICATE_VARIANT",
     );
     await expect(
-      addVariant(database.db, { productId: first.id, size: "#5", color: "rojo", design: "estampado" }),
-    ).resolves.toMatchObject({ design: "estampado", material: null });
+      addVariant(database.db, {
+        productId: first.id,
+        attributes: [
+          { attributeId: firstTalla, value: "#5" },
+          { attributeId: firstColor, value: "rojo" },
+          { attributeId: firstDesign, value: "estampado" },
+        ],
+      }),
+    ).resolves.toMatchObject({
+      attributes: expect.arrayContaining([
+        { attributeId: expect.any(String), name: "Diseño", value: "estampado" },
+      ]),
+    });
     await expect(
-      addVariant(database.db, { productId: second.id, size: "#5", color: "rojo", design: "liso" }),
+      addVariant(database.db, {
+        productId: second.id,
+        attributes: [
+          { attributeId: secondTalla, value: "#5" },
+          { attributeId: secondColor, value: "rojo" },
+          { attributeId: secondDesign, value: "liso" },
+        ],
+      }),
     ).resolves.toMatchObject({ productId: second.id });
     await addVariant(database.db, { productId: first.id });
     await expectCode(addVariant(database.db, { productId: first.id }), "DUPLICATE_VARIANT");

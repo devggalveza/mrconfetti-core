@@ -52,10 +52,7 @@ interface Seed {
   product: { id: string; name: string };
   variant: {
     id: string;
-    size: string | null;
-    color: string | null;
-    design: string | null;
-    material: string | null;
+    attributes: Array<{ attributeId: string; name: string; value: string }>;
   };
   presentation: AdministrationPresentationView;
 }
@@ -72,16 +69,25 @@ async function seedPresentation(
   input: SeedInput,
 ): Promise<Seed> {
   const now = input.now ?? 1_000;
+  const definitions: Array<{ name: string; value: string }> = [];
+  if (input.size !== undefined) definitions.push({ name: "Talla", value: input.size });
+  if (input.color !== undefined) definitions.push({ name: "Color", value: input.color });
+  if (input.design !== undefined) definitions.push({ name: "Diseño", value: input.design });
+  if (input.material !== undefined) definitions.push({ name: "Material", value: input.material });
   const product = await createProduct(database.db, {
     name: input.productName,
+    variantAttributes: definitions.map((definition) => ({ name: definition.name })),
     now,
   });
+  const attributeIds = new Map(
+    product.variantAttributes.map((attribute) => [attribute.name, attribute.id] as const),
+  );
   const variant = await addVariant(database.db, {
     productId: product.id,
-    size: input.size,
-    color: input.color,
-    design: input.design,
-    material: input.material,
+    attributes: definitions.map((definition) => ({
+      attributeId: attributeIds.get(definition.name) as string,
+      value: definition.value,
+    })),
     now: now + 10,
   });
   const presentation = await addPresentation(database.db, {
@@ -105,10 +111,7 @@ function expectedRow(
     productId: seed.product.id,
     productName: seed.product.name,
     variantId: seed.variant.id,
-    size: seed.variant.size,
-    color: seed.variant.color,
-    design: seed.variant.design,
-    material: seed.variant.material,
+    variantAttributes: seed.variant.attributes.map(({ name, value }) => ({ name, value })),
     packagingType: seed.presentation.packagingType,
     unitsPerPresentation: seed.presentation.unitsPerPresentation,
     soldOnlyComplete: seed.presentation.soldOnlyComplete,
@@ -603,7 +606,7 @@ describe("inventory stock listing API", () => {
       expectedRow(seed, { onHand: 0, reserved: 0, available: 0 }),
     ]);
     expect(observed.counters.batchReads).toBe(1);
-    expect(observed.counters.batchStatements).toBe(2);
+    expect(observed.counters.batchStatements).toBe(3);
     expect(observed.counters.readTransactions).toBe(0);
     expect(observed.counters.transactionReads).toBe(0);
 

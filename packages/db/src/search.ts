@@ -1,11 +1,8 @@
 export interface VariantSearchFields {
-  size: string | null;
-  color: string | null;
-  design: string | null;
-  material: string | null;
+  attributeValues: readonly string[];
 }
 
-const foldSearchText = (value: string) =>
+export const foldSearchText = (value: string) =>
   value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export const parseSearchWords = (query: string) =>
@@ -17,9 +14,7 @@ export const matchesSearchWords = (
   words: string[],
 ) => {
   const text = foldSearchText(
-    [productName, variant?.size, variant?.color, variant?.design, variant?.material]
-      .filter(Boolean)
-      .join(" "),
+    [productName, ...(variant?.attributeValues ?? [])].filter(Boolean).join(" "),
   );
   return words.every((word) => text.includes(word));
 };

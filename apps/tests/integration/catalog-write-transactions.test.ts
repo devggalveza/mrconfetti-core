@@ -11,6 +11,7 @@ import {
   type CatalogErrorCode,
 } from "../../../packages/db/src/catalog/catalog";
 import {
+  catalogDatabaseForClient,
   createCatalogTestDatabase,
   disposeCatalogDatabases,
   type CatalogTestDatabase,
@@ -71,7 +72,9 @@ describe("catalog write transaction contract", () => {
       await blockerTransaction.rollback();
       blocker.close();
     }
-    await expect(getProductForAdministration(blocked.db, product.id)).resolves.toMatchObject({
+    await expect(
+      getProductForAdministration(catalogDatabaseForClient(blocked.open()), product.id),
+    ).resolves.toMatchObject({
       name: "Globo",
       updatedAt: 1_000,
     });

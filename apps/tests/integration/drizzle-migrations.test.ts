@@ -13,6 +13,8 @@ const EXPECTED_TABLES = [
   "catalog_presentation",
   "catalog_product",
   "catalog_variant",
+  "catalog_variant_attribute",
+  "catalog_variant_attribute_value",
   "customer",
   "customer_delivery_address",
   "inventory_movement_idempotency",
@@ -108,6 +110,9 @@ describe("drizzle migration history", () => {
           "catalog_presentation_variant_idx",
           "catalog_variant_combination_idx",
           "catalog_variant_product_idx",
+          "catalog_variant_attribute_product_idx",
+          "catalog_variant_attribute_product_name_idx",
+          "catalog_variant_attribute_value_attribute_idx",
           "customer_delivery_address_customer_idx",
           "inventory_stock_movement_order_idx",
           "inventory_stock_movement_presentation_idx",
@@ -124,7 +129,7 @@ describe("drizzle migration history", () => {
           "staff_membership_role_role_idx",
         ]),
       );
-      expect(first.migrations).toHaveLength(3);
+      expect(first.migrations).toHaveLength(4);
 
       const client = openStaffClient(database.dbPath);
       try {

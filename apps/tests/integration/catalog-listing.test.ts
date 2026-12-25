@@ -57,13 +57,29 @@ async function seedProduct(
   name: string,
   now: number,
 ): Promise<Seed> {
-  const product = await createProduct(database.db, { name, now });
+  const product = await createProduct(database.db, {
+    name,
+    variantAttributes: [
+      { name: "Talla" },
+      { name: "Color" },
+      { name: "Diseño" },
+      { name: "Material" },
+    ],
+    now,
+  });
+  const attributeId = (attributeName: string): string => {
+    const attribute = product.variantAttributes.find((entry) => entry.name === attributeName);
+    if (attribute === undefined) throw new Error(`Missing attribute ${attributeName}`);
+    return attribute.id;
+  };
   const variant = await addVariant(database.db, {
     productId: product.id,
-    size: "#5",
-    color: "plateado",
-    design: "liso",
-    material: "látex",
+    attributes: [
+      { attributeId: attributeId("Talla"), value: "#5" },
+      { attributeId: attributeId("Color"), value: "plateado" },
+      { attributeId: attributeId("Diseño"), value: "liso" },
+      { attributeId: attributeId("Material"), value: "látex" },
+    ],
     now: now + 10,
   });
   const created = await addPresentation(database.db, {
@@ -316,43 +332,34 @@ function holdWriteTransaction(client: CatalogTestDatabase["client"]) {
 
 function injectMissingListingCandidate(client: CatalogTestDatabase["client"]) {
   let injections = 0;
+  const candidatePattern =
+    /^select "catalog_product"\."id", "catalog_product"\."name", "catalog_variant"\."id"/i;
   const observed = new Proxy(client, {
     get(target, property) {
-      if (property === "execute") {
-        return async (...args: Parameters<typeof target.execute>) => {
-          const result = await target.execute(...args);
-          const first: unknown = args[0];
-          const statement =
-            typeof first === "string"
-              ? first
-              : typeof first === "object" &&
-                  first !== null &&
-                  "sql" in first &&
-                  typeof first.sql === "string"
-                ? first.sql
-                : undefined;
-          if (
-            statement !== undefined &&
-            /^select "catalog_product"\."id", "catalog_product"\."name", "catalog_variant"\."size"/i.test(
-              statement,
-            )
-          ) {
+      if (property === "batch") {
+        return async (
+          statements: Array<{ sql: string; args?: Array<string | number> }>,
+          mode?: "read" | "write" | "deferred",
+        ) => {
+          const resultSets = await target.batch(statements, mode);
+          if (mode === "write") return resultSets;
+          return resultSets.map((resultSet, index) => {
+            const statement = statements[index]?.sql;
+            if (statement === undefined || !candidatePattern.test(statement)) {
+              return resultSet;
+            }
             injections += 1;
             const injectedRow = {
               0: MISSING_ID,
               1: "MUÑECO FANTASMA",
               2: null,
-              3: null,
-              4: null,
-              5: null,
             };
-            Object.defineProperty(injectedRow, "length", { value: 6 });
+            Object.defineProperty(injectedRow, "length", { value: 3 });
             return {
-              ...result,
-              rows: [injectedRow, ...result.rows],
+              ...resultSet,
+              rows: [injectedRow, ...resultSet.rows],
             };
-          }
-          return result;
+          });
         };
       }
       const value = Reflect.get(target, property, target);
@@ -390,7 +397,7 @@ function observeCatalogStatementRows(client: CatalogTestDatabase["client"]) {
     },
   });
   const tableOf = (statement: string): string | undefined =>
-    /^select\b.*?\bfrom\s+"?(catalog_product|catalog_variant|catalog_presentation)"?/i.exec(statement)?.[1];
+    /^select\b[^()]*?\bfrom\s+"?(catalog_product|catalog_variant|catalog_presentation)"?(?=\s|$)/i.exec(statement)?.[1];
   const rowCount = (table: string) =>
     batches.reduce(
       (total, batch) =>
@@ -492,19 +499,37 @@ describe("catalog listing parameters", () => {
 
   it("matches every word within one visible variant ignoring accents", async () => {
     const database = await openDatabase();
-    const balloon = await createProduct(database.db, { name: "Globo metálico", now: 1_000 });
+    const balloon = await createProduct(database.db, {
+      name: "Globo metálico",
+      variantAttributes: [
+        { name: "Talla" },
+        { name: "Color" },
+        { name: "Diseño" },
+        { name: "Material" },
+      ],
+      now: 1_000,
+    });
+    const attributeId = (attributeName: string): string => {
+      const attribute = balloon.variantAttributes.find((entry) => entry.name === attributeName);
+      if (attribute === undefined) throw new Error(`Missing attribute ${attributeName}`);
+      return attribute.id;
+    };
     await addVariant(database.db, {
       productId: balloon.id,
-      size: "#5",
-      color: "Azul marino",
+      attributes: [
+        { attributeId: attributeId("Talla"), value: "#5" },
+        { attributeId: attributeId("Color"), value: "Azul marino" },
+      ],
       now: 1_010,
     });
     const goldVariant = await addVariant(database.db, {
       productId: balloon.id,
-      size: "#7",
-      color: "Dorado",
-      design: "Corazón",
-      material: "Látex",
+      attributes: [
+        { attributeId: attributeId("Talla"), value: "#7" },
+        { attributeId: attributeId("Color"), value: "Dorado" },
+        { attributeId: attributeId("Diseño"), value: "Corazón" },
+        { attributeId: attributeId("Material"), value: "Látex" },
+      ],
       now: 1_020,
     });
     const curtain = await createProduct(database.db, { name: "Cortina metálica", now: 2_000 });
@@ -831,7 +856,7 @@ describe("catalog listing parameters", () => {
     expect(first).toHaveLength(1);
     expect(second).toEqual(first);
     expect(counters.batchReads).toBe(2);
-    expect(counters.batchStatements).toBe(6);
+    expect(counters.batchStatements).toBe(10);
     expect(counters.readTransactions).toBe(0);
     expect(counters.transactionReads).toBe(0);
     expect(counters.directReads).toBe(0);
@@ -856,7 +881,7 @@ describe("catalog listing parameters", () => {
       limit: 1,
     });
     expect(matched).toEqual([administrationProduct(first)]);
-    expect(queryPage.productRows()).toBe(1);
+    expect(queryPage.productRows()).toBe(4);
     expect(queryPage.variantRows()).toBe(1);
     expect(queryPage.presentationRows()).toBe(1);
     expect(second.product.id).not.toBe(first.product.id);

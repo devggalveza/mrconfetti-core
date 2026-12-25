@@ -4,7 +4,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-or
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
-import { catalogPresentation, catalogProduct, catalogVariant } from "../catalog/schema";
+import { catalogPresentation, catalogProduct, catalogVariant, catalogVariantAttribute, catalogVariantAttributeValue } from "../catalog/schema";
 import { OpaqueIdSchema, UtcEpochMsSchema } from "../conventions";
 import {
   ensureLocalDatabase,
@@ -115,10 +115,7 @@ export interface InventoryStockView extends PresentationStockView {
   productId: string;
   productName: string;
   variantId: string;
-  size: string | null;
-  color: string | null;
-  design: string | null;
-  material: string | null;
+  variantAttributes: Array<{ name: string; value: string }>;
   packagingType: "closed_packaging" | "loose_units";
   unitsPerPresentation: number;
   soldOnlyComplete: boolean;
@@ -227,10 +224,6 @@ const stockRowSelection = {
   productName: catalogProduct.name,
   productArchivedAt: catalogProduct.archivedAt,
   variantId: catalogVariant.id,
-  size: catalogVariant.size,
-  color: catalogVariant.color,
-  design: catalogVariant.design,
-  material: catalogVariant.material,
   variantArchivedAt: catalogVariant.archivedAt,
 };
 
@@ -265,24 +258,16 @@ type StockRow = {
   productName: string;
   productArchivedAt: Date | null;
   variantId: string;
-  size: string | null;
-  color: string | null;
-  design: string | null;
-  material: string | null;
   variantArchivedAt: Date | null;
 };
 
 const readStockMetadata = (
   row: StockRow,
-): Omit<InventoryStockView, "onHand" | "reserved" | "available"> => ({
+): Omit<InventoryStockView, "onHand" | "reserved" | "available" | "variantAttributes"> => ({
   presentationId: row.presentationId,
   productId: row.productId,
   productName: row.productName,
   variantId: row.variantId,
-  size: row.size,
-  color: row.color,
-  design: row.design,
-  material: row.material,
   packagingType: row.packagingType as InventoryStockView["packagingType"],
   unitsPerPresentation: row.unitsPerPresentation,
   soldOnlyComplete: row.soldOnlyComplete,
@@ -621,13 +606,49 @@ const readStockPage = async <TSchema extends Record<string, unknown>>(
       ),
     )
     .groupBy(inventoryStockMovement.presentationId);
-  const [metadataRows, totalRows] = await db.batch([metadataQuery, totalsQuery]);
+  const attributeQuery = db
+    .select({
+      variantId: catalogVariantAttributeValue.variantId,
+      name: catalogVariantAttribute.name,
+      value: catalogVariantAttributeValue.value,
+    })
+    .from(catalogVariantAttributeValue)
+    .innerJoin(
+      catalogVariantAttribute,
+      eq(catalogVariantAttribute.id, catalogVariantAttributeValue.attributeId),
+    )
+    .where(
+      inArray(
+        catalogVariantAttributeValue.variantId,
+        db
+          .select({ id: catalogVariant.id })
+          .from(catalogPresentation)
+          .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
+          .where(inArray(catalogPresentation.id, buildStockPageSelection(db, conditions, limit))),
+      ),
+    )
+    .orderBy(
+      asc(catalogVariantAttributeValue.variantId),
+      asc(catalogVariantAttribute.position),
+      asc(catalogVariantAttribute.id),
+    );
+  const [metadataRows, totalRows, attributeRows] = await db.batch([
+    metadataQuery,
+    totalsQuery,
+    attributeQuery,
+  ]);
   const totalsByPresentation = new Map<string, { onHand: number; reserved: number }>();
   for (const row of totalRows) {
     totalsByPresentation.set(row.presentationId, {
       onHand: Number(row.onHand ?? 0),
       reserved: Number(row.reserved ?? 0),
     });
+  }
+  const attributesByVariant = new Map<string, Array<{ name: string; value: string }>>();
+  for (const row of attributeRows) {
+    const attributes = attributesByVariant.get(row.variantId) ?? [];
+    attributes.push({ name: row.name, value: row.value });
+    attributesByVariant.set(row.variantId, attributes);
   }
   return metadataRows.map((row) => {
     const metadata = readStockMetadata(row);
@@ -637,6 +658,7 @@ const readStockPage = async <TSchema extends Record<string, unknown>>(
     };
     return {
       ...metadata,
+      variantAttributes: attributesByVariant.get(metadata.variantId) ?? [],
       onHand: totals.onHand,
       reserved: totals.reserved,
       available: totals.onHand - totals.reserved,
@@ -661,7 +683,31 @@ export const getInventoryStock = async <TSchema extends Record<string, unknown>>
       .select({ onHand: onHandSum, reserved: reservedSum })
       .from(inventoryStockMovement)
       .where(eq(inventoryStockMovement.presentationId, id));
-    const [metadataRows, totalsRows] = await db.batch([metadataQuery, totalsQuery]);
+    const attributeQuery = db
+      .select({
+        name: catalogVariantAttribute.name,
+        value: catalogVariantAttributeValue.value,
+      })
+      .from(catalogVariantAttributeValue)
+      .innerJoin(
+        catalogVariantAttribute,
+        eq(catalogVariantAttribute.id, catalogVariantAttributeValue.attributeId),
+      )
+      .innerJoin(
+        catalogVariant,
+        eq(catalogVariant.id, catalogVariantAttributeValue.variantId),
+      )
+      .innerJoin(
+        catalogPresentation,
+        eq(catalogPresentation.variantId, catalogVariant.id),
+      )
+      .where(eq(catalogPresentation.id, id))
+      .orderBy(asc(catalogVariantAttribute.position), asc(catalogVariantAttribute.id));
+    const [metadataRows, totalsRows, attributeRows] = await db.batch([
+      metadataQuery,
+      totalsQuery,
+      attributeQuery,
+    ]);
     const row = metadataRows[0];
     if (row === undefined) throw new InventoryError("PRESENTATION_NOT_FOUND");
     const metadata = readStockMetadata(row);
@@ -670,6 +716,7 @@ export const getInventoryStock = async <TSchema extends Record<string, unknown>>
     const reserved = Number(totalsRow?.reserved ?? 0);
     return {
       ...metadata,
+      variantAttributes: attributeRows,
       onHand,
       reserved,
       available: onHand - reserved,
@@ -727,19 +774,49 @@ export const listInventoryStock = async <TSchema extends Record<string, unknown>
         .select({
           id: catalogPresentation.id,
           productName: catalogProduct.name,
-          size: catalogVariant.size,
-          color: catalogVariant.color,
-          design: catalogVariant.design,
-          material: catalogVariant.material,
+          variantId: catalogVariant.id,
         })
         .from(catalogPresentation)
         .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
         .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId));
       if (conditions.length > 0) candidatesQuery.where(and(...conditions));
       candidatesQuery.orderBy(asc(catalogPresentation.createdAt), asc(catalogPresentation.id));
-      const candidates = await candidatesQuery;
+      const candidateVariantsQuery = db
+        .select({ id: catalogVariant.id })
+        .from(catalogPresentation)
+        .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
+        .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId));
+      if (conditions.length > 0) candidateVariantsQuery.where(and(...conditions));
+      const candidateValuesQuery = db
+        .select({
+          variantId: catalogVariantAttributeValue.variantId,
+          value: catalogVariantAttributeValue.value,
+        })
+        .from(catalogVariantAttributeValue)
+        .where(
+          inArray(
+            catalogVariantAttributeValue.variantId,
+            candidateVariantsQuery,
+          ),
+        );
+      const [candidates, candidateValues] = await db.batch([
+        candidatesQuery,
+        candidateValuesQuery,
+      ]);
+      const valuesByVariant = new Map<string, string[]>();
+      for (const row of candidateValues) {
+        const values = valuesByVariant.get(row.variantId) ?? [];
+        values.push(row.value);
+        valuesByVariant.set(row.variantId, values);
+      }
       const matchingIds = candidates
-        .filter((row) => matchesSearchWords(row.productName, row, searchWords))
+        .filter((row) =>
+          matchesSearchWords(
+            row.productName,
+            { attributeValues: valuesByVariant.get(row.variantId) ?? [] },
+            searchWords,
+          ),
+        )
         .map((row) => row.id);
       const pageIds = matchingIds.slice(0, limit);
       if (pageIds.length === 0) return [];
@@ -759,7 +836,13 @@ export const listInventoryStock = async <TSchema extends Record<string, unknown>
         page.every(
           (row, index) =>
             row.presentationId === pageIds[index] &&
-            matchesSearchWords(row.productName, row, searchWords),
+            matchesSearchWords(
+              row.productName,
+              {
+                attributeValues: row.variantAttributes.map((attribute) => attribute.value),
+              },
+              searchWords,
+            ),
         );
       if (stable) return page;
       if (attempt < 2) continue;
