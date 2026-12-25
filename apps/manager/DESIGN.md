@@ -328,7 +328,7 @@ En el detalle de catálogo la pantalla se lee y los cambios se hacen en modales.
 - **Cierre:** con «Cancelar», la equis o Escape; el foco vuelve al botón de origen. Un clic fuera no descarta lo escrito y durante el envío no se puede cerrar.
 - **Errores:** se muestran dentro del modal, que solo se cierra solo cuando el cambio se guardó.
 - **Botones de origen:** la acción frecuente lleva texto; editar y archivar dentro de una tarjeta usan ícono con nombre accesible y ayuda al pasar el cursor.
-- **Atributos de variante:** en el alta, los atributos del borrador se agregan, renombran y quitan en modales con un único campo «Nombre del atributo»; en el detalle, el alta y el renombrado usan el mismo campo y la eliminación usa el modal de confirmación de catálogo con la consecuencia de que un atributo con valores no se puede eliminar.
+- **Atributos de variante:** en el alta, los atributos del borrador se agregan y renombran en modales con un único campo «Nombre del atributo» y se quitan desde la fila; en el detalle, el alta y el renombrado usan el mismo campo y la eliminación usa el modal de confirmación de catálogo con la consecuencia de que un atributo con valores no se puede eliminar.
 - **Variantes dinámicas:** los modales de alta y edición muestran un campo de texto opcional por cada atributo definido, en el orden del producto y con la rejilla de formularios de catálogo; vacío significa sin valor. Sin atributos definidos, el alta permite guardar una variante sin atributos y la edición no ofrece guardar. Los resúmenes usan «Nombre: valor · …» o «Variante sin atributos».
 
 ## Do's and Don'ts

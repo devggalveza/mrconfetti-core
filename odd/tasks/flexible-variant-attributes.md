@@ -1,6 +1,6 @@
 # Feature: Flexible variant attributes
 
-Branch: `style/manager-sidebar-notion` · Base: `d0a43c4` · Status: implemented (T4 docs commit pending)
+Branch: `style/manager-sidebar-notion` · Base: `d0a43c4` · Status: implemented and verified
 Scope: catálogo, inventario y pantallas del Manager ya autorizadas para esas APIs.
 
 ## Specs
