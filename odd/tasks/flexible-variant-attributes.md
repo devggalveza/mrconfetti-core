@@ -1,0 +1,38 @@
+# Feature: Flexible variant attributes
+
+Branch: `style/manager-sidebar-notion` · Base: `d0a43c4` · Status: implementing
+Scope: catálogo, inventario y pantallas del Manager ya autorizadas para esas APIs.
+
+## Specs
+
+- **S1 — Request (user, verbatim).** «mira vamos a cambiar eso, necesito que sea flexible, porque desconozco o no se save si todos los productos tiene las mismas variante, eso significa que puedo decir que tipo de variantes y atributos, lo estandar en cualquier sistema de inventario o ecommerce, armame el plan y te confirma para que lo implementes»
+- **S2 — Previous verification (user, verbatim).** «verifica porque ya se tiene definido las variantes en los productos, la estructura permite agregar mas tipo de variantes, ya que por cada producto puede ser diferente»
+- **S3 — Confirmed choices (user, selected answers).** «Valor libre por variante (recomendado)»; «Sí, implementá el plan completo»; «3 commits previos y seguir en esta rama».
+- **S4 — Model accepted with the plan.** Each product defines its own ordered variant attributes; each variant stores optional free-text values for those attributes, scoped to the same product. Attributes no longer fixed to Talla, Color, Diseño and Material; missing value = no value row; duplicate full combination per product is still rejected; an attribute-less variant remains allowed as before. Product changes stay atomic and archived rules keep rejecting edits under archived ancestors.
+- **S5 — Migration accepted with the plan.** Existing four fields become per-product attributes `Talla`, `Color`, `Diseño`, `Material` with values per variant, preserving existing data. Existing migrations are never applied to a real database; local databases that cannot take the new migration are recreated (`bun run db:admin:reset`).
+- **S6 — API and search accepted with the plan.** Product responses expose ordered `variantAttributes`; variant responses expose their attribute values; create product accepts attributes plus variants atomically; add/update variant uses attribute ids; product attribute create/rename/delete routes exist under `catalog:manage` and deleting an attribute with values is rejected. Inventory stock rows expose dynamic variant attributes. Search in catalog and inventory is accent- and case-insensitive and matches each word against the product name or attribute values of the same variant. OpenAPI document and `openapi.json` stay in parity.
+- **S7 — Manager UI accepted with the plan.** Product creation defines attributes in the local draft and edits variants in a modal with dynamic fields; detail manages product attributes in modals and edits variants in dynamic modals; cards show dynamic summaries; inventory builds variant labels from dynamic attributes; placeholders/docs update. Existing modal behavior, loading/uncertain states, focus, responsive and archived read-only rules remain.
+- **S8 — Scope limits accepted with the plan.** No predefined value lists, no automatic Cartesian variant generation, no changes to presentations, prices, stock movements or orders. Existing changes in the worktree stay untouched.
+
+### Technical decisions (agent-owned, not user-confirmed)
+
+- Normalize the model as `catalog_variant_attribute` (per-product definition with ordered position) plus `catalog_variant_attribute_value` (one value per variant and attribute).
+- `catalog_variant` keeps a canonical `combination_key` based on attribute ids and trimmed values to enforce combination uniqueness with a unique index.
+- Attribute names are unique per product ignoring case and diacritics through a normalized key; values are trimmed and non-empty.
+- Attribute definitions and values are batch-loaded in the existing catalog reads to preserve snapshot consistency and search semantics.
+- Inventory stock responses replace the flat four fields with ordered dynamic variant attributes.
+
+## Tasks
+
+| ID | Specs | Route | Commit |
+| --- | --- | --- | --- |
+| T1 | S1-S5 | `packages/db/src/catalog/*`, migrations and DB helpers — schema, migration with backfill, domain reads/writes/search and integration tests | — |
+| T2 | S1, S4, S6 | `packages/api` contracts and document/openapi, `apps/server/src/modules/catalog`, `apps/server/src/modules/inventory` — API routes, validation and unit/integration tests | — |
+| T3 | S1, S4, S7 | `apps/manager/src/components` + routes — dynamic create/detail/inventory UI and modal management, design docs | — |
+| T4 | S1, S4-S8 | E2E mocks/specs, remaining docs and full verification | — |
+
+## Log
+
+- **L1.** User request verbatim: «mira vamos a cambiar eso, necesito que sea flexible, porque desconozco o no se save si todos los productos tiene las mismas variante, eso significa que puedo decir que tipo de variantes y atributos, lo estandar en cualquier sistema de inventario o ecommerce, armame el plan y te confirma para que lo implementes». Earlier verification request: «verifica porque ya se tiene definido las variantes en los productos, la estructura permite agregar mas tipo de variantes, ya que por cada producto puede ser diferente».
+- **L2.** Plan proposed and accepted by the user with selected answers: «Valor libre por variante (recomendado)», «Sí, implementá el plan completo», «3 commits previos y seguir en esta rama». Previous work was committed as `904f4a1`, `606fac1` and `d0a43c4`.
+- **L3.** Model and migration decisions: free-text values per variant, normalized per-product attribute definitions, canonical combination key, backfilled old fields and dynamic search/labels.
