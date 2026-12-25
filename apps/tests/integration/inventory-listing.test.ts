@@ -39,10 +39,7 @@ interface SeedInput {
   productName: string;
   now?: number;
   presentationNow?: number;
-  size?: string;
-  color?: string;
-  design?: string;
-  material?: string;
+  attributes?: Array<{ name: string; value: string }>;
   packagingType?: CatalogPackagingType;
   unitsPerPresentation?: number;
   soldOnlyComplete?: boolean;
@@ -69,11 +66,7 @@ async function seedPresentation(
   input: SeedInput,
 ): Promise<Seed> {
   const now = input.now ?? 1_000;
-  const definitions: Array<{ name: string; value: string }> = [];
-  if (input.size !== undefined) definitions.push({ name: "Talla", value: input.size });
-  if (input.color !== undefined) definitions.push({ name: "Color", value: input.color });
-  if (input.design !== undefined) definitions.push({ name: "Diseño", value: input.design });
-  if (input.material !== undefined) definitions.push({ name: "Material", value: input.material });
+  const definitions = input.attributes ?? [];
   const product = await createProduct(database.db, {
     name: input.productName,
     variantAttributes: definitions.map((definition) => ({ name: definition.name })),
@@ -226,16 +219,18 @@ describe("inventory stock listing API", () => {
       productName: "Globo plateado tamaño #5",
       now: 1_000,
       presentationNow: 1_200,
-      size: "#5",
-      color: "plateado",
-      design: "liso",
-      material: "látex",
+      attributes: [
+        { name: "Talla", value: "#5" },
+        { name: "Color", value: "plateado" },
+        { name: "Diseño", value: "liso" },
+        { name: "Material", value: "látex" },
+      ],
     });
     const second = await seedPresentation(database, {
       productName: "Inflador azul",
       now: 2_000,
       presentationNow: 2_200,
-      color: "azul",
+      attributes: [{ name: "Color", value: "azul" }],
       packagingType: "loose_units",
       unitsPerPresentation: 1,
       soldOnlyComplete: true,
@@ -288,19 +283,52 @@ describe("inventory stock listing API", () => {
     }
   });
 
+  it("returns arbitrary per-product variant attributes in order on list and stock rows", async () => {
+    const database = await openDatabase();
+    const seeded = await seedPresentation(database, {
+      productName: "Pastel personalizado",
+      now: 1_000,
+      presentationNow: 1_100,
+      attributes: [
+        { name: "Sabor", value: "Fresa" },
+        { name: "Tamaño", value: "Grande" },
+        { name: "Relleno", value: "Chocolate" },
+      ],
+    });
+    const app = administrationApp(database);
+    const expected = expectedRow(seeded, { onHand: 0, reserved: 0, available: 0 });
+    expect(expected.variantAttributes).toEqual([
+      { name: "Sabor", value: "Fresa" },
+      { name: "Tamaño", value: "Grande" },
+      { name: "Relleno", value: "Chocolate" },
+    ]);
+
+    const list = await app.request(LIST_PATH);
+    expect(list.status).toBe(200);
+    const listBody = await list.json();
+    expect(listBody).toEqual([expected]);
+    expect(JSON.stringify(listBody)).not.toContain("\"size\"");
+
+    const stock = await app.request(
+      `/api/inventory/presentations/${seeded.presentation.id}/stock`,
+    );
+    expect(stock.status).toBe(200);
+    await expect(stock.json()).resolves.toEqual(expected);
+  });
+
   it("matches trimmed Unicode product names case-insensitively and finds variant attributes", async () => {
     const database = await openDatabase();
     const rojo = await seedPresentation(database, {
       productName: "Muñeco rojo",
       now: 1_000,
       presentationNow: 1_020,
-      color: "plateado",
+      attributes: [{ name: "Color", value: "plateado" }],
     });
     const azul = await seedPresentation(database, {
       productName: "MUÑECO AZUL",
       now: 2_000,
       presentationNow: 2_020,
-      color: "plateado",
+      attributes: [{ name: "Color", value: "plateado" }],
     });
     const arbol = await seedPresentation(database, {
       productName: "Árbol verde",
@@ -348,21 +376,25 @@ describe("inventory stock listing API", () => {
     const curtain = await seedPresentation(database, {
       productName: "Cortina metálica",
       now: 1_000,
-      color: "Dorado",
+      attributes: [{ name: "Color", value: "Dorado" }],
     });
     const navy = await seedPresentation(database, {
       productName: "Globo látex",
       now: 2_000,
-      size: "12 pulgadas",
-      color: "Azul marino",
-      design: "Corazón",
-      material: "Látex",
+      attributes: [
+        { name: "Talla", value: "12 pulgadas" },
+        { name: "Color", value: "Azul marino" },
+        { name: "Diseño", value: "Corazón" },
+        { name: "Material", value: "Látex" },
+      ],
     });
     const silver = await seedPresentation(database, {
       productName: "Globo número 5",
       now: 3_000,
-      color: "Plateado",
-      material: "Aluminio",
+      attributes: [
+        { name: "Color", value: "Plateado" },
+        { name: "Material", value: "Aluminio" },
+      ],
     });
     const app = administrationApp(database);
     const search = async (query: string, extra = "") => {
@@ -544,7 +576,7 @@ describe("inventory stock listing API", () => {
       productName: "Globo plateado tamaño #5",
       now: 1_000,
       presentationNow: 1_200,
-      color: "plateado",
+      attributes: [{ name: "Color", value: "plateado" }],
     });
     await updatePresentationPrices(database.db, {
       presentationId: seed.presentation.id,

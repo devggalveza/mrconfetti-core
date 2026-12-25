@@ -41,6 +41,7 @@ interface SeededCatalog {
   productId: string;
   variantId: string;
   presentationId: string;
+  attributes: Record<"Talla" | "Color" | "Diseño" | "Material", string>;
 }
 
 async function seedCatalog(): Promise<SeededCatalog> {
@@ -49,14 +50,33 @@ async function seedCatalog(): Promise<SeededCatalog> {
   roots.push(database.root);
   const product = await createProduct(database.db, {
     name: "Globo plateado tamaño #5",
+    variantAttributes: [
+      { name: "Talla" },
+      { name: "Color" },
+      { name: "Diseño" },
+      { name: "Material" },
+    ],
     now: 1_000,
   });
+  const attributeId = (name: string): string => {
+    const attribute = product.variantAttributes.find((entry) => entry.name === name);
+    if (attribute === undefined) throw new Error(`Missing attribute ${name}`);
+    return attribute.id;
+  };
+  const attributes = {
+    Talla: attributeId("Talla"),
+    Color: attributeId("Color"),
+    Diseño: attributeId("Diseño"),
+    Material: attributeId("Material"),
+  };
   const variant = await addVariant(database.db, {
     productId: product.id,
-    size: "#5",
-    color: "plateado",
-    design: "liso",
-    material: "látex",
+    attributes: [
+      { attributeId: attributes.Talla, value: "#5" },
+      { attributeId: attributes.Color, value: "plateado" },
+      { attributeId: attributes.Diseño, value: "liso" },
+      { attributeId: attributes.Material, value: "látex" },
+    ],
     now: 1_100,
   });
   const presentation = await addPresentation(database.db, {
@@ -77,6 +97,7 @@ async function seedCatalog(): Promise<SeededCatalog> {
     productId: product.id,
     variantId: variant.id,
     presentationId: presentation.id,
+    attributes,
   };
 }
 
@@ -109,10 +130,41 @@ function activePresentation(seeded: SeededCatalog) {
   };
 }
 
+function expectedVariantAttributes(
+  seeded: SeededCatalog,
+  values: {
+    Talla?: string | null;
+    Color?: string | null;
+    Diseño?: string | null;
+    Material?: string | null;
+  } = {},
+) {
+  const resolved = {
+    Talla: "#5",
+    Color: "plateado",
+    Diseño: "liso",
+    Material: "látex",
+    ...values,
+  };
+  return (["Talla", "Color", "Diseño", "Material"] as const)
+    .filter((name) => resolved[name] !== null)
+    .map((name) => ({
+      attributeId: seeded.attributes[name],
+      name,
+      value: resolved[name] as string,
+    }));
+}
+
 function expectedAdministrationProduct(seeded: SeededCatalog) {
   return {
     id: seeded.productId,
     name: "Globo plateado tamaño #5",
+    variantAttributes: [
+      { id: seeded.attributes.Talla, name: "Talla" },
+      { id: seeded.attributes.Color, name: "Color" },
+      { id: seeded.attributes.Diseño, name: "Diseño" },
+      { id: seeded.attributes.Material, name: "Material" },
+    ],
     archivedAt: null,
     createdAt: 1_000,
     updatedAt: 1_000,
@@ -120,10 +172,7 @@ function expectedAdministrationProduct(seeded: SeededCatalog) {
       {
         id: seeded.variantId,
         productId: seeded.productId,
-        size: "#5",
-        color: "plateado",
-        design: "liso",
-        material: "látex",
+        attributes: expectedVariantAttributes(seeded),
         archivedAt: null,
         createdAt: 1_100,
         updatedAt: 1_100,
@@ -149,20 +198,43 @@ describe("catalog archive API", () => {
     const productResponse = await app.request(LIST_PATH, {
       method: "POST",
       headers: jsonHeaders,
-      body: JSON.stringify({ name: "Globo" }),
+      body: JSON.stringify({ name: "Globo", variantAttributes: [{ name: "Talla" }] }),
     });
     expect(productResponse.status).toBe(201);
-    const product = await productResponse.json();
-    expect(product).toMatchObject({ name: "Globo", archivedAt: null, variants: [] });
+    const product = (await productResponse.json()) as {
+      id: string;
+      variantAttributes: Array<{ id: string; name: string }>;
+    };
+    expect(product).toMatchObject({
+      name: "Globo",
+      variantAttributes: [{ id: expect.any(String), name: "Talla" }],
+      archivedAt: null,
+      variants: [],
+    });
 
     const variantResponse = await app.request(`/api/catalog/products/${product.id}/variants`, {
       method: "POST",
       headers: jsonHeaders,
-      body: JSON.stringify({ size: "#5" }),
+      body: JSON.stringify({
+        attributes: [{ attributeId: product.variantAttributes[0]?.id, value: "#5" }],
+      }),
     });
     expect(variantResponse.status).toBe(201);
-    const variant = await variantResponse.json();
-    expect(variant).toMatchObject({ size: "#5", archivedAt: null, presentations: [] });
+    const variant = (await variantResponse.json()) as {
+      id: string;
+      attributes: Array<{ attributeId: string; name: string; value: string }>;
+    };
+    expect(variant).toMatchObject({
+      attributes: [
+        {
+          attributeId: product.variantAttributes[0]?.id,
+          name: "Talla",
+          value: "#5",
+        },
+      ],
+      archivedAt: null,
+      presentations: [],
+    });
 
     const presentationResponse = await app.request(
       `/api/catalog/variants/${variant.id}/presentations`,
@@ -368,10 +440,7 @@ describe("catalog archive API", () => {
     const database = seeded.database;
     const secondVariant = await addVariant(database.db, {
       productId: seeded.productId,
-      size: "#7",
-      color: "rojo",
-      design: "liso",
-      material: "látex",
+      attributes: expectedVariantAttributes(seeded, { Talla: "#7", Color: "rojo" }),
       now: 1_400,
     });
     const secondPresentation = await addPresentation(database.db, {
@@ -381,10 +450,15 @@ describe("catalog archive API", () => {
       soldOnlyComplete: false,
       now: 1_500,
     });
-    const otherProduct = await createProduct(database.db, { name: "Inflador", now: 1_600 });
+    const otherProduct = await createProduct(database.db, {
+      name: "Inflador",
+      variantAttributes: [{ name: "Talla" }],
+      now: 1_600,
+    });
+    const otherAttributeId = otherProduct.variantAttributes[0]?.id ?? MISSING_ID;
     const otherVariant = await addVariant(database.db, {
       productId: otherProduct.id,
-      size: "único",
+      attributes: [{ attributeId: otherAttributeId, value: "único" }],
       now: 1_700,
     });
     const otherPresentation = await addPresentation(database.db, {
@@ -428,6 +502,7 @@ describe("catalog archive API", () => {
     expect(archivedProductDetail).toEqual({
       id: otherProduct.id,
       name: "Inflador",
+      variantAttributes: otherProduct.variantAttributes,
       archivedAt: expect.any(Number),
       createdAt: 1_600,
       updatedAt: expect.any(Number),
@@ -435,19 +510,13 @@ describe("catalog archive API", () => {
         {
           id: otherVariant.id,
           productId: otherProduct.id,
-          size: "único",
-          color: null,
-          design: null,
-          material: null,
+          attributes: [
+            { attributeId: otherAttributeId, name: "Talla", value: "único" },
+          ],
           archivedAt: null,
           createdAt: 1_700,
           updatedAt: 1_700,
-          presentations: [
-            {
-              ...archivedOtherPresentation,
-              archivedAt: expect.any(Number),
-            },
-          ],
+          presentations: [archivedOtherPresentation],
         },
       ],
     });
@@ -483,7 +552,9 @@ describe("catalog archive API", () => {
     const variantEdit = await app.request(variantPath(seeded.variantId), {
       method: "PATCH",
       headers: jsonHeaders,
-      body: JSON.stringify({ size: "#7" }),
+      body: JSON.stringify({
+        attributes: [{ attributeId: seeded.attributes.Talla, value: "#7" }],
+      }),
     });
     expect(variantEdit.status).toBe(409);
     await expect(variantEdit.json()).resolves.toEqual({ message: VARIANT_ARCHIVED_MESSAGE });
@@ -514,7 +585,9 @@ describe("catalog archive API", () => {
     const newVariant = await app.request(`/api/catalog/products/${seeded.productId}/variants`, {
       method: "POST",
       headers: jsonHeaders,
-      body: JSON.stringify({ size: "#9" }),
+      body: JSON.stringify({
+        attributes: [{ attributeId: seeded.attributes.Talla, value: "#9" }],
+      }),
     });
     expect(newVariant.status).toBe(409);
     await expect(newVariant.json()).resolves.toEqual({ message: PRODUCT_ARCHIVED_MESSAGE });
@@ -593,11 +666,7 @@ describe("catalog archive API", () => {
     await expect(archivedPresentationAgain.json()).resolves.toEqual(archivedPresentation);
 
     const detailWithArchivedChildren = {
-      id: archivedProduct.id,
-      name: archivedProduct.name,
-      archivedAt: archivedProduct.archivedAt,
-      createdAt: archivedProduct.createdAt,
-      updatedAt: archivedProduct.updatedAt,
+      ...archivedProduct,
       variants: [
         {
           ...archivedVariant,
@@ -637,7 +706,9 @@ describe("catalog archive API", () => {
     const variantEdit = await app.request(variantPath(seeded.variantId), {
       method: "PATCH",
       headers: jsonHeaders,
-      body: JSON.stringify({ size: "#7" }),
+      body: JSON.stringify({
+        attributes: [{ attributeId: seeded.attributes.Talla, value: "#7" }],
+      }),
     });
     expect(variantEdit.status).toBe(409);
     await expect(variantEdit.json()).resolves.toEqual({ message: VARIANT_ARCHIVED_MESSAGE });
@@ -730,7 +801,9 @@ describe("catalog archive API", () => {
     const variantEdit = await app.request(variantPath(seeded.variantId), {
       method: "PATCH",
       headers: jsonHeaders,
-      body: JSON.stringify({ color: "rojo" }),
+      body: JSON.stringify({
+        attributes: [{ attributeId: seeded.attributes.Color, value: "rojo" }],
+      }),
     });
     expect(variantEdit.status).toBe(409);
     await expect(variantEdit.json()).resolves.toEqual({ message: VARIANT_ARCHIVED_MESSAGE });
@@ -805,7 +878,12 @@ describe("catalog archive API", () => {
     const variantEdit = await app.request(variantPath(seeded.variantId), {
       method: "PATCH",
       headers: jsonHeaders,
-      body: JSON.stringify({ size: "#7", color: "rojo" }),
+      body: JSON.stringify({
+        attributes: [
+          { attributeId: seeded.attributes.Talla, value: "#7" },
+          { attributeId: seeded.attributes.Color, value: "rojo" },
+        ],
+      }),
     });
     expect(variantEdit.status).toBe(409);
     await expect(variantEdit.json()).resolves.toEqual({ message: VARIANT_ARCHIVED_MESSAGE });

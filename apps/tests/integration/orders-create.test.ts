@@ -81,12 +81,20 @@ async function seedPresentation(
   const now = options.now ?? 1_000;
   const product = await createProduct(database.db, {
     name: options.name ?? "Globo plateado tamaño #5",
+    variantAttributes: [{ name: "Talla" }, { name: "Color" }],
     now,
   });
+  const attributeId = (name: string): string => {
+    const attribute = product.variantAttributes.find((entry) => entry.name === name);
+    if (attribute === undefined) throw new Error(`Missing attribute ${name}`);
+    return attribute.id;
+  };
   const variant = await addVariant(database.db, {
     productId: product.id,
-    size: "#5",
-    color: "plateado",
+    attributes: [
+      { attributeId: attributeId("Talla"), value: "#5" },
+      { attributeId: attributeId("Color"), value: "plateado" },
+    ],
     now: now + 100,
   });
   const presentation = await addPresentation(database.db, {

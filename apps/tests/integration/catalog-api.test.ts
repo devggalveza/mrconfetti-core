@@ -18,9 +18,15 @@ import type { StaffLookup } from "../../server/src/lib/staff-authorization";
 const MISSING_ID = "99999999-9999-4999-8999-999999999999";
 const LIST_PATH = "/api/catalog/products";
 const productPath = (id: string) => `/api/catalog/products/${id}`;
+const archiveProductPath = (id: string) => `/api/catalog/products/${id}/archive`;
 const variantsPath = (id: string) => `/api/catalog/products/${id}/variants`;
+const variantAttributesPath = (id: string) =>
+  `/api/catalog/products/${id}/variant-attributes`;
+const variantAttributePath = (productId: string, attributeId: string) =>
+  `/api/catalog/products/${productId}/variant-attributes/${attributeId}`;
 const presentationsPath = (id: string) => `/api/catalog/variants/${id}/presentations`;
 const pricesPath = (id: string) => `/api/catalog/presentations/${id}/prices`;
+const jsonHeaders = { "content-type": "application/json" };
 
 const databases: CatalogTestDatabase[] = [];
 const roots: string[] = [];
@@ -34,19 +40,42 @@ interface SeededCatalog {
   productId: string;
   variantId: string;
   presentationId: string;
+  attributes: Record<"Talla" | "Color" | "Diseño" | "Material", string>;
 }
 
 async function seedCatalog(): Promise<SeededCatalog> {
   const database = await createCatalogTestDatabase();
   databases.push(database);
   roots.push(database.root);
-  const product = await createProduct(database.db, { name: "Globo plateado tamaño #5", now: 1000 });
+  const product = await createProduct(database.db, {
+    name: "Globo plateado tamaño #5",
+    variantAttributes: [
+      { name: "Talla" },
+      { name: "Color" },
+      { name: "Diseño" },
+      { name: "Material" },
+    ],
+    now: 1000,
+  });
+  const attributeId = (name: string): string => {
+    const attribute = product.variantAttributes.find((entry) => entry.name === name);
+    if (attribute === undefined) throw new Error(`Missing attribute ${name}`);
+    return attribute.id;
+  };
+  const attributes = {
+    Talla: attributeId("Talla"),
+    Color: attributeId("Color"),
+    Diseño: attributeId("Diseño"),
+    Material: attributeId("Material"),
+  };
   const variant = await addVariant(database.db, {
     productId: product.id,
-    size: "#5",
-    color: "plateado",
-    design: "liso",
-    material: "látex",
+    attributes: [
+      { attributeId: attributes.Talla, value: "#5" },
+      { attributeId: attributes.Color, value: "plateado" },
+      { attributeId: attributes.Diseño, value: "liso" },
+      { attributeId: attributes.Material, value: "látex" },
+    ],
     now: 1100,
   });
   const presentation = await addPresentation(database.db, {
@@ -67,12 +96,25 @@ async function seedCatalog(): Promise<SeededCatalog> {
     productId: product.id,
     variantId: variant.id,
     presentationId: presentation.id,
+    attributes,
   };
 }
 
 async function countProducts(client: Database["$client"]): Promise<number> {
   const result = await client.execute("SELECT COUNT(*) AS total FROM catalog_product");
   return Number(result.rows[0]?.total ?? 0);
+}
+
+async function countAttributes(client: Database["$client"]): Promise<number> {
+  const result = await client.execute("SELECT COUNT(*) AS total FROM catalog_variant_attribute");
+  return Number(result.rows[0]?.total ?? 0);
+}
+
+function administrationApp(database: CatalogTestDatabase) {
+  return createCatalogApp(database, {
+    session: sessionFor("admin-1"),
+    lookup: membershipFor(["administration"]),
+  });
 }
 
 describe("catalog API authorization", () => {
@@ -82,10 +124,35 @@ describe("catalog API authorization", () => {
     const requests = [
       app.request(LIST_PATH),
       app.request(productPath(seeded.productId)),
-      app.request(LIST_PATH, { method: "POST", body: JSON.stringify({ name: "Nuevo" }), headers: { "content-type": "application/json" } }),
-      app.request(variantsPath(seeded.productId), { method: "POST", body: JSON.stringify({ size: "#7" }), headers: { "content-type": "application/json" } }),
-      app.request(presentationsPath(seeded.variantId), { method: "POST", body: JSON.stringify({ packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }), headers: { "content-type": "application/json" } }),
-      app.request(pricesPath(seeded.presentationId), { method: "PATCH", body: JSON.stringify({ sellingPriceCentavos: 600 }), headers: { "content-type": "application/json" } }),
+      app.request(LIST_PATH, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ name: "Nuevo" }) }),
+      app.request(variantsPath(seeded.productId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ attributes: [{ attributeId: seeded.attributes.Talla, value: "#7" }] }),
+      }),
+      app.request(variantAttributesPath(seeded.productId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "Nuevo" }),
+      }),
+      app.request(variantAttributePath(seeded.productId, seeded.attributes.Talla), {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "Renombrado" }),
+      }),
+      app.request(variantAttributePath(seeded.productId, seeded.attributes.Talla), {
+        method: "DELETE",
+      }),
+      app.request(presentationsPath(seeded.variantId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }),
+      }),
+      app.request(pricesPath(seeded.presentationId), {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ sellingPriceCentavos: 600 }),
+      }),
     ];
     const responses = await Promise.all(requests);
     for (const response of responses) {
@@ -97,21 +164,48 @@ describe("catalog API authorization", () => {
   it("returns 403 for sales on every write and leaves data unchanged", async () => {
     const seeded = await seedCatalog();
     const before = await countProducts(seeded.database.client);
+    const beforeAttributes = await countAttributes(seeded.database.client);
     const app = createCatalogApp(seeded.database, {
       session: sessionFor("sales-1"),
       lookup: membershipFor(["sales"]),
     });
     const responses = await Promise.all([
-      app.request(LIST_PATH, { method: "POST", body: JSON.stringify({ name: "Nuevo" }), headers: { "content-type": "application/json" } }),
-      app.request(variantsPath(seeded.productId), { method: "POST", body: JSON.stringify({ size: "#7" }), headers: { "content-type": "application/json" } }),
-      app.request(presentationsPath(seeded.variantId), { method: "POST", body: JSON.stringify({ packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }), headers: { "content-type": "application/json" } }),
-      app.request(pricesPath(seeded.presentationId), { method: "PATCH", body: JSON.stringify({ sellingPriceCentavos: 600, costCentavos: 200 }), headers: { "content-type": "application/json" } }),
+      app.request(LIST_PATH, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ name: "Nuevo" }) }),
+      app.request(variantsPath(seeded.productId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ attributes: [{ attributeId: seeded.attributes.Talla, value: "#7" }] }),
+      }),
+      app.request(variantAttributesPath(seeded.productId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "Nuevo" }),
+      }),
+      app.request(variantAttributePath(seeded.productId, seeded.attributes.Talla), {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "Renombrado" }),
+      }),
+      app.request(variantAttributePath(seeded.productId, seeded.attributes.Talla), {
+        method: "DELETE",
+      }),
+      app.request(presentationsPath(seeded.variantId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }),
+      }),
+      app.request(pricesPath(seeded.presentationId), {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ sellingPriceCentavos: 600, costCentavos: 200 }),
+      }),
     ]);
     for (const response of responses) {
       expect(response.status).toBe(403);
       await expect(response.json()).resolves.toEqual({ message: "Permission denied" });
     }
     expect(await countProducts(seeded.database.client)).toBe(before);
+    expect(await countAttributes(seeded.database.client)).toBe(beforeAttributes);
     const prices = await seeded.database.client.execute({
       sql: "SELECT selling_price_centavos, cost_centavos FROM catalog_presentation WHERE id = ?",
       args: [seeded.presentationId],
@@ -127,10 +221,27 @@ describe("catalog API authorization", () => {
     });
     const responses = await Promise.all([
       app.request(LIST_PATH),
-      app.request(LIST_PATH, { method: "POST", body: JSON.stringify({ name: "Nuevo" }), headers: { "content-type": "application/json" } }),
-      app.request(variantsPath(seeded.productId), { method: "POST", body: JSON.stringify({ size: "#7" }), headers: { "content-type": "application/json" } }),
-      app.request(presentationsPath(seeded.variantId), { method: "POST", body: JSON.stringify({ packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }), headers: { "content-type": "application/json" } }),
-      app.request(pricesPath(seeded.presentationId), { method: "PATCH", body: JSON.stringify({ sellingPriceCentavos: 600 }), headers: { "content-type": "application/json" } }),
+      app.request(LIST_PATH, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ name: "Nuevo" }) }),
+      app.request(variantsPath(seeded.productId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ attributes: [{ attributeId: seeded.attributes.Talla, value: "#7" }] }),
+      }),
+      app.request(variantAttributesPath(seeded.productId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "Nuevo" }),
+      }),
+      app.request(presentationsPath(seeded.variantId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }),
+      }),
+      app.request(pricesPath(seeded.presentationId), {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ sellingPriceCentavos: 600 }),
+      }),
     ]);
     for (const response of responses) {
       expect(response.status).toBe(403);
@@ -159,25 +270,40 @@ describe("catalog API projections", () => {
     });
     const list = await app.request(LIST_PATH);
     expect(list.status).toBe(200);
-    const listed = (await list.json()) as Array<{ variants: Array<{ presentations: Array<Record<string, unknown>> }> }>;
+    const listed = (await list.json()) as Array<{
+      variantAttributes: Array<{ id: string; name: string }>;
+      variants: Array<{ attributes: Array<Record<string, unknown>>; presentations: Array<Record<string, unknown>> }>;
+    }>;
+    expect(listed[0]?.variantAttributes.map((attribute) => attribute.name)).toEqual([
+      "Talla",
+      "Color",
+      "Diseño",
+      "Material",
+    ]);
+    expect(listed[0]?.variants[0]?.attributes.map((attribute) => attribute.name)).toEqual([
+      "Talla",
+      "Color",
+      "Diseño",
+      "Material",
+    ]);
     const listedPresentation = listed[0]?.variants[0]?.presentations[0];
     expect(listedPresentation).toMatchObject({ sellingPriceCentavos: 500 });
     expect(listedPresentation).not.toHaveProperty("costCentavos");
     expect(JSON.stringify(listed)).not.toContain("costCentavos");
+    expect(JSON.stringify(listed)).not.toContain("\"size\"");
 
     const single = await app.request(productPath(seeded.productId));
     expect(single.status).toBe(200);
-    const product = (await single.json()) as { variants: Array<{ presentations: Array<Record<string, unknown>> }> };
+    const product = (await single.json()) as {
+      variants: Array<{ presentations: Array<Record<string, unknown>> }>;
+    };
     expect(product.variants[0]?.presentations[0]).not.toHaveProperty("costCentavos");
     expect(JSON.stringify(product)).not.toContain("costCentavos");
   });
 
   it("returns cost fields to administration on list and get", async () => {
     const seeded = await seedCatalog();
-    const app = createCatalogApp(seeded.database, {
-      session: sessionFor("admin-1"),
-      lookup: membershipFor(["administration"]),
-    });
+    const app = administrationApp(seeded.database);
     const list = await app.request(LIST_PATH);
     expect(list.status).toBe(200);
     const listed = (await list.json()) as Array<{ variants: Array<{ presentations: Array<Record<string, unknown>> }> }>;
@@ -192,36 +318,294 @@ describe("catalog API projections", () => {
   });
 });
 
+describe("catalog API attribute management", () => {
+  it("adds, renames and deletes product variant attributes in order", async () => {
+    const seeded = await seedCatalog();
+    const app = administrationApp(seeded.database);
+
+    const added = await app.request(variantAttributesPath(seeded.productId), {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ name: "  Acabado  " }),
+    });
+    expect(added.status).toBe(201);
+    const addedBody = (await added.json()) as { id: string; name: string };
+    expect(addedBody).toEqual({ id: expect.any(String), name: "Acabado" });
+
+    const listed = await app.request(productPath(seeded.productId));
+    const listedBody = (await listed.json()) as {
+      variantAttributes: Array<{ id: string; name: string }>;
+    };
+    expect(listedBody.variantAttributes.map((attribute) => attribute.name)).toEqual([
+      "Talla",
+      "Color",
+      "Diseño",
+      "Material",
+      "Acabado",
+    ]);
+
+    const variantResponse = await app.request(variantsPath(seeded.productId), {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        attributes: [{ attributeId: addedBody.id, value: "  brillante  " }],
+      }),
+    });
+    expect(variantResponse.status).toBe(201);
+    const createdVariant = (await variantResponse.json()) as {
+      id: string;
+      attributes: Array<{ attributeId: string; name: string; value: string }>;
+      presentations: unknown[];
+    };
+    expect(createdVariant.attributes).toEqual([
+      { attributeId: addedBody.id, name: "Acabado", value: "brillante" },
+    ]);
+    expect(createdVariant.presentations).toEqual([]);
+
+    const renamed = await app.request(
+      variantAttributePath(seeded.productId, addedBody.id),
+      {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "  Barniz  " }),
+      },
+    );
+    expect(renamed.status).toBe(200);
+    await expect(renamed.json()).resolves.toEqual({ id: addedBody.id, name: "Barniz" });
+
+    const afterRename = await app.request(productPath(seeded.productId));
+    const afterRenameBody = (await afterRename.json()) as {
+      variantAttributes: Array<{ id: string; name: string }>;
+      variants: Array<{
+        id: string;
+        attributes: Array<{ attributeId: string; name: string; value: string }>;
+      }>;
+    };
+    expect(afterRenameBody.variantAttributes.map((attribute) => attribute.name)).toEqual([
+      "Talla",
+      "Color",
+      "Diseño",
+      "Material",
+      "Barniz",
+    ]);
+    expect(
+      afterRenameBody.variants.find((variant) => variant.id === createdVariant.id)?.attributes,
+    ).toEqual([{ attributeId: addedBody.id, name: "Barniz", value: "brillante" }]);
+
+    const deleteWithValues = await app.request(
+      variantAttributePath(seeded.productId, addedBody.id),
+      { method: "DELETE" },
+    );
+    expect(deleteWithValues.status).toBe(409);
+    await expect(deleteWithValues.json()).resolves.toEqual({
+      message: "Catalog variant attribute with values cannot be deleted",
+    });
+
+    const duplicate = await app.request(variantAttributesPath(seeded.productId), {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ name: "COLOR" }),
+    });
+    expect(duplicate.status).toBe(409);
+    await expect(duplicate.json()).resolves.toEqual({
+      message: "Catalog variant attribute name already exists for product",
+    });
+
+    const duplicateRename = await app.request(
+      variantAttributePath(seeded.productId, addedBody.id),
+      {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "color" }),
+      },
+    );
+    expect(duplicateRename.status).toBe(409);
+    await expect(duplicateRename.json()).resolves.toEqual({
+      message: "Catalog variant attribute name already exists for product",
+    });
+
+    const otherProduct = await createProduct(seeded.database.db, {
+      name: "Otro producto",
+      variantAttributes: [{ name: "Material" }],
+      now: 2_000,
+    });
+    const foreignAttributeId = otherProduct.variantAttributes[0]?.id ?? MISSING_ID;
+    const foreignRename = await app.request(
+      variantAttributePath(seeded.productId, foreignAttributeId),
+      {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "Ajeno" }),
+      },
+    );
+    expect(foreignRename.status).toBe(404);
+    await expect(foreignRename.json()).resolves.toEqual({
+      message: "Catalog variant attribute not found",
+    });
+
+    const missingRename = await app.request(variantAttributePath(seeded.productId, MISSING_ID), {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify({ name: "Fantasma" }),
+    });
+    expect(missingRename.status).toBe(404);
+    await expect(missingRename.json()).resolves.toEqual({
+      message: "Catalog variant attribute not found",
+    });
+
+    const missingDelete = await app.request(variantAttributePath(seeded.productId, MISSING_ID), {
+      method: "DELETE",
+    });
+    expect(missingDelete.status).toBe(404);
+    await expect(missingDelete.json()).resolves.toEqual({
+      message: "Catalog variant attribute not found",
+    });
+
+    const unusedProduct = await createProduct(seeded.database.db, {
+      name: "Sin valores",
+      variantAttributes: [{ name: "Color" }],
+      now: 3_000,
+    });
+    const unusedAttributeId = unusedProduct.variantAttributes[0]?.id ?? MISSING_ID;
+    const deleted = await app.request(
+      variantAttributePath(unusedProduct.id, unusedAttributeId),
+      { method: "DELETE" },
+    );
+    expect(deleted.status).toBe(200);
+    await expect(deleted.json()).resolves.toEqual({ id: unusedAttributeId, name: "Color" });
+    const afterDelete = await app.request(productPath(unusedProduct.id));
+    const afterDeleteBody = (await afterDelete.json()) as {
+      variantAttributes: Array<{ id: string; name: string }>;
+    };
+    expect(afterDeleteBody.variantAttributes).toEqual([]);
+
+    const missingForeignDelete = await app.request(
+      variantAttributePath(unusedProduct.id, addedBody.id),
+      { method: "DELETE" },
+    );
+    expect(missingForeignDelete.status).toBe(404);
+  });
+
+  it("validates attribute management bodies and rejects archived products with 409", async () => {
+    const seeded = await seedCatalog();
+    const app = administrationApp(seeded.database);
+    const before = await countAttributes(seeded.database.client);
+
+    const invalidAdd = await app.request(variantAttributesPath(seeded.productId), {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ name: "   " }),
+    });
+    expect(invalidAdd.status).toBe(400);
+    await expect(invalidAdd.json()).resolves.toEqual({ message: "Invalid request" });
+
+    const invalidRename = await app.request(
+      variantAttributePath(seeded.productId, seeded.attributes.Talla),
+      {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "" }),
+      },
+    );
+    expect(invalidRename.status).toBe(400);
+    expect(await countAttributes(seeded.database.client)).toBe(before);
+
+    const archived = await app.request(archiveProductPath(seeded.productId), {
+      method: "POST",
+    });
+    expect(archived.status).toBe(200);
+
+    const archivedAdd = await app.request(variantAttributesPath(seeded.productId), {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ name: "Nuevo" }),
+    });
+    expect(archivedAdd.status).toBe(409);
+    await expect(archivedAdd.json()).resolves.toEqual({
+      message: "Catalog product is archived",
+    });
+
+    const archivedRename = await app.request(
+      variantAttributePath(seeded.productId, seeded.attributes.Talla),
+      {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "Renombrado" }),
+      },
+    );
+    expect(archivedRename.status).toBe(409);
+    await expect(archivedRename.json()).resolves.toEqual({
+      message: "Catalog product is archived",
+    });
+
+    const archivedDelete = await app.request(
+      variantAttributePath(seeded.productId, seeded.attributes.Diseño),
+      { method: "DELETE" },
+    );
+    expect(archivedDelete.status).toBe(409);
+    await expect(archivedDelete.json()).resolves.toEqual({
+      message: "Catalog product is archived",
+    });
+  });
+});
+
 describe("catalog API mutations and validation", () => {
   it("creates products, variants and presentations and updates prices for administration", async () => {
     const seeded = await seedCatalog();
-    const app = createCatalogApp(seeded.database, {
-      session: sessionFor("admin-1"),
-      lookup: membershipFor(["administration"]),
-    });
-    const headers = { "content-type": "application/json" };
+    const app = administrationApp(seeded.database);
 
     const createdProduct = await app.request(LIST_PATH, {
       method: "POST",
-      headers,
-      body: JSON.stringify({ name: "Inflador" }),
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        name: "Inflador",
+        variantAttributes: [{ name: "Talla" }, { name: "Material" }],
+      }),
     });
     expect(createdProduct.status).toBe(201);
-    const product = (await createdProduct.json()) as { id: string; name: string; variants: unknown[] };
+    const product = (await createdProduct.json()) as {
+      id: string;
+      name: string;
+      variantAttributes: Array<{ id: string; name: string }>;
+      variants: unknown[];
+    };
     expect(product).toMatchObject({ name: "Inflador", variants: [] });
+    expect(product.variantAttributes.map((attribute) => attribute.name)).toEqual([
+      "Talla",
+      "Material",
+    ]);
+    const talla = product.variantAttributes.find((attribute) => attribute.name === "Talla")?.id;
+    const material = product.variantAttributes.find((attribute) => attribute.name === "Material")?.id;
+    expect(talla).toBeTruthy();
+    expect(material).toBeTruthy();
 
     const createdVariant = await app.request(variantsPath(product.id), {
       method: "POST",
-      headers,
-      body: JSON.stringify({ size: "único", material: "plástico" }),
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        attributes: [
+          { attributeId: talla, value: " único " },
+          { attributeId: material, value: " plástico " },
+        ],
+      }),
     });
     expect(createdVariant.status).toBe(201);
-    const variant = (await createdVariant.json()) as { id: string; size: string; material: string; presentations: unknown[] };
-    expect(variant).toMatchObject({ size: "único", material: "plástico", presentations: [] });
+    const variant = (await createdVariant.json()) as {
+      id: string;
+      attributes: Array<{ attributeId: string; name: string; value: string }>;
+      presentations: unknown[];
+    };
+    expect(variant).toMatchObject({
+      attributes: [
+        { attributeId: talla, name: "Talla", value: "único" },
+        { attributeId: material, name: "Material", value: "plástico" },
+      ],
+      presentations: [],
+    });
 
     const createdPresentation = await app.request(presentationsPath(variant.id), {
       method: "POST",
-      headers,
+      headers: jsonHeaders,
       body: JSON.stringify({
         packagingType: "closed_packaging",
         unitsPerPresentation: 1,
@@ -247,7 +631,7 @@ describe("catalog API mutations and validation", () => {
 
     const createdLoosePresentation = await app.request(presentationsPath(variant.id), {
       method: "POST",
-      headers,
+      headers: jsonHeaders,
       body: JSON.stringify({
         packagingType: "loose_units",
         unitsPerPresentation: 1,
@@ -273,7 +657,7 @@ describe("catalog API mutations and validation", () => {
 
     const updated = await app.request(pricesPath(presentation.id), {
       method: "PATCH",
-      headers,
+      headers: jsonHeaders,
       body: JSON.stringify({ sellingPriceCentavos: 1500, costCentavos: 900 }),
     });
     expect(updated.status).toBe(200);
@@ -286,12 +670,16 @@ describe("catalog API mutations and validation", () => {
     expect(reloaded.status).toBe(200);
     const persisted = (await reloaded.json()) as {
       variants: Array<{
-        size: string | null;
-        material: string | null;
+        attributes: Array<{ attributeId: string; name: string; value: string }>;
         presentations: Array<Record<string, unknown>>;
       }>;
     };
-    expect(persisted.variants[0]).toMatchObject({ size: "único", material: "plástico" });
+    expect(persisted.variants[0]).toMatchObject({
+      attributes: [
+        { attributeId: talla, name: "Talla", value: "único" },
+        { attributeId: material, name: "Material", value: "plástico" },
+      ],
+    });
     const persistedPresentations = persisted.variants[0]?.presentations ?? [];
     expect(persistedPresentations).toHaveLength(2);
     expect(persistedPresentations.find((item) => item.id === presentation.id)).toMatchObject({
@@ -313,15 +701,11 @@ describe("catalog API mutations and validation", () => {
 
   it("updates prices without clearing the omitted price field", async () => {
     const seeded = await seedCatalog();
-    const app = createCatalogApp(seeded.database, {
-      session: sessionFor("admin-1"),
-      lookup: membershipFor(["administration"]),
-    });
-    const headers = { "content-type": "application/json" };
+    const app = administrationApp(seeded.database);
 
     const updatedSelling = await app.request(pricesPath(seeded.presentationId), {
       method: "PATCH",
-      headers,
+      headers: jsonHeaders,
       body: JSON.stringify({ sellingPriceCentavos: 700 }),
     });
     expect(updatedSelling.status).toBe(200);
@@ -332,7 +716,7 @@ describe("catalog API mutations and validation", () => {
 
     const updatedCost = await app.request(pricesPath(seeded.presentationId), {
       method: "PATCH",
-      headers,
+      headers: jsonHeaders,
       body: JSON.stringify({ costCentavos: 250 }),
     });
     expect(updatedCost.status).toBe(200);
@@ -345,17 +729,43 @@ describe("catalog API mutations and validation", () => {
   it("returns 400 for validation errors and leaves stored data unchanged", async () => {
     const seeded = await seedCatalog();
     const before = await countProducts(seeded.database.client);
-    const app = createCatalogApp(seeded.database, {
-      session: sessionFor("admin-1"),
-      lookup: membershipFor(["administration"]),
-    });
-    const headers = { "content-type": "application/json" };
+    const app = administrationApp(seeded.database);
     const responses = await Promise.all([
-      app.request(LIST_PATH, { method: "POST", headers, body: JSON.stringify({ name: "   " }) }),
-      app.request(variantsPath(seeded.productId), { method: "POST", headers, body: JSON.stringify({ color: "" }) }),
-      app.request(presentationsPath(seeded.variantId), { method: "POST", headers, body: JSON.stringify({ packagingType: "closed_packaging", unitsPerPresentation: 0, soldOnlyComplete: false }) }),
-      app.request(pricesPath(seeded.presentationId), { method: "PATCH", headers, body: JSON.stringify({}) }),
-      app.request(pricesPath(seeded.presentationId), { method: "PATCH", headers, body: JSON.stringify({ sellingPriceCentavos: -1 }) }),
+      app.request(LIST_PATH, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ name: "   " }) }),
+      app.request(variantsPath(seeded.productId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ attributes: [{ attributeId: seeded.attributes.Color, value: "" }] }),
+      }),
+      app.request(variantsPath(seeded.productId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          attributes: [
+            { attributeId: seeded.attributes.Color, value: "rojo" },
+            { attributeId: seeded.attributes.Color, value: "azul" },
+          ],
+        }),
+      }),
+      app.request(presentationsPath(seeded.variantId), {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          packagingType: "closed_packaging",
+          unitsPerPresentation: 0,
+          soldOnlyComplete: false,
+        }),
+      }),
+      app.request(pricesPath(seeded.presentationId), {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({}),
+      }),
+      app.request(pricesPath(seeded.presentationId), {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ sellingPriceCentavos: -1 }),
+      }),
     ]);
     for (const response of responses) {
       expect(response.status).toBe(400);
@@ -369,34 +779,78 @@ describe("catalog API mutations and validation", () => {
     expect(prices.rows[0]).toMatchObject({ selling_price_centavos: 500, cost_centavos: 300 });
   });
 
-  it("returns 404 for unknown products, variants and presentations", async () => {
+  it("returns 404 for unknown products, attributes, variants and presentations", async () => {
     const seeded = await seedCatalog();
-    const app = createCatalogApp(seeded.database, {
-      session: sessionFor("admin-1"),
-      lookup: membershipFor(["administration"]),
-    });
-    const headers = { "content-type": "application/json" };
+    const app = administrationApp(seeded.database);
     const missingProduct = await app.request(productPath(MISSING_ID));
     expect(missingProduct.status).toBe(404);
     await expect(missingProduct.json()).resolves.toEqual({ message: "Catalog product not found" });
 
     const missingVariantParent = await app.request(variantsPath(MISSING_ID), {
       method: "POST",
-      headers,
-      body: JSON.stringify({ size: "#7" }),
+      headers: jsonHeaders,
+      body: JSON.stringify({}),
     });
     expect(missingVariantParent.status).toBe(404);
 
+    const missingAttributeParent = await app.request(variantAttributesPath(MISSING_ID), {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ name: "Color" }),
+    });
+    expect(missingAttributeParent.status).toBe(404);
+    await expect(missingAttributeParent.json()).resolves.toEqual({
+      message: "Catalog product not found",
+    });
+
+    const missingRenameParent = await app.request(
+      variantAttributePath(MISSING_ID, seeded.attributes.Talla),
+      {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "Color" }),
+      },
+    );
+    expect(missingRenameParent.status).toBe(404);
+    await expect(missingRenameParent.json()).resolves.toEqual({
+      message: "Catalog product not found",
+    });
+
+    const missingDeleteParent = await app.request(
+      variantAttributePath(MISSING_ID, seeded.attributes.Talla),
+      { method: "DELETE" },
+    );
+    expect(missingDeleteParent.status).toBe(404);
+    await expect(missingDeleteParent.json()).resolves.toEqual({
+      message: "Catalog product not found",
+    });
+
+    const foreignAttributeVariant = await app.request(variantsPath(seeded.productId), {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        attributes: [{ attributeId: MISSING_ID, value: "#5" }],
+      }),
+    });
+    expect(foreignAttributeVariant.status).toBe(404);
+    await expect(foreignAttributeVariant.json()).resolves.toEqual({
+      message: "Catalog variant attribute not found",
+    });
+
     const missingVariant = await app.request(presentationsPath(MISSING_ID), {
       method: "POST",
-      headers,
-      body: JSON.stringify({ packagingType: "loose_units", unitsPerPresentation: 1, soldOnlyComplete: false }),
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        packagingType: "loose_units",
+        unitsPerPresentation: 1,
+        soldOnlyComplete: false,
+      }),
     });
     expect(missingVariant.status).toBe(404);
 
     const missingPresentation = await app.request(pricesPath(MISSING_ID), {
       method: "PATCH",
-      headers,
+      headers: jsonHeaders,
       body: JSON.stringify({ sellingPriceCentavos: 100 }),
     });
     expect(missingPresentation.status).toBe(404);
@@ -405,14 +859,18 @@ describe("catalog API mutations and validation", () => {
 
   it("returns 409 for duplicate variant combinations", async () => {
     const seeded = await seedCatalog();
-    const app = createCatalogApp(seeded.database, {
-      session: sessionFor("admin-1"),
-      lookup: membershipFor(["administration"]),
-    });
+    const app = administrationApp(seeded.database);
     const response = await app.request(variantsPath(seeded.productId), {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ size: "#5", color: "plateado", design: "liso", material: "látex" }),
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        attributes: [
+          { attributeId: seeded.attributes.Talla, value: "#5" },
+          { attributeId: seeded.attributes.Color, value: "plateado" },
+          { attributeId: seeded.attributes.Diseño, value: "liso" },
+          { attributeId: seeded.attributes.Material, value: "látex" },
+        ],
+      }),
     });
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toEqual({
@@ -422,10 +880,7 @@ describe("catalog API mutations and validation", () => {
 
   it("returns 409 for duplicate presentation combinations without changing data", async () => {
     const seeded = await seedCatalog();
-    const app = createCatalogApp(seeded.database, {
-      session: sessionFor("admin-1"),
-      lookup: membershipFor(["administration"]),
-    });
+    const app = administrationApp(seeded.database);
     const countPresentations = async () => {
       const result = await seeded.database.client.execute({
         sql: "SELECT COUNT(*) AS total FROM catalog_presentation WHERE variant_id = ?",
@@ -436,7 +891,7 @@ describe("catalog API mutations and validation", () => {
     const before = await countPresentations();
     const response = await app.request(presentationsPath(seeded.variantId), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: jsonHeaders,
       body: JSON.stringify({
         packagingType: "closed_packaging",
         unitsPerPresentation: 100,

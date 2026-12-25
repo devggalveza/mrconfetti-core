@@ -88,11 +88,22 @@ const receive = async (
 };
 
 async function seedPresentation(database: OrdersTestDatabase, price = 1_000): Promise<string> {
-  const product = await createProduct(database.db, { name: "Globo plateado #5", now: 1_000 });
+  const product = await createProduct(database.db, {
+    name: "Globo plateado #5",
+    variantAttributes: [{ name: "Talla" }, { name: "Color" }],
+    now: 1_000,
+  });
+  const attributeId = (name: string): string => {
+    const attribute = product.variantAttributes.find((entry) => entry.name === name);
+    if (attribute === undefined) throw new Error(`Missing attribute ${name}`);
+    return attribute.id;
+  };
   const variant = await addVariant(database.db, {
     productId: product.id,
-    size: "#5",
-    color: "plateado",
+    attributes: [
+      { attributeId: attributeId("Talla"), value: "#5" },
+      { attributeId: attributeId("Color"), value: "plateado" },
+    ],
     now: 1_100,
   });
   const presentation = await addPresentation(database.db, {

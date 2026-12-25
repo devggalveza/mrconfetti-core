@@ -9,9 +9,11 @@ extendZodWithOpenApi(z);
 const CatalogIdSchema = z.string().min(1);
 const CatalogNonNegativeCentavosSchema = CentavosSchema.min(0);
 const CatalogTimestampSchema = z.number().int().min(0);
-const CatalogAttributeSchema = z.string().trim().min(1).optional();
-const CatalogNullableAttributeSchema = z.string().nullable();
-const CatalogUpdateAttributeSchema = z.string().trim().min(1).nullable().optional();
+const CatalogAttributeNameSchema = z.string().trim().min(1);
+const CatalogAttributeValueSchema = z.string().trim().min(1);
+const CatalogNullableAttributeValueSchema = CatalogAttributeValueSchema.nullable();
+const uniqueAttributeIds = (items: ReadonlyArray<{ attributeId: string }>): boolean =>
+  new Set(items.map((item) => item.attributeId)).size === items.length;
 
 export const CatalogPackagingTypeSchema = z.enum(["closed_packaging", "loose_units"]);
 export type CatalogPackagingType = z.infer<typeof CatalogPackagingTypeSchema>;
@@ -50,13 +52,31 @@ export const CatalogPresentationResponseSchema = z.union([
 
 export type CatalogPresentationResponse = z.infer<typeof CatalogPresentationResponseSchema>;
 
+export const CatalogVariantAttributeSchema = z
+  .object({
+    id: CatalogIdSchema,
+    name: z.string().min(1),
+  })
+  .strict()
+  .openapi("CatalogVariantAttribute");
+
+export type CatalogVariantAttribute = z.infer<typeof CatalogVariantAttributeSchema>;
+
+export const CatalogVariantAttributeValueSchema = z
+  .object({
+    attributeId: CatalogIdSchema,
+    name: z.string().min(1),
+    value: z.string().min(1),
+  })
+  .strict()
+  .openapi("CatalogVariantAttributeValue");
+
+export type CatalogVariantAttributeValue = z.infer<typeof CatalogVariantAttributeValueSchema>;
+
 const variantBase = {
   id: CatalogIdSchema,
   productId: CatalogIdSchema,
-  size: CatalogNullableAttributeSchema,
-  color: CatalogNullableAttributeSchema,
-  design: CatalogNullableAttributeSchema,
-  material: CatalogNullableAttributeSchema,
+  attributes: z.array(CatalogVariantAttributeValueSchema),
   archivedAt: CatalogTimestampSchema.nullable(),
   createdAt: CatalogTimestampSchema,
   updatedAt: CatalogTimestampSchema,
@@ -92,6 +112,7 @@ export type CatalogVariantResponse = z.infer<typeof CatalogVariantResponseSchema
 const productBase = {
   id: CatalogIdSchema,
   name: z.string().min(1),
+  variantAttributes: z.array(CatalogVariantAttributeSchema),
   archivedAt: CatalogTimestampSchema.nullable(),
   createdAt: CatalogTimestampSchema,
   updatedAt: CatalogTimestampSchema,
@@ -133,7 +154,7 @@ export const ListCatalogQuerySchema = z.object({
     .string()
     .trim()
     .max(100)
-    .describe("Case-insensitive match on the product name")
+    .describe("Case-insensitive match on the product name or attribute values of the same variant")
     .optional(),
   includeArchived: z
     .enum(["true", "false"])
@@ -165,22 +186,73 @@ export type CatalogErrorResponse = z.infer<typeof CatalogErrorResponseSchema>;
 export const CatalogProductParamsSchema = z.object({ productId: CatalogIdSchema });
 export const CatalogVariantParamsSchema = z.object({ variantId: CatalogIdSchema });
 export const CatalogPresentationParamsSchema = z.object({ presentationId: CatalogIdSchema });
+export const CatalogVariantAttributeParamsSchema = z.object({
+  productId: CatalogIdSchema,
+  attributeId: CatalogIdSchema,
+});
+
+export const CreateCatalogProductAttributeBodySchema = z.object({
+  name: CatalogAttributeNameSchema,
+});
+
+export type CreateCatalogProductAttributeBody = z.infer<
+  typeof CreateCatalogProductAttributeBodySchema
+>;
+
+export const CreateCatalogProductVariantAttributeBodySchema = z.object({
+  attributeName: CatalogAttributeNameSchema,
+  value: CatalogAttributeValueSchema,
+});
+
+export type CreateCatalogProductVariantAttributeBody = z.infer<
+  typeof CreateCatalogProductVariantAttributeBodySchema
+>;
+
+export const CreateCatalogProductVariantBodySchema = z.object({
+  attributes: z.array(CreateCatalogProductVariantAttributeBodySchema).optional(),
+});
+
+export type CreateCatalogProductVariantBody = z.infer<
+  typeof CreateCatalogProductVariantBodySchema
+>;
 
 export const AddCatalogVariantBodySchema = z.object({
-  size: CatalogAttributeSchema,
-  color: CatalogAttributeSchema,
-  design: CatalogAttributeSchema,
-  material: CatalogAttributeSchema,
+  attributes: z
+    .array(
+      z.object({
+        attributeId: CatalogIdSchema,
+        value: CatalogAttributeValueSchema,
+      }),
+    )
+    .refine(uniqueAttributeIds)
+    .optional(),
 });
 
 export type AddCatalogVariantBody = z.infer<typeof AddCatalogVariantBodySchema>;
 
 export const CreateCatalogProductBodySchema = z.object({
   name: z.string().trim().min(1),
-  variants: z.array(AddCatalogVariantBodySchema).optional(),
+  variantAttributes: z.array(CreateCatalogProductAttributeBodySchema).optional(),
+  variants: z.array(CreateCatalogProductVariantBodySchema).optional(),
 });
 
 export type CreateCatalogProductBody = z.infer<typeof CreateCatalogProductBodySchema>;
+
+export const AddCatalogVariantAttributeBodySchema = z.object({
+  name: CatalogAttributeNameSchema,
+});
+
+export type AddCatalogVariantAttributeBody = z.infer<
+  typeof AddCatalogVariantAttributeBodySchema
+>;
+
+export const RenameCatalogVariantAttributeBodySchema = z.object({
+  name: CatalogAttributeNameSchema,
+});
+
+export type RenameCatalogVariantAttributeBody = z.infer<
+  typeof RenameCatalogVariantAttributeBodySchema
+>;
 
 export const AddCatalogPresentationBodySchema = z.object({
   packagingType: CatalogPackagingTypeSchema,
@@ -196,20 +268,17 @@ export const UpdateCatalogProductBodySchema = z.object({
 
 export type UpdateCatalogProductBody = z.infer<typeof UpdateCatalogProductBodySchema>;
 
-export const UpdateCatalogVariantBodySchema = z
-  .object({
-    size: CatalogUpdateAttributeSchema,
-    color: CatalogUpdateAttributeSchema,
-    design: CatalogUpdateAttributeSchema,
-    material: CatalogUpdateAttributeSchema,
-  })
-  .refine(
-    (value) =>
-      value.size !== undefined ||
-      value.color !== undefined ||
-      value.design !== undefined ||
-      value.material !== undefined,
-  );
+export const UpdateCatalogVariantBodySchema = z.object({
+  attributes: z
+    .array(
+      z.object({
+        attributeId: CatalogIdSchema,
+        value: CatalogNullableAttributeValueSchema,
+      }),
+    )
+    .min(1)
+    .refine(uniqueAttributeIds),
+});
 
 export type UpdateCatalogVariantBody = z.infer<typeof UpdateCatalogVariantBodySchema>;
 
@@ -355,6 +424,71 @@ export const addCatalogVariantRoute = {
 } satisfies RouteConfig;
 
 export type AddCatalogVariantRoute = typeof addCatalogVariantRoute;
+
+export const addCatalogVariantAttributeRoute = {
+  method: "post" as const,
+  path: "/api/catalog/products/{productId}/variant-attributes" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogProductParamsSchema,
+    body: {
+      required: true,
+      ...jsonContent(AddCatalogVariantAttributeBodySchema),
+    },
+  },
+  responses: {
+    201: {
+      description: "Catalog variant attribute created",
+      ...jsonContent(CatalogVariantAttributeSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type AddCatalogVariantAttributeRoute = typeof addCatalogVariantAttributeRoute;
+
+export const renameCatalogVariantAttributeRoute = {
+  method: "patch" as const,
+  path: "/api/catalog/products/{productId}/variant-attributes/{attributeId}" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogVariantAttributeParamsSchema,
+    body: {
+      required: true,
+      ...jsonContent(RenameCatalogVariantAttributeBodySchema),
+    },
+  },
+  responses: {
+    200: {
+      description: "Catalog variant attribute renamed",
+      ...jsonContent(CatalogVariantAttributeSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type RenameCatalogVariantAttributeRoute = typeof renameCatalogVariantAttributeRoute;
+
+export const deleteCatalogVariantAttributeRoute = {
+  method: "delete" as const,
+  path: "/api/catalog/products/{productId}/variant-attributes/{attributeId}" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogVariantAttributeParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog variant attribute deleted",
+      ...jsonContent(CatalogVariantAttributeSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type DeleteCatalogVariantAttributeRoute = typeof deleteCatalogVariantAttributeRoute;
 
 export const addCatalogPresentationRoute = {
   method: "post" as const,

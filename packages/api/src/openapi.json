@@ -471,7 +471,7 @@
               "type": "string",
               "maxLength": 100
             },
-            "description": "Case-insensitive match on the product name"
+            "description": "Case-insensitive match on the product name or attribute values of the same variant"
           },
           {
             "name": "includeArchived",
@@ -899,6 +899,327 @@
             }
           }
         }
+      }
+    },
+    "/api/catalog/products/{productId}/variant-attributes": {
+      "post": {
+        "tags": [
+          "Catalog"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Catalog variant attribute created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogVariantAttribute"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Catalog record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Catalog state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddCatalogVariantAttributeRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/catalog/products/{productId}/variant-attributes/{attributeId}": {
+      "patch": {
+        "tags": [
+          "Catalog"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog variant attribute renamed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogVariantAttribute"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Catalog record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Catalog state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "attributeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameCatalogVariantAttributeRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Catalog"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog variant attribute deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogVariantAttribute"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Catalog record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Catalog state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "attributeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
       }
     },
     "/api/catalog/variants/{variantId}/presentations": {
@@ -1982,7 +2303,7 @@
               "type": "string",
               "maxLength": 100
             },
-            "description": "Case-insensitive match on the product name"
+            "description": "Case-insensitive match on the product name or attribute values of the same variant"
           },
           {
             "name": "includeArchived",
@@ -5077,15 +5398,51 @@
           }
         ]
       },
+      "CatalogVariantAttribute": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "CatalogVariantAttributeValue": {
+        "type": "object",
+        "required": [
+          "attributeId",
+          "name",
+          "value"
+        ],
+        "properties": {
+          "attributeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
       "CatalogSalesVariant": {
         "type": "object",
         "required": [
           "id",
           "productId",
-          "size",
-          "color",
-          "design",
-          "material",
+          "attributes",
           "archivedAt",
           "createdAt",
           "updatedAt",
@@ -5100,29 +5457,11 @@
             "type": "string",
             "minLength": 1
           },
-          "size": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "color": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "design": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "material": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogVariantAttributeValue"
+            }
           },
           "archivedAt": {
             "type": [
@@ -5152,10 +5491,7 @@
         "required": [
           "id",
           "productId",
-          "size",
-          "color",
-          "design",
-          "material",
+          "attributes",
           "archivedAt",
           "createdAt",
           "updatedAt",
@@ -5170,29 +5506,11 @@
             "type": "string",
             "minLength": 1
           },
-          "size": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "color": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "design": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "material": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogVariantAttributeValue"
+            }
           },
           "archivedAt": {
             "type": [
@@ -5232,6 +5550,7 @@
         "required": [
           "id",
           "name",
+          "variantAttributes",
           "archivedAt",
           "createdAt",
           "updatedAt",
@@ -5245,6 +5564,12 @@
           "name": {
             "type": "string",
             "minLength": 1
+          },
+          "variantAttributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogVariantAttribute"
+            }
           },
           "archivedAt": {
             "type": [
@@ -5274,6 +5599,7 @@
         "required": [
           "id",
           "name",
+          "variantAttributes",
           "archivedAt",
           "createdAt",
           "updatedAt",
@@ -5287,6 +5613,12 @@
           "name": {
             "type": "string",
             "minLength": 1
+          },
+          "variantAttributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogVariantAttribute"
+            }
           },
           "archivedAt": {
             "type": [
@@ -5348,10 +5680,50 @@
             "type": "string",
             "minLength": 1
           },
+          "variantAttributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
           "variants": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AddCatalogVariantRequest"
+              "$ref": "#/components/schemas/CreateCatalogProductVariantRequest"
+            }
+          }
+        }
+      },
+      "CreateCatalogProductVariantRequest": {
+        "type": "object",
+        "properties": {
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "attributeName",
+                "value"
+              ],
+              "properties": {
+                "attributeName": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
             }
           }
         }
@@ -5359,19 +5731,47 @@
       "AddCatalogVariantRequest": {
         "type": "object",
         "properties": {
-          "size": {
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "attributeId",
+                "value"
+              ],
+              "properties": {
+                "attributeId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "AddCatalogVariantAttributeRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
             "type": "string",
             "minLength": 1
-          },
-          "color": {
-            "type": "string",
-            "minLength": 1
-          },
-          "design": {
-            "type": "string",
-            "minLength": 1
-          },
-          "material": {
+          }
+        }
+      },
+      "RenameCatalogVariantAttributeRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
             "type": "string",
             "minLength": 1
           }
@@ -5432,35 +5832,33 @@
       },
       "UpdateCatalogVariantRequest": {
         "type": "object",
-        "minProperties": 1,
+        "required": [
+          "attributes"
+        ],
         "properties": {
-          "size": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "color": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "design": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "material": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
+          "attributes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "attributeId",
+                "value"
+              ],
+              "properties": {
+                "attributeId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1
+                }
+              }
+            }
           }
         }
       },
@@ -5485,6 +5883,23 @@
           }
         }
       },
+      "InventoryVariantAttribute": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
       "InventoryStockResponse": {
         "type": "object",
         "required": [
@@ -5495,10 +5910,7 @@
           "productId",
           "productName",
           "variantId",
-          "size",
-          "color",
-          "design",
-          "material",
+          "variantAttributes",
           "packagingType",
           "unitsPerPresentation",
           "soldOnlyComplete",
@@ -5538,29 +5950,11 @@
             "type": "string",
             "minLength": 1
           },
-          "size": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "color": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "design": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "material": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "variantAttributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryVariantAttribute"
+            }
           },
           "packagingType": {
             "type": "string",

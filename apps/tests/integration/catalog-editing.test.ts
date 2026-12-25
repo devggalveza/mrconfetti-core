@@ -38,6 +38,7 @@ interface SeededCatalog {
   productId: string;
   variantId: string;
   presentationId: string;
+  attributes: Record<"Talla" | "Color" | "Diseño" | "Material", string>;
 }
 
 async function seedCatalog(): Promise<SeededCatalog> {
@@ -46,14 +47,33 @@ async function seedCatalog(): Promise<SeededCatalog> {
   roots.push(database.root);
   const product = await createProduct(database.db, {
     name: "Globo plateado tamaño #5",
+    variantAttributes: [
+      { name: "Talla" },
+      { name: "Color" },
+      { name: "Diseño" },
+      { name: "Material" },
+    ],
     now: 1_000,
   });
+  const attributeId = (name: string): string => {
+    const attribute = product.variantAttributes.find((entry) => entry.name === name);
+    if (attribute === undefined) throw new Error(`Missing attribute ${name}`);
+    return attribute.id;
+  };
+  const attributes = {
+    Talla: attributeId("Talla"),
+    Color: attributeId("Color"),
+    Diseño: attributeId("Diseño"),
+    Material: attributeId("Material"),
+  };
   const variant = await addVariant(database.db, {
     productId: product.id,
-    size: "#5",
-    color: "plateado",
-    design: "liso",
-    material: "látex",
+    attributes: [
+      { attributeId: attributes.Talla, value: "#5" },
+      { attributeId: attributes.Color, value: "plateado" },
+      { attributeId: attributes.Diseño, value: "liso" },
+      { attributeId: attributes.Material, value: "látex" },
+    ],
     now: 1_100,
   });
   const presentation = await addPresentation(database.db, {
@@ -74,6 +94,7 @@ async function seedCatalog(): Promise<SeededCatalog> {
     productId: product.id,
     variantId: variant.id,
     presentationId: presentation.id,
+    attributes,
   };
 }
 
@@ -84,10 +105,45 @@ function administrationApp(database: CatalogTestDatabase) {
   });
 }
 
-function expectedAdministrationProduct(seeded: SeededCatalog) {
+function expectedVariantAttributes(
+  seeded: SeededCatalog,
+  overrides: Partial<
+    Record<"Talla" | "Color" | "Diseño" | "Material", string | null>
+  > = {},
+  omitted: Array<"Talla" | "Color" | "Diseño" | "Material"> = [],
+) {
+  const defaults: Record<"Talla" | "Color" | "Diseño" | "Material", string> = {
+    Talla: "#5",
+    Color: "plateado",
+    Diseño: "liso",
+    Material: "látex",
+  };
+  const values = { ...defaults, ...overrides };
+  return (["Talla", "Color", "Diseño", "Material"] as const)
+    .filter((name) => !omitted.includes(name) && values[name] !== null)
+    .map((name) => ({
+      attributeId: seeded.attributes[name],
+      name,
+      value: values[name] as string,
+    }));
+}
+
+function expectedAdministrationProduct(
+  seeded: SeededCatalog,
+  variantOverrides: {
+    attributes?: ReturnType<typeof expectedVariantAttributes>;
+    updatedAt?: number;
+  } = {},
+) {
   return {
     id: seeded.productId,
     name: "Globo plateado tamaño #5",
+    variantAttributes: [
+      { id: seeded.attributes.Talla, name: "Talla" },
+      { id: seeded.attributes.Color, name: "Color" },
+      { id: seeded.attributes.Diseño, name: "Diseño" },
+      { id: seeded.attributes.Material, name: "Material" },
+    ],
     archivedAt: null,
     createdAt: 1_000,
     updatedAt: 1_000,
@@ -95,13 +151,10 @@ function expectedAdministrationProduct(seeded: SeededCatalog) {
       {
         id: seeded.variantId,
         productId: seeded.productId,
-        size: "#5",
-        color: "plateado",
-        design: "liso",
-        material: "látex",
+        attributes: variantOverrides.attributes ?? expectedVariantAttributes(seeded),
         archivedAt: null,
         createdAt: 1_100,
-        updatedAt: 1_100,
+        updatedAt: variantOverrides.updatedAt ?? 1_100,
         presentations: [
           {
             id: seeded.presentationId,
@@ -150,7 +203,7 @@ describe("catalog editing API", () => {
     expect(await readProduct(app, seeded.productId)).toEqual(updated);
   });
 
-  it("edits variant attributes, preserves omitted fields and allows clearing", async () => {
+  it("edits variant attributes, preserves omitted attributes and allows clearing", async () => {
     const seeded = await seedCatalog();
     const app = administrationApp(seeded.database);
     const before = expectedAdministrationProduct(seeded);
@@ -158,14 +211,18 @@ describe("catalog editing API", () => {
     const response = await app.request(variantPath(seeded.variantId), {
       method: "PATCH",
       headers: jsonHeaders,
-      body: JSON.stringify({ size: "#7", color: "rojo" }),
+      body: JSON.stringify({
+        attributes: [
+          { attributeId: seeded.attributes.Talla, value: " #7 " },
+          { attributeId: seeded.attributes.Color, value: " rojo " },
+        ],
+      }),
     });
     expect(response.status).toBe(200);
     const updated = await response.json();
     expect(updated).toEqual({
       ...before.variants[0],
-      size: "#7",
-      color: "rojo",
+      attributes: expectedVariantAttributes(seeded, { Talla: "#7", Color: "rojo" }),
       updatedAt: expect.any(Number),
     });
     expect(updated.updatedAt).toBeGreaterThan(1_100);
@@ -174,13 +231,19 @@ describe("catalog editing API", () => {
     const clearedResponse = await app.request(variantPath(seeded.variantId), {
       method: "PATCH",
       headers: jsonHeaders,
-      body: JSON.stringify({ design: null }),
+      body: JSON.stringify({
+        attributes: [{ attributeId: seeded.attributes.Diseño, value: null }],
+      }),
     });
     expect(clearedResponse.status).toBe(200);
     const cleared = await clearedResponse.json();
     expect(cleared).toEqual({
       ...updated,
-      design: null,
+      attributes: expectedVariantAttributes(
+        seeded,
+        { Talla: "#7", Color: "rojo" },
+        ["Diseño"],
+      ),
       updatedAt: expect.any(Number),
     });
     expect(cleared.updatedAt).toBeGreaterThan(updated.updatedAt);
@@ -195,10 +258,12 @@ describe("catalog editing API", () => {
     const app = administrationApp(seeded.database);
     await addVariant(seeded.database.db, {
       productId: seeded.productId,
-      size: "#9",
-      color: "azul",
-      design: "liso",
-      material: "látex",
+      attributes: [
+        { attributeId: seeded.attributes.Talla, value: "#9" },
+        { attributeId: seeded.attributes.Color, value: "azul" },
+        { attributeId: seeded.attributes.Diseño, value: "liso" },
+        { attributeId: seeded.attributes.Material, value: "látex" },
+      ],
       now: 1_400,
     });
     const before = await readProduct(app, seeded.productId);
@@ -206,7 +271,12 @@ describe("catalog editing API", () => {
     const duplicate = await app.request(variantPath(seeded.variantId), {
       method: "PATCH",
       headers: jsonHeaders,
-      body: JSON.stringify({ size: "#9", color: "azul" }),
+      body: JSON.stringify({
+        attributes: [
+          { attributeId: seeded.attributes.Talla, value: "#9" },
+          { attributeId: seeded.attributes.Color, value: "azul" },
+        ],
+      }),
     });
     expect(duplicate.status).toBe(409);
     await expect(duplicate.json()).resolves.toEqual({ message: DUPLICATE_VARIANT_MESSAGE });
@@ -219,13 +289,34 @@ describe("catalog editing API", () => {
     expect(emptyBody.status).toBe(400);
     expect(emptyBody.headers.get("content-type")).toContain("application/json");
 
+    const emptyAttributes = await app.request(variantPath(seeded.variantId), {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify({ attributes: [] }),
+    });
+    expect(emptyAttributes.status).toBe(400);
+
     const invalidAttribute = await app.request(variantPath(seeded.variantId), {
       method: "PATCH",
       headers: jsonHeaders,
-      body: JSON.stringify({ color: "" }),
+      body: JSON.stringify({
+        attributes: [{ attributeId: seeded.attributes.Color, value: "" }],
+      }),
     });
     expect(invalidAttribute.status).toBe(400);
     expect(invalidAttribute.headers.get("content-type")).toContain("application/json");
+
+    const duplicateAttributeIds = await app.request(variantPath(seeded.variantId), {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        attributes: [
+          { attributeId: seeded.attributes.Color, value: "rojo" },
+          { attributeId: seeded.attributes.Color, value: null },
+        ],
+      }),
+    });
+    expect(duplicateAttributeIds.status).toBe(400);
 
     const invalidProductName = await app.request(productPath(seeded.productId), {
       method: "PATCH",
@@ -426,7 +517,9 @@ describe("catalog editing API", () => {
         app.request(variantPath(seeded.variantId), {
           method,
           headers: jsonHeaders,
-          body: JSON.stringify({ size: "#7" }),
+          body: JSON.stringify({
+            attributes: [{ attributeId: seeded.attributes.Talla, value: "#7" }],
+          }),
         }),
       (app: ReturnType<typeof createCatalogApp>, method: "PATCH" = "PATCH") =>
         app.request(presentationPath(seeded.presentationId), {
@@ -447,7 +540,7 @@ describe("catalog editing API", () => {
     expect(await readProduct(admin, seeded.productId)).toEqual(before);
   });
 
-  it("returns 404 for unknown products, variants and presentations on edit", async () => {
+  it("returns 404 for unknown products, attributes, variants and presentations on edit", async () => {
     const seeded = await seedCatalog();
     const app = administrationApp(seeded.database);
     const before = await readProduct(app, seeded.productId);
@@ -460,7 +553,9 @@ describe("catalog editing API", () => {
       ],
       [
         variantPath(MISSING_ID),
-        { size: "#7" },
+        {
+          attributes: [{ attributeId: seeded.attributes.Talla, value: "#7" }],
+        },
         "Catalog variant not found",
       ],
       [
@@ -479,6 +574,37 @@ describe("catalog editing API", () => {
       expect(response.status).toBe(404);
       await expect(response.json()).resolves.toEqual({ message });
     }
+
+    const otherProduct = await createProduct(seeded.database.db, {
+      name: "Ajeno",
+      variantAttributes: [{ name: "Color" }],
+      now: 2_000,
+    });
+    const foreignAttributeId = otherProduct.variantAttributes[0]?.id ?? MISSING_ID;
+    const foreignAttribute = await app.request(variantPath(seeded.variantId), {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        attributes: [{ attributeId: foreignAttributeId, value: "rojo" }],
+      }),
+    });
+    expect(foreignAttribute.status).toBe(404);
+    await expect(foreignAttribute.json()).resolves.toEqual({
+      message: "Catalog variant attribute not found",
+    });
+
+    const missingAttribute = await app.request(variantPath(seeded.variantId), {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        attributes: [{ attributeId: MISSING_ID, value: "rojo" }],
+      }),
+    });
+    expect(missingAttribute.status).toBe(404);
+    await expect(missingAttribute.json()).resolves.toEqual({
+      message: "Catalog variant attribute not found",
+    });
+
     expect(await readProduct(app, seeded.productId)).toEqual(before);
   });
 
