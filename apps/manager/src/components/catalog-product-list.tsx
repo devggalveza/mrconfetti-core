@@ -14,10 +14,7 @@ import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
-import {
-  listCatalogProducts,
-  type CatalogProductListResponse,
-} from "@/lib/catalog-api";
+import { listCatalogProducts, type CatalogProductListResponse } from "@/lib/catalog-api";
 import { ListCatalogQuerySchema } from "@/lib/catalog-contracts";
 import { API_BASE } from "@/lib/server-api";
 
@@ -168,8 +165,12 @@ export function CatalogProductList() {
       <PageHeader
         title="Catálogo"
         titleId="catalog-title"
+        className="border-b pb-6"
         description="Consultá y gestioná los productos del catálogo."
-        breadcrumb={[{ label: "Inicio", to: "/" }, { label: "Catálogo" }]}
+        breadcrumb={[
+          { label: "Inicio", to: "/" },
+          { label: "Catálogo", to: "/catalogo" },
+        ]}
         actions={
           canManage ? (
             <Link to="/catalogo/nuevo" className={buttonVariants({ className: "min-h-11" })}>
@@ -180,7 +181,7 @@ export function CatalogProductList() {
         }
       />
 
-      <div className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground">
+      <div className="space-y-4">
         <CatalogListFilters
           query={queryInput}
           includeArchived={includeArchived}
@@ -216,65 +217,69 @@ export function CatalogProductList() {
         ) : null}
 
         {state.phase === "ready" && state.products.length > 0 ? (
-          <>
-            <DataTable
-              label="Productos del catálogo"
-              className="min-w-2xl"
-              columns={[
-                { label: "Producto" },
-                { label: "Variantes", align: "end" },
-                { label: "Presentaciones", align: "end" },
-                { label: "Estado" },
-                ...(canManage ? [{ label: "Acción", align: "end" as const }] : []),
-              ]}
-            >
-              {state.products.map((product) => (
-                <tr key={product.id}>
-                  <DataTableTitle icon={<Package />}>
+          <DataTable
+            variant="framed"
+            label="Productos del catálogo"
+            className="min-w-2xl"
+            columns={[
+              { label: "Producto" },
+              { label: "Variantes", align: "end" },
+              { label: "Presentaciones", align: "end" },
+              { label: "Estado" },
+              ...(canManage ? [{ label: "Acción", align: "end" as const }] : []),
+            ]}
+            footer={
+              <CatalogListPagination
+                page={page}
+                hasPrevious={cursors.length > 1}
+                hasNext={state.hasNext}
+                onPrevious={handlePreviousPage}
+                onNext={handleNextPage}
+              />
+            }
+          >
+            {state.products.map((product) => (
+              <tr
+                key={product.id}
+                className="transition-colors hover:bg-muted/50 motion-reduce:transition-none"
+              >
+                <DataTableTitle icon={<Package />}>
+                  <Link
+                    to="/catalogo/$productId"
+                    params={{ productId: product.id }}
+                    className="underline-offset-4 hover:underline"
+                  >
+                    {product.name}
+                  </Link>
+                </DataTableTitle>
+                <DataTableCell align="end">{product.variants.length}</DataTableCell>
+                <DataTableCell align="end">
+                  {product.variants.reduce(
+                    (total, variant) => total + variant.presentations.length,
+                    0,
+                  )}
+                </DataTableCell>
+                <DataTableCell>
+                  {product.archivedAt !== null ? (
+                    <StatusBadge tone="neutral">Archivado</StatusBadge>
+                  ) : (
+                    <StatusBadge tone="success">Activo</StatusBadge>
+                  )}
+                </DataTableCell>
+                {canManage ? (
+                  <DataTableCell align="end">
                     <Link
                       to="/catalogo/$productId"
                       params={{ productId: product.id }}
-                      className="underline-offset-4 hover:underline"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                     >
-                      {product.name}
+                      Editar
                     </Link>
-                  </DataTableTitle>
-                  <DataTableCell align="end">{product.variants.length}</DataTableCell>
-                  <DataTableCell align="end">
-                    {product.variants.reduce(
-                      (total, variant) => total + variant.presentations.length,
-                      0,
-                    )}
                   </DataTableCell>
-                  <DataTableCell>
-                    {product.archivedAt !== null ? (
-                      <StatusBadge tone="neutral">Archivado</StatusBadge>
-                    ) : (
-                      <StatusBadge tone="success">Activo</StatusBadge>
-                    )}
-                  </DataTableCell>
-                  {canManage ? (
-                    <DataTableCell align="end">
-                      <Link
-                        to="/catalogo/$productId"
-                        params={{ productId: product.id }}
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
-                      >
-                        Editar
-                      </Link>
-                    </DataTableCell>
-                  ) : null}
-                </tr>
-              ))}
-            </DataTable>
-            <CatalogListPagination
-              page={page}
-              hasPrevious={cursors.length > 1}
-              hasNext={state.hasNext}
-              onPrevious={handlePreviousPage}
-              onNext={handleNextPage}
-            />
-          </>
+                ) : null}
+              </tr>
+            ))}
+          </DataTable>
         ) : null}
       </div>
     </section>
