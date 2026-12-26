@@ -2,28 +2,36 @@ import { describe, expect, it } from "vitest";
 
 import {
   AddCatalogPresentationBodySchema,
+  AddCatalogVariantAttributeBodySchema,
+  AddCatalogVariantBodySchema,
   CatalogAdministrationPresentationSchema,
   CatalogAdministrationProductSchema,
   CatalogProductResponseSchema,
   CatalogSalesPresentationSchema,
   CatalogSalesProductSchema,
+  CatalogVariantAttributeSchema,
+  CatalogVariantAttributeValueSchema,
   CreateCatalogProductBodySchema,
+  RenameCatalogVariantAttributeBodySchema,
   StaffCapabilitySchema,
   UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
   UpdateCatalogProductBodySchema,
   UpdateCatalogVariantBodySchema,
   addCatalogPresentationRoute,
+  addCatalogVariantAttributeRoute,
   addCatalogVariantRoute,
   archiveCatalogPresentationRoute,
   archiveCatalogProductRoute,
   archiveCatalogVariantRoute,
   createCatalogProductRoute,
   createOpenApiDocument,
+  deleteCatalogVariantAttributeRoute,
   getCatalogProductRoute,
   listCatalogRoute,
   ListCatalogQuerySchema,
   openApiDocument,
+  renameCatalogVariantAttributeRoute,
   unarchiveCatalogPresentationRoute,
   unarchiveCatalogProductRoute,
   unarchiveCatalogVariantRoute,
@@ -34,9 +42,12 @@ import {
 } from "@mrconfetti-core/api";
 
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
+const PRODUCT_ID = "11111111-1111-4111-8111-111111111111";
+const VARIANT_ID = "22222222-2222-4222-8222-222222222222";
+const ATTRIBUTE_ID = "55555555-5555-4555-8555-555555555555";
 const PRESENTATION = {
-  id: "11111111-1111-4111-8111-111111111111",
-  variantId: "22222222-2222-4222-8222-222222222222",
+  id: "33333333-3333-4333-8333-333333333333",
+  variantId: VARIANT_ID,
   packagingType: "closed_packaging",
   unitsPerPresentation: 100,
   soldOnlyComplete: false,
@@ -45,6 +56,32 @@ const PRESENTATION = {
   createdAt: 1000,
   updatedAt: 1000,
 } as const;
+const ATTRIBUTE = { id: ATTRIBUTE_ID, name: "Color" } as const;
+const ATTRIBUTE_VALUE = {
+  attributeId: ATTRIBUTE_ID,
+  name: "Color",
+  value: "plateado",
+} as const;
+
+describe("catalog variant attribute schemas", () => {
+  it("accepts strict attribute definitions and variant attribute values", () => {
+    expect(CatalogVariantAttributeSchema.parse(ATTRIBUTE)).toEqual(ATTRIBUTE);
+    expect(CatalogVariantAttributeValueSchema.parse(ATTRIBUTE_VALUE)).toEqual(ATTRIBUTE_VALUE);
+    expect(CatalogVariantAttributeSchema.safeParse({ ...ATTRIBUTE, position: 0 }).success).toBe(
+      false,
+    );
+    expect(CatalogVariantAttributeSchema.safeParse({ ...ATTRIBUTE, name: "" }).success).toBe(false);
+    expect(
+      CatalogVariantAttributeValueSchema.safeParse({ ...ATTRIBUTE_VALUE, value: "" }).success,
+    ).toBe(false);
+    expect(
+      CatalogVariantAttributeValueSchema.safeParse({
+        ...ATTRIBUTE_VALUE,
+        size: "#5",
+      }).success,
+    ).toBe(false);
+  });
+});
 
 describe("catalog presentation schemas", () => {
   it("keeps costs out of the sales projection and requires them in administration", () => {
@@ -59,12 +96,50 @@ describe("catalog presentation schemas", () => {
     ).toMatchObject({ costCentavos: 300 });
   });
 
-  it("selects the matching product projection", () => {
-    const salesProduct = { id: PRESENTATION.id, name: "Globo", archivedAt: null, createdAt: 1000, updatedAt: 1000, variants: [{ id: PRESENTATION.variantId, productId: PRESENTATION.id, size: null, color: null, design: null, material: null, archivedAt: null, createdAt: 1000, updatedAt: 1000, presentations: [PRESENTATION] }] };
-    const administrationProduct = { ...salesProduct, variants: [{ ...salesProduct.variants[0], presentations: [{ ...PRESENTATION, costCentavos: 300 }] }] };
+  it("selects the matching product projection with flexible variant attributes", () => {
+    const salesProduct = {
+      id: PRODUCT_ID,
+      name: "Globo",
+      variantAttributes: [ATTRIBUTE],
+      archivedAt: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+      variants: [
+        {
+          id: VARIANT_ID,
+          productId: PRODUCT_ID,
+          attributes: [ATTRIBUTE_VALUE],
+          archivedAt: null,
+          createdAt: 1000,
+          updatedAt: 1000,
+          presentations: [PRESENTATION],
+        },
+      ],
+    };
+    const administrationProduct = {
+      ...salesProduct,
+      variants: [
+        {
+          ...salesProduct.variants[0],
+          presentations: [{ ...PRESENTATION, costCentavos: 300 }],
+        },
+      ],
+    };
     expect(CatalogSalesProductSchema.safeParse(administrationProduct).success).toBe(false);
     expect(CatalogAdministrationProductSchema.parse(administrationProduct)).toBeTruthy();
     expect(CatalogProductResponseSchema.parse(salesProduct)).toMatchObject({ name: "Globo" });
+    expect(
+      CatalogSalesProductSchema.safeParse({
+        ...salesProduct,
+        variants: [{ ...salesProduct.variants[0], size: null }],
+      }).success,
+    ).toBe(false);
+    expect(
+      CatalogSalesProductSchema.safeParse({
+        ...salesProduct,
+        variants: [{ ...salesProduct.variants[0], attributes: [{ ...ATTRIBUTE_VALUE, color: null }] }],
+      }).success,
+    ).toBe(false);
   });
 
   it("requires a nullable archivedAt timestamp on catalog responses", () => {
@@ -81,10 +156,22 @@ describe("catalog presentation schemas", () => {
     expect(
       CatalogSalesPresentationSchema.safeParse({ ...PRESENTATION, archivedAt: "1200" }).success,
     ).toBe(false);
-    const salesProduct = { id: PRESENTATION.id, name: "Globo", archivedAt: 1300, createdAt: 1000, updatedAt: 1300, variants: [] };
+    const salesProduct = {
+      id: PRODUCT_ID,
+      name: "Globo",
+      variantAttributes: [],
+      archivedAt: 1300,
+      createdAt: 1000,
+      updatedAt: 1300,
+      variants: [],
+    };
     expect(CatalogProductResponseSchema.safeParse(salesProduct).success).toBe(true);
     expect(
       CatalogProductResponseSchema.safeParse({ ...salesProduct, archivedAt: undefined }).success,
+    ).toBe(false);
+    expect(
+      CatalogProductResponseSchema.safeParse({ ...salesProduct, variantAttributes: undefined })
+        .success,
     ).toBe(false);
     expect(CatalogAdministrationProductSchema.safeParse(salesProduct).success).toBe(true);
   });
@@ -122,7 +209,7 @@ describe("catalog presentation schemas", () => {
 });
 
 describe("catalog request schemas", () => {
-  it("accepts optional variants on product creation with the variant body validation", () => {
+  it("accepts optional attribute definitions and variants on product creation", () => {
     expect(CreateCatalogProductBodySchema.parse({ name: "  Globo  " })).toEqual({
       name: "Globo",
     });
@@ -133,16 +220,76 @@ describe("catalog request schemas", () => {
     expect(
       CreateCatalogProductBodySchema.parse({
         name: "  Globo  ",
-        variants: [{ size: " #5 ", color: "rojo" }, {}],
+        variantAttributes: [{ name: "  Color  " }, { name: "Diseño" }],
+        variants: [
+          {
+            attributes: [
+              { attributeName: " Color ", value: " rojo " },
+              { attributeName: "Diseño", value: " liso " },
+            ],
+          },
+          { attributes: [] },
+          {},
+        ],
       }),
     ).toEqual({
       name: "Globo",
-      variants: [{ size: "#5", color: "rojo" }, {}],
+      variantAttributes: [{ name: "Color" }, { name: "Diseño" }],
+      variants: [
+        {
+          attributes: [
+            { attributeName: "Color", value: "rojo" },
+            { attributeName: "Diseño", value: "liso" },
+          ],
+        },
+        { attributes: [] },
+        {},
+      ],
     });
-    for (const variants of [[{ color: "" }], [{ color: "   " }], [{ size: 5 }], "rojo", [null]]) {
-      expect(CreateCatalogProductBodySchema.safeParse({ name: "Globo", variants }).success).toBe(
-        false,
-      );
+    for (const body of [
+      { name: "Globo", variantAttributes: [{ name: "   " }] },
+      { name: "Globo", variantAttributes: [{ name: 5 }] },
+      { name: "Globo", variants: [{ attributes: [{ attributeName: "Color", value: "" }] }] },
+      { name: "Globo", variants: [{ attributes: [{ attributeName: "Color", value: "   " }] }] },
+      { name: "Globo", variants: [{ attributes: [{ attributeName: "", value: "rojo" }] }] },
+      { name: "Globo", variants: [{ attributes: [{ attributeName: "Color", value: 5 }] }] },
+      { name: "Globo", variants: "rojo" },
+      { name: "Globo", variants: [null] },
+      { name: "Globo", variants: [{ attributes: "rojo" }] },
+    ]) {
+      expect(CreateCatalogProductBodySchema.safeParse(body).success).toBe(false);
+    }
+  });
+
+  it("validates optional variant attribute lists on variant creation", () => {
+    expect(AddCatalogVariantBodySchema.parse({})).toEqual({});
+    expect(AddCatalogVariantBodySchema.parse({ attributes: [] })).toEqual({ attributes: [] });
+    expect(
+      AddCatalogVariantBodySchema.parse({
+        attributes: [{ attributeId: ATTRIBUTE_ID, value: "  rojo  " }],
+      }),
+    ).toEqual({
+      attributes: [{ attributeId: ATTRIBUTE_ID, value: "rojo" }],
+    });
+    for (const body of [
+      { attributes: [{ attributeId: ATTRIBUTE_ID, value: "" }] },
+      { attributes: [{ attributeId: "", value: "rojo" }] },
+      { attributes: [{ attributeId: ATTRIBUTE_ID, value: "rojo" }, { attributeId: ATTRIBUTE_ID, value: "azul" }] },
+      { attributes: "rojo" },
+    ]) {
+      expect(AddCatalogVariantBodySchema.safeParse(body).success).toBe(false);
+    }
+  });
+
+  it("validates product attribute add and rename bodies", () => {
+    for (const schema of [
+      AddCatalogVariantAttributeBodySchema,
+      RenameCatalogVariantAttributeBodySchema,
+    ]) {
+      expect(schema.parse({ name: "  Talla  " })).toEqual({ name: "Talla" });
+      expect(schema.safeParse({ name: "   " }).success).toBe(false);
+      expect(schema.safeParse({ name: 5 }).success).toBe(false);
+      expect(schema.safeParse({}).success).toBe(false);
     }
   });
 
@@ -171,13 +318,13 @@ describe("catalog request schemas", () => {
         query: "  Globo  ",
         includeArchived: "true",
         limit: "25",
-        after: "11111111-1111-4111-8111-111111111111",
+        after: PRODUCT_ID,
       }),
     ).toEqual({
       query: "Globo",
       includeArchived: true,
       limit: 25,
-      after: "11111111-1111-4111-8111-111111111111",
+      after: PRODUCT_ID,
     });
     expect(ListCatalogQuerySchema.parse({ includeArchived: "false", limit: "100" })).toEqual({
       includeArchived: false,
@@ -203,9 +350,45 @@ describe("catalog request schemas", () => {
       name: "Globo",
     });
     expect(UpdateCatalogVariantBodySchema.safeParse({}).success).toBe(false);
-    expect(UpdateCatalogVariantBodySchema.safeParse({ color: "" }).success).toBe(false);
-    expect(UpdateCatalogVariantBodySchema.safeParse({ size: "#5" }).success).toBe(true);
-    expect(UpdateCatalogVariantBodySchema.safeParse({ color: null }).success).toBe(true);
+    expect(UpdateCatalogVariantBodySchema.safeParse({ attributes: [] }).success).toBe(false);
+    expect(
+      UpdateCatalogVariantBodySchema.safeParse({
+        attributes: [{ attributeId: ATTRIBUTE_ID, value: "" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateCatalogVariantBodySchema.safeParse({
+        attributes: [{ attributeId: ATTRIBUTE_ID, value: "   " }],
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateCatalogVariantBodySchema.safeParse({
+        attributes: [
+          { attributeId: ATTRIBUTE_ID, value: "rojo" },
+          { attributeId: ATTRIBUTE_ID, value: null },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateCatalogVariantBodySchema.parse({
+        attributes: [{ attributeId: ATTRIBUTE_ID, value: " #5 " }],
+      }),
+    ).toEqual({
+      attributes: [{ attributeId: ATTRIBUTE_ID, value: "#5" }],
+    });
+    expect(
+      UpdateCatalogVariantBodySchema.parse({
+        attributes: [
+          { attributeId: ATTRIBUTE_ID, value: null },
+          { attributeId: "66666666-6666-4666-8666-666666666666", value: "rojo" },
+        ],
+      }),
+    ).toEqual({
+      attributes: [
+        { attributeId: ATTRIBUTE_ID, value: null },
+        { attributeId: "66666666-6666-4666-8666-666666666666", value: "rojo" },
+      ],
+    });
     expect(UpdateCatalogPresentationBodySchema.safeParse({}).success).toBe(false);
     expect(
       UpdateCatalogPresentationBodySchema.safeParse({ unitsPerPresentation: 0 }).success,
@@ -225,6 +408,24 @@ describe("catalog route contracts", () => {
     [createCatalogProductRoute, "post", "/api/catalog/products", 201],
     [getCatalogProductRoute, "get", "/api/catalog/products/{productId}", 200],
     [addCatalogVariantRoute, "post", "/api/catalog/products/{productId}/variants", 201],
+    [
+      addCatalogVariantAttributeRoute,
+      "post",
+      "/api/catalog/products/{productId}/variant-attributes",
+      201,
+    ],
+    [
+      renameCatalogVariantAttributeRoute,
+      "patch",
+      "/api/catalog/products/{productId}/variant-attributes/{attributeId}",
+      200,
+    ],
+    [
+      deleteCatalogVariantAttributeRoute,
+      "delete",
+      "/api/catalog/products/{productId}/variant-attributes/{attributeId}",
+      200,
+    ],
     [addCatalogPresentationRoute, "post", "/api/catalog/variants/{variantId}/presentations", 201],
     [updateCatalogPresentationPricesRoute, "patch", "/api/catalog/presentations/{presentationId}/prices", 200],
     [updateCatalogProductRoute, "patch", "/api/catalog/products/{productId}", 200],
@@ -271,6 +472,8 @@ describe("catalog route contracts", () => {
     expect(document.components.schemas.CatalogProductResponse).toBeDefined();
     expect(document.components.schemas.CatalogVariantResponse).toBeDefined();
     expect(document.components.schemas.CatalogPresentationResponse).toBeDefined();
+    expect(document.components.schemas.CatalogVariantAttribute).toBeDefined();
+    expect(document.components.schemas.CatalogVariantAttributeValue).toBeDefined();
     expect(document.components.schemas.CatalogErrorResponse).toBeDefined();
     expect(paths["/api/catalog/products"]?.get?.parameters).toEqual([
       {
@@ -278,7 +481,7 @@ describe("catalog route contracts", () => {
         in: "query",
         required: false,
         schema: { type: "string", maxLength: 100 },
-        description: "Case-insensitive match on the product name",
+        description: "Case-insensitive match on the product name or attribute values of the same variant",
       },
       {
         name: "includeArchived",
@@ -319,6 +522,8 @@ describe("catalog route contracts", () => {
       string,
       {
         properties?: Record<string, Record<string, unknown>>;
+        required?: string[];
+        items?: unknown;
         minProperties?: number;
       }
     >;
@@ -341,19 +546,48 @@ describe("catalog route contracts", () => {
       createdAt: { type: "integer", minimum: 0 },
       updatedAt: { type: "integer", minimum: 0 },
     });
+    expect(schemas.CatalogVariantAttribute).toEqual({
+      type: "object",
+      required: ["id", "name"],
+      properties: {
+        id: { type: "string", minLength: 1 },
+        name: { type: "string", minLength: 1 },
+      },
+    });
+    expect(schemas.CatalogVariantAttributeValue).toEqual({
+      type: "object",
+      required: ["attributeId", "name", "value"],
+      properties: {
+        attributeId: { type: "string", minLength: 1 },
+        name: { type: "string", minLength: 1 },
+        value: { type: "string", minLength: 1 },
+      },
+    });
     for (const name of ["CatalogSalesVariant", "CatalogAdministrationVariant"]) {
       expect(schemas[name]?.properties).toMatchObject({
         id: { type: "string", minLength: 1 },
         productId: { type: "string", minLength: 1 },
+        attributes: {
+          type: "array",
+          items: { $ref: "#/components/schemas/CatalogVariantAttributeValue" },
+        },
         archivedAt: { type: ["integer", "null"], minimum: 0 },
         createdAt: { type: "integer", minimum: 0 },
         updatedAt: { type: "integer", minimum: 0 },
       });
+      expect(schemas[name]?.properties).not.toHaveProperty("size");
+      expect(schemas[name]?.properties).not.toHaveProperty("color");
+      expect(schemas[name]?.properties).not.toHaveProperty("design");
+      expect(schemas[name]?.properties).not.toHaveProperty("material");
     }
     for (const name of ["CatalogSalesProduct", "CatalogAdministrationProduct"]) {
       expect(schemas[name]?.properties).toMatchObject({
         id: { type: "string", minLength: 1 },
         name: { type: "string", minLength: 1 },
+        variantAttributes: {
+          type: "array",
+          items: { $ref: "#/components/schemas/CatalogVariantAttribute" },
+        },
         archivedAt: { type: ["integer", "null"], minimum: 0 },
         createdAt: { type: "integer", minimum: 0 },
         updatedAt: { type: "integer", minimum: 0 },
@@ -381,20 +615,84 @@ describe("catalog route contracts", () => {
       required: ["name"],
       properties: {
         name: { type: "string", minLength: 1 },
+        variantAttributes: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["name"],
+            properties: {
+              name: { type: "string", minLength: 1 },
+            },
+          },
+        },
         variants: {
           type: "array",
-          items: { $ref: "#/components/schemas/AddCatalogVariantRequest" },
+          items: { $ref: "#/components/schemas/CreateCatalogProductVariantRequest" },
         },
       },
     });
-    expect(schemas.UpdateCatalogVariantRequest).toMatchObject({
+    expect(schemas.CreateCatalogProductVariantRequest).toEqual({
       type: "object",
-      minProperties: 1,
       properties: {
-        size: { type: ["string", "null"], minLength: 1 },
-        color: { type: ["string", "null"], minLength: 1 },
-        design: { type: ["string", "null"], minLength: 1 },
-        material: { type: ["string", "null"], minLength: 1 },
+        attributes: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["attributeName", "value"],
+            properties: {
+              attributeName: { type: "string", minLength: 1 },
+              value: { type: "string", minLength: 1 },
+            },
+          },
+        },
+      },
+    });
+    expect(schemas.AddCatalogVariantRequest).toEqual({
+      type: "object",
+      properties: {
+        attributes: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["attributeId", "value"],
+            properties: {
+              attributeId: { type: "string", minLength: 1 },
+              value: { type: "string", minLength: 1 },
+            },
+          },
+        },
+      },
+    });
+    expect(schemas.AddCatalogVariantAttributeRequest).toEqual({
+      type: "object",
+      required: ["name"],
+      properties: {
+        name: { type: "string", minLength: 1 },
+      },
+    });
+    expect(schemas.RenameCatalogVariantAttributeRequest).toEqual({
+      type: "object",
+      required: ["name"],
+      properties: {
+        name: { type: "string", minLength: 1 },
+      },
+    });
+    expect(schemas.UpdateCatalogVariantRequest).toEqual({
+      type: "object",
+      required: ["attributes"],
+      properties: {
+        attributes: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "object",
+            required: ["attributeId", "value"],
+            properties: {
+              attributeId: { type: "string", minLength: 1 },
+              value: { type: ["string", "null"], minLength: 1 },
+            },
+          },
+        },
       },
     });
     expect(schemas.UpdateCatalogPresentationRequest).toEqual({
@@ -430,6 +728,34 @@ describe("catalog route contracts", () => {
       type: "string",
       minLength: 1,
     });
+    expect(
+      paramSchema(
+        "/api/catalog/products/{productId}/variant-attributes",
+        "post",
+        "productId",
+      ),
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      paramSchema(
+        "/api/catalog/products/{productId}/variant-attributes/{attributeId}",
+        "patch",
+        "productId",
+      ),
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      paramSchema(
+        "/api/catalog/products/{productId}/variant-attributes/{attributeId}",
+        "patch",
+        "attributeId",
+      ),
+    ).toEqual({ type: "string", minLength: 1 });
+    expect(
+      paramSchema(
+        "/api/catalog/products/{productId}/variant-attributes/{attributeId}",
+        "delete",
+        "attributeId",
+      ),
+    ).toEqual({ type: "string", minLength: 1 });
     expect(
       paramSchema("/api/catalog/variants/{variantId}/presentations", "post", "variantId"),
     ).toEqual({ type: "string", minLength: 1 });

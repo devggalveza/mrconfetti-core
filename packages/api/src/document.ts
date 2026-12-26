@@ -2,8 +2,10 @@ import type { ResponseConfig } from "@asteasolutions/zod-to-openapi";
 
 import {
   AddCatalogPresentationBodySchema,
+  AddCatalogVariantAttributeBodySchema,
   AddCatalogVariantBodySchema,
   addCatalogPresentationRoute,
+  addCatalogVariantAttributeRoute,
   addCatalogVariantRoute,
   archiveCatalogPresentationRoute,
   archiveCatalogProductRoute,
@@ -18,11 +20,16 @@ import {
   CatalogSalesPresentationSchema,
   CatalogSalesProductSchema,
   CatalogSalesVariantSchema,
+  CatalogVariantAttributeSchema,
+  CatalogVariantAttributeValueSchema,
   CatalogVariantResponseSchema,
   CreateCatalogProductBodySchema,
   createCatalogProductRoute,
+  deleteCatalogVariantAttributeRoute,
   getCatalogProductRoute,
   listCatalogRoute,
+  RenameCatalogVariantAttributeBodySchema,
+  renameCatalogVariantAttributeRoute,
   unarchiveCatalogPresentationRoute,
   unarchiveCatalogProductRoute,
   unarchiveCatalogVariantRoute,
@@ -64,6 +71,7 @@ import {
   InventoryMovementResponseSchema,
   InventoryStockListResponseSchema,
   InventoryStockResponseSchema,
+  InventoryVariantAttributeSchema,
   listInventoryMovementsRoute,
   listInventoryStockRoute,
   RecordInventoryMovementBodySchema,
@@ -121,6 +129,8 @@ const componentSchemas = {
   CatalogSalesPresentation: CatalogSalesPresentationSchema,
   CatalogAdministrationPresentation: CatalogAdministrationPresentationSchema,
   CatalogPresentationResponse: CatalogPresentationResponseSchema,
+  CatalogVariantAttribute: CatalogVariantAttributeSchema,
+  CatalogVariantAttributeValue: CatalogVariantAttributeValueSchema,
   CatalogSalesVariant: CatalogSalesVariantSchema,
   CatalogAdministrationVariant: CatalogAdministrationVariantSchema,
   CatalogVariantResponse: CatalogVariantResponseSchema,
@@ -131,6 +141,8 @@ const componentSchemas = {
   CatalogErrorResponse: CatalogErrorResponseSchema,
   CreateCatalogProductRequest: CreateCatalogProductBodySchema,
   AddCatalogVariantRequest: AddCatalogVariantBodySchema,
+  AddCatalogVariantAttributeRequest: AddCatalogVariantAttributeBodySchema,
+  RenameCatalogVariantAttributeRequest: RenameCatalogVariantAttributeBodySchema,
   AddCatalogPresentationRequest: AddCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesRequest: UpdateCatalogPresentationPricesBodySchema,
   UpdateCatalogProductRequest: UpdateCatalogProductBodySchema,
@@ -147,6 +159,7 @@ const componentSchemas = {
   UpdateCustomerAddressRequest: UpdateCustomerAddressBodySchema,
   InventoryStockResponse: InventoryStockResponseSchema,
   InventoryStockListResponse: InventoryStockListResponseSchema,
+  InventoryVariantAttribute: InventoryVariantAttributeSchema,
   InventoryMovementResponse: InventoryMovementResponseSchema,
   InventoryMovementHistoryEntry: InventoryMovementHistoryEntrySchema,
   InventoryMovementHistoryResponse: InventoryMovementHistoryResponseSchema,
@@ -506,7 +519,6 @@ function createComponents() {
   const catalogTimestamp = { type: "integer", minimum: 0 };
   const catalogNullableTimestamp = { type: ["integer", "null"], minimum: 0 };
   const maxSafeInteger = Number.MAX_SAFE_INTEGER;
-  const catalogNullableString = { type: ["string", "null"] };
   const catalogNullableCentavos = {
     type: ["integer", "null"],
     minimum: 0,
@@ -555,10 +567,10 @@ function createComponents() {
   const variantProperties = {
     id: catalogId,
     productId: catalogId,
-    size: catalogNullableString,
-    color: catalogNullableString,
-    design: catalogNullableString,
-    material: catalogNullableString,
+    attributes: {
+      type: "array",
+      items: { $ref: "#/components/schemas/CatalogVariantAttributeValue" },
+    },
     archivedAt: catalogNullableTimestamp,
     createdAt: catalogTimestamp,
     updatedAt: catalogTimestamp,
@@ -566,10 +578,7 @@ function createComponents() {
   const variantRequired = [
     "id",
     "productId",
-    "size",
-    "color",
-    "design",
-    "material",
+    "attributes",
     "archivedAt",
     "createdAt",
     "updatedAt",
@@ -578,11 +587,23 @@ function createComponents() {
   const productProperties = {
     id: catalogId,
     name: { type: "string", minLength: 1 },
+    variantAttributes: {
+      type: "array",
+      items: { $ref: "#/components/schemas/CatalogVariantAttribute" },
+    },
     archivedAt: catalogNullableTimestamp,
     createdAt: catalogTimestamp,
     updatedAt: catalogTimestamp,
   };
-  const productRequired = ["id", "name", "archivedAt", "createdAt", "updatedAt", "variants"];
+  const productRequired = [
+    "id",
+    "name",
+    "variantAttributes",
+    "archivedAt",
+    "createdAt",
+    "updatedAt",
+    "variants",
+  ];
   const salesPresentationRef = { $ref: "#/components/schemas/CatalogSalesPresentation" };
   const administrationPresentationRef = {
     $ref: "#/components/schemas/CatalogAdministrationPresentation",
@@ -1016,6 +1037,23 @@ function createComponents() {
       CatalogPresentationResponse: {
         anyOf: [administrationPresentationRef, salesPresentationRef],
       },
+      CatalogVariantAttribute: {
+        type: "object",
+        required: ["id", "name"],
+        properties: {
+          id: catalogId,
+          name: { type: "string", minLength: 1 },
+        },
+      },
+      CatalogVariantAttributeValue: {
+        type: "object",
+        required: ["attributeId", "name", "value"],
+        properties: {
+          attributeId: catalogId,
+          name: { type: "string", minLength: 1 },
+          value: { type: "string", minLength: 1 },
+        },
+      },
       CatalogSalesVariant: {
         type: "object",
         required: variantRequired,
@@ -1073,19 +1111,66 @@ function createComponents() {
         required: ["name"],
         properties: {
           name: { type: "string", minLength: 1 },
+          variantAttributes: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["name"],
+              properties: {
+                name: { type: "string", minLength: 1 },
+              },
+            },
+          },
           variants: {
             type: "array",
-            items: { $ref: "#/components/schemas/AddCatalogVariantRequest" },
+            items: { $ref: "#/components/schemas/CreateCatalogProductVariantRequest" },
+          },
+        },
+      },
+      CreateCatalogProductVariantRequest: {
+        type: "object",
+        properties: {
+          attributes: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["attributeName", "value"],
+              properties: {
+                attributeName: { type: "string", minLength: 1 },
+                value: { type: "string", minLength: 1 },
+              },
+            },
           },
         },
       },
       AddCatalogVariantRequest: {
         type: "object",
         properties: {
-          size: { type: "string", minLength: 1 },
-          color: { type: "string", minLength: 1 },
-          design: { type: "string", minLength: 1 },
-          material: { type: "string", minLength: 1 },
+          attributes: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["attributeId", "value"],
+              properties: {
+                attributeId: catalogId,
+                value: { type: "string", minLength: 1 },
+              },
+            },
+          },
+        },
+      },
+      AddCatalogVariantAttributeRequest: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string", minLength: 1 },
+        },
+      },
+      RenameCatalogVariantAttributeRequest: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string", minLength: 1 },
         },
       },
       AddCatalogPresentationRequest: {
@@ -1114,12 +1199,20 @@ function createComponents() {
       },
       UpdateCatalogVariantRequest: {
         type: "object",
-        minProperties: 1,
+        required: ["attributes"],
         properties: {
-          size: { type: ["string", "null"], minLength: 1 },
-          color: { type: ["string", "null"], minLength: 1 },
-          design: { type: ["string", "null"], minLength: 1 },
-          material: { type: ["string", "null"], minLength: 1 },
+          attributes: {
+            type: "array",
+            minItems: 1,
+            items: {
+              type: "object",
+              required: ["attributeId", "value"],
+              properties: {
+                attributeId: catalogId,
+                value: { type: ["string", "null"], minLength: 1 },
+              },
+            },
+          },
         },
       },
       UpdateCatalogPresentationRequest: {
@@ -1129,6 +1222,14 @@ function createComponents() {
           packagingType: catalogPackagingType,
           unitsPerPresentation: catalogUnitsPerPresentation,
           soldOnlyComplete: { type: "boolean" },
+        },
+      },
+      InventoryVariantAttribute: {
+        type: "object",
+        required: ["name", "value"],
+        properties: {
+          name: { type: "string", minLength: 1 },
+          value: { type: "string", minLength: 1 },
         },
       },
       InventoryStockResponse: {
@@ -1141,10 +1242,7 @@ function createComponents() {
           "productId",
           "productName",
           "variantId",
-          "size",
-          "color",
-          "design",
-          "material",
+          "variantAttributes",
           "packagingType",
           "unitsPerPresentation",
           "soldOnlyComplete",
@@ -1160,10 +1258,10 @@ function createComponents() {
           productId: { type: "string", minLength: 1 },
           productName: { type: "string", minLength: 1 },
           variantId: { type: "string", minLength: 1 },
-          size: catalogNullableString,
-          color: catalogNullableString,
-          design: catalogNullableString,
-          material: catalogNullableString,
+          variantAttributes: {
+            type: "array",
+            items: { $ref: "#/components/schemas/InventoryVariantAttribute" },
+          },
           packagingType: catalogPackagingType,
           unitsPerPresentation: catalogUnitsPerPresentation,
           soldOnlyComplete: { type: "boolean" },
@@ -1404,7 +1502,8 @@ export function createOpenApiDocument() {
           {
             name: "query",
             schema: { type: "string", maxLength: 100 },
-            description: "Case-insensitive match on the product name",
+            description:
+              "Case-insensitive match on the product name or attribute values of the same variant",
           },
           {
             name: "includeArchived",
@@ -1433,6 +1532,22 @@ export function createOpenApiDocument() {
       },
       [addCatalogVariantRoute.path]: {
         [addCatalogVariantRoute.method]: createContractOperation(addCatalogVariantRoute, ["productId"]),
+      },
+      [addCatalogVariantAttributeRoute.path]: {
+        [addCatalogVariantAttributeRoute.method]: createContractOperation(
+          addCatalogVariantAttributeRoute,
+          ["productId"],
+        ),
+      },
+      [renameCatalogVariantAttributeRoute.path]: {
+        [renameCatalogVariantAttributeRoute.method]: createContractOperation(
+          renameCatalogVariantAttributeRoute,
+          ["productId", "attributeId"],
+        ),
+        [deleteCatalogVariantAttributeRoute.method]: createContractOperation(
+          deleteCatalogVariantAttributeRoute,
+          ["productId", "attributeId"],
+        ),
       },
       [addCatalogPresentationRoute.path]: {
         [addCatalogPresentationRoute.method]: createContractOperation(addCatalogPresentationRoute, [
@@ -1497,7 +1612,8 @@ export function createOpenApiDocument() {
           {
             name: "query",
             schema: { type: "string", maxLength: 100 },
-            description: "Case-insensitive match on the product name",
+            description:
+              "Case-insensitive match on the product name or attribute values of the same variant",
           },
           {
             name: "includeArchived",

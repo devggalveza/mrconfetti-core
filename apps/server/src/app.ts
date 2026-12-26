@@ -18,6 +18,9 @@ import {
   type CatalogProductUnarchiver,
   type CatalogProductUpdater,
   type CatalogVariantArchiver,
+  type CatalogVariantAttributeCreator,
+  type CatalogVariantAttributeDeleter,
+  type CatalogVariantAttributeRenamer,
   type CatalogVariantCreator,
   type CatalogVariantUnarchiver,
   type CatalogVariantUpdater,
@@ -80,6 +83,9 @@ export type CreateAppDependencies = {
   getProduct?: CatalogProductReader;
   createProduct?: CatalogProductCreator;
   addVariant?: CatalogVariantCreator;
+  addVariantAttribute?: CatalogVariantAttributeCreator;
+  renameVariantAttribute?: CatalogVariantAttributeRenamer;
+  deleteVariantAttribute?: CatalogVariantAttributeDeleter;
   addPresentation?: CatalogPresentationCreator;
   updatePresentationPrices?: CatalogPresentationPriceUpdater;
   updateProduct?: CatalogProductUpdater;
@@ -179,6 +185,9 @@ export function createApp({
   getProduct = unavailableCatalogOperation,
   createProduct = unavailableCatalogOperation,
   addVariant = unavailableCatalogOperation,
+  addVariantAttribute = unavailableCatalogOperation,
+  renameVariantAttribute = unavailableCatalogOperation,
+  deleteVariantAttribute = unavailableCatalogOperation,
   addPresentation = unavailableCatalogOperation,
   updatePresentationPrices = unavailableCatalogOperation,
   updateProduct = unavailableCatalogOperation,
@@ -250,6 +259,9 @@ export function createApp({
     getProduct,
     createProduct,
     addVariant,
+    addVariantAttribute,
+    renameVariantAttribute,
+    deleteVariantAttribute,
     addPresentation,
     updatePresentationPrices,
     updateProduct,

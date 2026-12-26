@@ -1,13 +1,16 @@
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   addCatalogPresentationRoute,
+  addCatalogVariantAttributeRoute,
   addCatalogVariantRoute,
   archiveCatalogPresentationRoute,
   archiveCatalogProductRoute,
   archiveCatalogVariantRoute,
   createCatalogProductRoute,
+  deleteCatalogVariantAttributeRoute,
   getCatalogProductRoute,
   listCatalogRoute,
+  renameCatalogVariantAttributeRoute,
   unarchiveCatalogPresentationRoute,
   unarchiveCatalogProductRoute,
   unarchiveCatalogVariantRoute,
@@ -19,6 +22,7 @@ import {
 import {
   isCatalogError,
   type AddPresentationInput,
+  type AddVariantAttributeInput,
   type AddVariantInput,
   type AdministrationPresentationView,
   type ArchivePresentationInput,
@@ -27,10 +31,12 @@ import {
   type CatalogErrorCode,
   type CatalogProjection,
   type CreateProductInput,
+  type DeleteVariantAttributeInput,
   type ListCatalogInput,
   type ProductFor,
   type ProductView,
   type ProductWithVariantsView,
+  type RenameVariantAttributeInput,
   type UnarchivePresentationInput,
   type UnarchiveProductInput,
   type UnarchiveVariantInput,
@@ -38,6 +44,7 @@ import {
   type UpdatePresentationPricesInput,
   type UpdateProductInput,
   type UpdateVariantInput,
+  type VariantAttributeView,
   type VariantView,
 } from "@mrconfetti-core/db/catalog/catalog";
 
@@ -62,6 +69,15 @@ export type CatalogProductCreator = (
   input: CreateProductInput,
 ) => Promise<ProductView | ProductWithVariantsView>;
 export type CatalogVariantCreator = (input: AddVariantInput) => Promise<VariantView>;
+export type CatalogVariantAttributeCreator = (
+  input: AddVariantAttributeInput,
+) => Promise<VariantAttributeView>;
+export type CatalogVariantAttributeRenamer = (
+  input: RenameVariantAttributeInput,
+) => Promise<VariantAttributeView>;
+export type CatalogVariantAttributeDeleter = (
+  input: DeleteVariantAttributeInput,
+) => Promise<VariantAttributeView>;
 export type CatalogPresentationCreator = (
   input: AddPresentationInput,
 ) => Promise<AdministrationPresentationView>;
@@ -91,6 +107,9 @@ export type CatalogRouteDependencies = {
   getProduct: CatalogProductReader;
   createProduct: CatalogProductCreator;
   addVariant: CatalogVariantCreator;
+  addVariantAttribute: CatalogVariantAttributeCreator;
+  renameVariantAttribute: CatalogVariantAttributeRenamer;
+  deleteVariantAttribute: CatalogVariantAttributeDeleter;
   addPresentation: CatalogPresentationCreator;
   updatePresentationPrices: CatalogPresentationPriceUpdater;
   updateProduct: CatalogProductUpdater;
@@ -113,6 +132,7 @@ const ERROR_RESPONSES: Record<
   PRODUCT_NOT_FOUND: { status: 404, message: "Catalog product not found" },
   VARIANT_NOT_FOUND: { status: 404, message: "Catalog variant not found" },
   PRESENTATION_NOT_FOUND: { status: 404, message: "Catalog presentation not found" },
+  ATTRIBUTE_NOT_FOUND: { status: 404, message: "Catalog variant attribute not found" },
   DUPLICATE_VARIANT: {
     status: 409,
     message: "Catalog variant combination already exists for product",
@@ -121,9 +141,17 @@ const ERROR_RESPONSES: Record<
     status: 409,
     message: "Catalog presentation combination already exists for variant",
   },
+  DUPLICATE_ATTRIBUTE: {
+    status: 409,
+    message: "Catalog variant attribute name already exists for product",
+  },
   PRESENTATION_HAS_STOCK_MOVEMENTS: {
     status: 409,
     message: "Catalog presentation with stock movements cannot change packaging or units",
+  },
+  ATTRIBUTE_HAS_VALUES: {
+    status: 409,
+    message: "Catalog variant attribute with values cannot be deleted",
   },
   PRODUCT_ARCHIVED: { status: 409, message: "Catalog product is archived" },
   VARIANT_ARCHIVED: { status: 409, message: "Catalog variant is archived" },
@@ -166,6 +194,9 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
     getProduct,
     createProduct,
     addVariant,
+    addVariantAttribute,
+    renameVariantAttribute,
+    deleteVariantAttribute,
     addPresentation,
     updatePresentationPrices,
     updateProduct,
@@ -247,9 +278,13 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
   app.openapi(
     createRoute({ ...createCatalogProductRoute, middleware: manageGuard }),
     async (c) => {
-      const { name, variants } = c.req.valid("json");
+      const { name, variantAttributes, variants } = c.req.valid("json");
       try {
-        const product = await createProduct({ name, variants });
+        const product = await createProduct({
+          name,
+          ...(variantAttributes === undefined ? {} : { variantAttributes }),
+          ...(variants === undefined ? {} : { variants }),
+        });
         const createdVariants = "variants" in product ? product.variants : [];
         return c.json(
           {
@@ -262,6 +297,12 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
         const mapped = mapCatalogError(error);
         return c.json({ message: mapped.message }, mapped.status);
       }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      return undefined;
     },
   );
 
@@ -277,6 +318,74 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
         const mapped = mapCatalogError(error);
         return c.json({ message: mapped.message }, mapped.status);
       }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      return undefined;
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...addCatalogVariantAttributeRoute, middleware: manageGuard }),
+    async (c) => {
+      const { productId } = c.req.valid("param");
+      const { name } = c.req.valid("json");
+      try {
+        const attribute = await addVariantAttribute({ productId, name });
+        return c.json(attribute, 201);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      return undefined;
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...renameCatalogVariantAttributeRoute, middleware: manageGuard }),
+    async (c) => {
+      const { productId, attributeId } = c.req.valid("param");
+      const { name } = c.req.valid("json");
+      try {
+        const attribute = await renameVariantAttribute({ productId, attributeId, name });
+        return c.json(attribute, 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      return undefined;
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...deleteCatalogVariantAttributeRoute, middleware: manageGuard }),
+    async (c) => {
+      const { productId, attributeId } = c.req.valid("param");
+      try {
+        const attribute = await deleteVariantAttribute({ productId, attributeId });
+        return c.json(attribute, 200);
+      } catch (error) {
+        const mapped = mapCatalogError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      return undefined;
     },
   );
 
@@ -331,6 +440,12 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
         return c.json({ message: mapped.message }, mapped.status);
       }
     },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      return undefined;
+    },
   );
 
   app.openapi(
@@ -354,6 +469,12 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
         const mapped = mapCatalogError(error);
         return c.json({ message: mapped.message }, mapped.status);
       }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      return undefined;
     },
   );
 

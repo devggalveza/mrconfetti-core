@@ -26,7 +26,7 @@ function insertPresentation(db: DatabaseSync): void {
   run(db, "INSERT INTO catalog_product (id, name, created_at, updated_at) VALUES (?, 'Globo', 1000, 1000)", PRODUCT_ID);
   run(
     db,
-    "INSERT INTO catalog_variant (id, product_id, size, color, design, material, created_at, updated_at) VALUES (?, ?, '#5', 'plateado', NULL, NULL, 1000, 1000)",
+    "INSERT INTO catalog_variant (id, product_id, combination_key, created_at, updated_at) VALUES (?, ?, '[]', 1000, 1000)",
     VARIANT_ID,
     PRODUCT_ID,
   );

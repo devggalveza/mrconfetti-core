@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -34,6 +35,45 @@ export const catalogProduct = sqliteTable(
   ],
 );
 
+export const catalogVariantAttribute = sqliteTable(
+  "catalog_variant_attribute",
+  {
+    id: text("id").primaryKey(),
+    productId: text("product_id")
+      .notNull()
+      .references(() => catalogProduct.id, restrictReference),
+    name: text("name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+    position: integer("position").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("catalog_variant_attribute_product_idx").on(table.productId),
+    uniqueIndex("catalog_variant_attribute_product_name_idx").on(
+      table.productId,
+      table.normalizedName,
+    ),
+    check("catalog_variant_attribute_id_check", sql`length(trim(${table.id})) > 0`),
+    check(
+      "catalog_variant_attribute_name_check",
+      sql`typeof(${table.name}) = 'text' and length(trim(${table.name})) > 0 and ${table.name} = trim(${table.name})`,
+    ),
+    check(
+      "catalog_variant_attribute_normalized_name_check",
+      sql`typeof(${table.normalizedName}) = 'text' and length(trim(${table.normalizedName})) > 0 and ${table.normalizedName} = trim(${table.normalizedName}) and ${table.normalizedName} = lower(${table.normalizedName})`,
+    ),
+    check(
+      "catalog_variant_attribute_position_check",
+      sql`typeof(${table.position}) = 'integer' and ${table.position} >= 0 and ${table.position} <= ${MAX_SAFE_INTEGER_SQL}`,
+    ),
+    check(
+      "catalog_variant_attribute_times_check",
+      sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0 and typeof(${table.updatedAt}) = 'integer' and ${table.updatedAt} >= ${table.createdAt}`,
+    ),
+  ],
+);
+
 export const catalogVariant = sqliteTable(
   "catalog_variant",
   {
@@ -41,10 +81,7 @@ export const catalogVariant = sqliteTable(
     productId: text("product_id")
       .notNull()
       .references(() => catalogProduct.id, restrictReference),
-    size: text("size"),
-    color: text("color"),
-    design: text("design"),
-    material: text("material"),
+    combinationKey: text("combination_key").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
@@ -57,21 +94,42 @@ export const catalogVariant = sqliteTable(
     ),
     uniqueIndex("catalog_variant_combination_idx").on(
       table.productId,
-      sql`case when ${table.size} is null then '' else ${table.size} end`,
-      sql`case when ${table.color} is null then '' else ${table.color} end`,
-      sql`case when ${table.design} is null then '' else ${table.design} end`,
-      sql`case when ${table.material} is null then '' else ${table.material} end`,
+      table.combinationKey,
     ),
     check("catalog_variant_id_check", sql`length(trim(${table.id})) > 0`),
     check(
-      "catalog_variant_attributes_check",
-      sql`(${table.size} is null or (typeof(${table.size}) = 'text' and length(trim(${table.size})) > 0 and ${table.size} = trim(${table.size})))
-        and (${table.color} is null or (typeof(${table.color}) = 'text' and length(trim(${table.color})) > 0 and ${table.color} = trim(${table.color})))
-        and (${table.design} is null or (typeof(${table.design}) = 'text' and length(trim(${table.design})) > 0 and ${table.design} = trim(${table.design})))
-        and (${table.material} is null or (typeof(${table.material}) = 'text' and length(trim(${table.material})) > 0 and ${table.material} = trim(${table.material})))`,
+      "catalog_variant_combination_key_check",
+      sql`typeof(${table.combinationKey}) = 'text' and json_valid(${table.combinationKey}) and json_type(${table.combinationKey}) = 'array'`,
     ),
     check(
       "catalog_variant_times_check",
+      sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0 and typeof(${table.updatedAt}) = 'integer' and ${table.updatedAt} >= ${table.createdAt}`,
+    ),
+  ],
+);
+
+export const catalogVariantAttributeValue = sqliteTable(
+  "catalog_variant_attribute_value",
+  {
+    variantId: text("variant_id")
+      .notNull()
+      .references(() => catalogVariant.id, restrictReference),
+    attributeId: text("attribute_id")
+      .notNull()
+      .references(() => catalogVariantAttribute.id, restrictReference),
+    value: text("value").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.variantId, table.attributeId] }),
+    index("catalog_variant_attribute_value_attribute_idx").on(table.attributeId),
+    check(
+      "catalog_variant_attribute_value_value_check",
+      sql`typeof(${table.value}) = 'text' and length(trim(${table.value})) > 0 and ${table.value} = trim(${table.value})`,
+    ),
+    check(
+      "catalog_variant_attribute_value_times_check",
       sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0 and typeof(${table.updatedAt}) = 'integer' and ${table.updatedAt} >= ${table.createdAt}`,
     ),
   ],

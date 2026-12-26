@@ -32,10 +32,10 @@ const STOCK = {
   productId: PRODUCT_ID,
   productName: "Globo plateado",
   variantId: VARIANT_ID,
-  size: "#5",
-  color: "plateado",
-  design: null,
-  material: null,
+  variantAttributes: [
+    { name: "Talla", value: "#5" },
+    { name: "Color", value: "plateado" },
+  ],
   packagingType: "closed_packaging",
   unitsPerPresentation: 100,
   soldOnlyComplete: false,
@@ -71,6 +71,23 @@ describe("inventory stock schemas", () => {
     expect(
       InventoryStockResponseSchema.safeParse({ ...STOCK, costCentavos: 300 }).success,
     ).toBe(false);
+    expect(
+      InventoryStockResponseSchema.safeParse({ ...STOCK, size: "#5" }).success,
+    ).toBe(false);
+    expect(
+      InventoryStockResponseSchema.safeParse({ ...STOCK, variantAttributes: [{ name: "Color", value: "" }] })
+        .success,
+    ).toBe(false);
+    expect(
+      InventoryStockResponseSchema.safeParse({ ...STOCK, variantAttributes: [{ name: "Color" }] }).success,
+    ).toBe(false);
+    expect(
+      InventoryStockResponseSchema.safeParse({ ...STOCK, variantAttributes: [{ name: "Color", value: "rojo", position: 0 }] })
+        .success,
+    ).toBe(false);
+    expect(InventoryStockResponseSchema.safeParse({ ...STOCK, variantAttributes: [] }).success).toBe(
+      true,
+    );
     expect(
       InventoryStockResponseSchema.safeParse({ ...STOCK, available: -1 }).success,
     ).toBe(false);
@@ -354,6 +371,7 @@ describe("inventory route contracts", () => {
     }
     const components = document.components.schemas as unknown as Record<string, unknown>;
     expect(components.InventoryStockResponse).toBeDefined();
+    expect(components.InventoryVariantAttribute).toBeDefined();
     expect(components.InventoryStockListResponse).toBeDefined();
     expect(components.InventoryMovementResponse).toBeDefined();
     expect(components.InventoryMovementHistoryEntry).toBeDefined();
@@ -387,12 +405,24 @@ describe("inventory route contracts", () => {
       productId: { type: "string", minLength: 1 },
       productName: { type: "string", minLength: 1 },
       variantId: { type: "string", minLength: 1 },
+      variantAttributes: {
+        type: "array",
+        items: { $ref: "#/components/schemas/InventoryVariantAttribute" },
+      },
       packagingType: { type: "string", enum: ["closed_packaging", "loose_units"] },
       unitsPerPresentation: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
       soldOnlyComplete: { type: "boolean" },
       archivedAt: { type: ["integer", "null"], minimum: 0 },
       variantArchivedAt: { type: ["integer", "null"], minimum: 0 },
       productArchivedAt: { type: ["integer", "null"], minimum: 0 },
+    });
+    expect(schemas.InventoryStockResponse?.properties).not.toHaveProperty("size");
+    expect(schemas.InventoryStockResponse?.properties).not.toHaveProperty("color");
+    expect(schemas.InventoryStockResponse?.properties).not.toHaveProperty("design");
+    expect(schemas.InventoryStockResponse?.properties).not.toHaveProperty("material");
+    expect(schemas.InventoryVariantAttribute?.properties).toEqual({
+      name: { type: "string", minLength: 1 },
+      value: { type: "string", minLength: 1 },
     });
     expect(schemas.InventoryMovementHistoryEntry?.properties).toMatchObject({
       id: { type: "string", minLength: 1 },
@@ -477,6 +507,7 @@ describe("inventory route contracts", () => {
     expect(parameter("/api/inventory/presentations", "get", "query", "query")).toMatchObject({
       required: false,
       schema: { type: "string", maxLength: 100 },
+      description: "Case-insensitive match on the product name or attribute values of the same variant",
     });
     expect(
       parameter("/api/inventory/presentations", "get", "includeArchived", "query"),

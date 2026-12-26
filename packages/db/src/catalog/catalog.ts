@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
@@ -14,8 +14,14 @@ import {
   type DatabaseTransaction,
 } from "../database";
 import { inventoryStockMovement } from "../inventory/schema";
-import { matchesSearchWords, parseSearchWords } from "../search";
-import { catalogPresentation, catalogProduct, catalogVariant } from "./schema";
+import { foldSearchText, matchesSearchWords, parseSearchWords } from "../search";
+import {
+  catalogPresentation,
+  catalogProduct,
+  catalogVariant,
+  catalogVariantAttribute,
+  catalogVariantAttributeValue,
+} from "./schema";
 
 export const CATALOG_PACKAGING_TYPES = ["closed_packaging", "loose_units"] as const;
 export type CatalogPackagingType = (typeof CATALOG_PACKAGING_TYPES)[number];
@@ -23,10 +29,10 @@ export type CatalogProjection = "sales" | "administration";
 
 export const CATALOG_ERROR_CODES = [
   "INVALID_INPUT", "INVALID_DATABASE_PATH", "PRODUCT_NOT_FOUND", "VARIANT_NOT_FOUND",
-  "PRESENTATION_NOT_FOUND", "DUPLICATE_VARIANT", "DUPLICATE_PRESENTATION",
-  "PRESENTATION_HAS_STOCK_MOVEMENTS", "PRODUCT_ARCHIVED", "VARIANT_ARCHIVED",
-  "PRESENTATION_ARCHIVED", "FOREIGN_KEYS_DISABLED", "CONCURRENCY_CONFLICT",
-  "PERSISTENCE_FAILED",
+  "PRESENTATION_NOT_FOUND", "ATTRIBUTE_NOT_FOUND", "DUPLICATE_VARIANT",
+  "DUPLICATE_PRESENTATION", "DUPLICATE_ATTRIBUTE", "PRESENTATION_HAS_STOCK_MOVEMENTS",
+  "ATTRIBUTE_HAS_VALUES", "PRODUCT_ARCHIVED", "VARIANT_ARCHIVED", "PRESENTATION_ARCHIVED",
+  "FOREIGN_KEYS_DISABLED", "CONCURRENCY_CONFLICT", "PERSISTENCE_FAILED",
 ] as const;
 export type CatalogErrorCode = (typeof CATALOG_ERROR_CODES)[number];
 
@@ -36,10 +42,13 @@ const ERROR_MESSAGES: Record<CatalogErrorCode, string> = {
   PRODUCT_NOT_FOUND: "Catalog product not found",
   VARIANT_NOT_FOUND: "Catalog variant not found",
   PRESENTATION_NOT_FOUND: "Catalog presentation not found",
+  ATTRIBUTE_NOT_FOUND: "Catalog variant attribute not found",
   DUPLICATE_VARIANT: "Catalog variant combination already exists for product",
   DUPLICATE_PRESENTATION: "Catalog presentation combination already exists for variant",
+  DUPLICATE_ATTRIBUTE: "Catalog variant attribute name already exists for product",
   PRESENTATION_HAS_STOCK_MOVEMENTS:
     "Catalog presentation with stock movements cannot change packaging or units",
+  ATTRIBUTE_HAS_VALUES: "Catalog variant attribute with values cannot be deleted",
   PRODUCT_ARCHIVED: "Catalog product is archived",
   VARIANT_ARCHIVED: "Catalog variant is archived",
   PRESENTATION_ARCHIVED: "Catalog presentation is archived",
@@ -61,21 +70,46 @@ export const isCatalogError = (error: unknown): error is CatalogError => error i
 
 const NonNegativeCentavosSchema = CentavosSchema.min(0);
 const TimestampSchema = UtcEpochMsSchema.min(0);
-const AttributeSchema = z.string().trim().min(1).optional();
-const VariantAttributesSchema = z.object({
-  size: AttributeSchema,
-  color: AttributeSchema,
-  design: AttributeSchema,
-  material: AttributeSchema,
+const AttributeNameSchema = z.string().trim().min(1);
+const AttributeValueSchema = z.string().trim().min(1);
+const CreateProductAttributeSchema = z.object({ name: AttributeNameSchema });
+const CreateProductVariantAttributeSchema = z.object({
+  attributeName: AttributeNameSchema,
+  value: AttributeValueSchema,
+});
+const CreateProductVariantSchema = z.object({
+  attributes: z.array(CreateProductVariantAttributeSchema).optional(),
 });
 const CreateProductSchema = z.object({
   name: z.string().trim().min(1),
-  variants: z.array(VariantAttributesSchema).optional(),
+  variantAttributes: z.array(CreateProductAttributeSchema).optional(),
+  variants: z.array(CreateProductVariantSchema).optional(),
   now: TimestampSchema.optional(),
 });
+const uniqueAttributeIds = (items: ReadonlyArray<{ attributeId: string }>): boolean =>
+  new Set(items.map((item) => item.attributeId)).size === items.length;
 const AddVariantSchema = z.object({
   productId: OpaqueIdSchema,
-  ...VariantAttributesSchema.shape,
+  attributes: z
+    .array(z.object({ attributeId: OpaqueIdSchema, value: AttributeValueSchema }))
+    .refine(uniqueAttributeIds)
+    .optional(),
+  now: TimestampSchema.optional(),
+});
+const AddVariantAttributeSchema = z.object({
+  productId: OpaqueIdSchema,
+  name: AttributeNameSchema,
+  now: TimestampSchema.optional(),
+});
+const RenameVariantAttributeSchema = z.object({
+  productId: OpaqueIdSchema,
+  attributeId: OpaqueIdSchema,
+  name: AttributeNameSchema,
+  now: TimestampSchema.optional(),
+});
+const DeleteVariantAttributeSchema = z.object({
+  productId: OpaqueIdSchema,
+  attributeId: OpaqueIdSchema,
   now: TimestampSchema.optional(),
 });
 const AddPresentationSchema = z.object({
@@ -92,18 +126,12 @@ const UpdateProductSchema = z.object({
 });
 const UpdateVariantSchema = z.object({
   variantId: OpaqueIdSchema,
-  size: z.string().trim().min(1).nullable().optional(),
-  color: z.string().trim().min(1).nullable().optional(),
-  design: z.string().trim().min(1).nullable().optional(),
-  material: z.string().trim().min(1).nullable().optional(),
+  attributes: z
+    .array(z.object({ attributeId: OpaqueIdSchema, value: AttributeValueSchema.nullable() }))
+    .min(1)
+    .refine(uniqueAttributeIds),
   now: TimestampSchema.optional(),
-}).refine(
-  (value) =>
-    value.size !== undefined ||
-    value.color !== undefined ||
-    value.design !== undefined ||
-    value.material !== undefined,
-);
+});
 const UpdatePresentationSchema = z.object({
   presentationId: OpaqueIdSchema,
   packagingType: z.enum(CATALOG_PACKAGING_TYPES).optional(),
@@ -139,6 +167,9 @@ const ListCatalogSchema = z
 
 export type CreateProductInput = z.infer<typeof CreateProductSchema>;
 export type AddVariantInput = z.infer<typeof AddVariantSchema>;
+export type AddVariantAttributeInput = z.infer<typeof AddVariantAttributeSchema>;
+export type RenameVariantAttributeInput = z.infer<typeof RenameVariantAttributeSchema>;
+export type DeleteVariantAttributeInput = z.infer<typeof DeleteVariantAttributeSchema>;
 export type AddPresentationInput = z.infer<typeof AddPresentationSchema>;
 export type UpdatePresentationPricesInput = z.infer<typeof UpdatePresentationPricesSchema>;
 export type UpdateProductInput = z.infer<typeof UpdateProductSchema>;
@@ -152,17 +183,30 @@ export type ArchivePresentationInput = z.infer<typeof ArchivePresentationSchema>
 export type UnarchivePresentationInput = ArchivePresentationInput;
 export type ListCatalogInput = z.infer<typeof ListCatalogSchema>;
 
+export interface VariantAttributeView {
+  id: string;
+  name: string;
+}
+export interface VariantAttributeValueView {
+  attributeId: string;
+  name: string;
+  value: string;
+}
 export interface ProductView {
   id: string;
   name: string;
+  variantAttributes: VariantAttributeView[];
   archivedAt: number | null;
   createdAt: number;
   updatedAt: number;
 }
 export interface VariantView {
-  id: string; productId: string; size: string | null; color: string | null;
-  design: string | null; material: string | null; archivedAt: number | null;
-  createdAt: number; updatedAt: number;
+  id: string;
+  productId: string;
+  attributes: VariantAttributeValueView[];
+  archivedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
 }
 export interface SalesPresentationView {
   id: string; variantId: string; packagingType: CatalogPackagingType; unitsPerPresentation: number;
@@ -189,6 +233,19 @@ type ProductRow = typeof catalogProduct.$inferSelect;
 type VariantRow = typeof catalogVariant.$inferSelect;
 type AdministrationPresentationRow = typeof catalogPresentation.$inferSelect;
 type SalesPresentationRow = Omit<AdministrationPresentationRow, "costCentavos">;
+
+const attributeReadSelection = {
+  id: catalogVariantAttribute.id,
+  productId: catalogVariantAttribute.productId,
+  name: catalogVariantAttribute.name,
+  position: catalogVariantAttribute.position,
+};
+
+const valueReadSelection = {
+  variantId: catalogVariantAttributeValue.variantId,
+  attributeId: catalogVariantAttributeValue.attributeId,
+  value: catalogVariantAttributeValue.value,
+};
 
 const salesPresentationSelection = {
   id: catalogPresentation.id,
@@ -226,6 +283,12 @@ const mapError = (error: unknown): CatalogError => {
   if (isDatabaseConcurrencyConflict(error)) return new CatalogError("CONCURRENCY_CONFLICT");
   const text = databaseErrorText(error);
   if (
+    text.includes("catalog_variant_attribute_product_name_idx") ||
+    text.includes("unique constraint failed: catalog_variant_attribute.")
+  ) {
+    return new CatalogError("DUPLICATE_ATTRIBUTE");
+  }
+  if (
     text.includes("catalog_variant_combination_idx") ||
     text.includes("unique constraint failed: catalog_variant.")
   ) {
@@ -262,55 +325,125 @@ const ensureReadable = <TSchema extends Record<string, unknown>>(
   ensureLocalDatabase(db, (code) => new CatalogError(code));
 };
 
-const readProduct = (row: ProductRow): ProductView => ({
+const normalizeAttributeName = (name: string): string => foldSearchText(name.trim());
+
+const combinationKeyFor = (
+  entries: ReadonlyArray<{ attributeId: string; value: string }>,
+): string =>
+  JSON.stringify(
+    [...entries]
+      .sort((first, second) =>
+        first.attributeId < second.attributeId
+          ? -1
+          : first.attributeId > second.attributeId
+            ? 1
+            : 0,
+      )
+      .map((entry) => [entry.attributeId, entry.value]),
+  );
+
+const readProduct = (
+  row: ProductRow,
+  variantAttributes: VariantAttributeView[],
+): ProductView => ({
   id: row.id,
   name: row.name,
+  variantAttributes,
   archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
   createdAt: row.createdAt.getTime(),
   updatedAt: row.updatedAt.getTime(),
 });
 
-const readVariant = (row: VariantRow): VariantView => ({
+const readVariantBase = (row: VariantRow): Omit<VariantView, "attributes"> => ({
   id: row.id,
   productId: row.productId,
-  size: row.size,
-  color: row.color,
-  design: row.design,
-  material: row.material,
   archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
   createdAt: row.createdAt.getTime(),
   updatedAt: row.updatedAt.getTime(),
 });
+
+const loadProductAttributes = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  productId: string,
+): Promise<VariantAttributeView[]> =>
+  transaction
+    .select({ id: catalogVariantAttribute.id, name: catalogVariantAttribute.name })
+    .from(catalogVariantAttribute)
+    .where(eq(catalogVariantAttribute.productId, productId))
+    .orderBy(asc(catalogVariantAttribute.position), asc(catalogVariantAttribute.id));
+
+const readProductWithAttributes = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  row: ProductRow,
+): Promise<ProductView> =>
+  readProduct(row, await loadProductAttributes(transaction, row.id));
+
+const readVariantWithAttributes = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  row: VariantRow,
+): Promise<VariantView> => {
+  const attributes = await transaction
+    .select({
+      attributeId: catalogVariantAttributeValue.attributeId,
+      name: catalogVariantAttribute.name,
+      value: catalogVariantAttributeValue.value,
+    })
+    .from(catalogVariantAttributeValue)
+    .innerJoin(
+      catalogVariantAttribute,
+      eq(catalogVariantAttribute.id, catalogVariantAttributeValue.attributeId),
+    )
+    .where(eq(catalogVariantAttributeValue.variantId, row.id))
+    .orderBy(asc(catalogVariantAttribute.position), asc(catalogVariantAttribute.id));
+  return { ...readVariantBase(row), attributes };
+};
 
 const insertVariant = async <TSchema extends Record<string, unknown>>(
   transaction: DatabaseTransaction<TSchema>,
   productId: string,
-  attributes: z.infer<typeof VariantAttributesSchema>,
+  productAttributes: readonly VariantAttributeView[],
+  entries: ReadonlyArray<{ attributeId: string; value: string }>,
   now: number,
 ): Promise<VariantView> => {
-  const variant: VariantView = {
-    id: randomUUID(),
-    productId,
-    size: attributes.size ?? null,
-    color: attributes.color ?? null,
-    design: attributes.design ?? null,
-    material: attributes.material ?? null,
-    archivedAt: null,
-    createdAt: now,
-    updatedAt: now,
-  };
+  const id = randomUUID();
+  const combinationKey = combinationKeyFor(entries);
   await transaction.insert(catalogVariant).values({
-    id: variant.id,
-    productId: variant.productId,
-    size: variant.size,
-    color: variant.color,
-    design: variant.design,
-    material: variant.material,
+    id,
+    productId,
+    combinationKey,
     archivedAt: null,
     createdAt: new Date(now),
     updatedAt: new Date(now),
   });
-  return variant;
+  if (entries.length > 0) {
+    await transaction.insert(catalogVariantAttributeValue).values(
+      entries.map((entry) => ({
+        variantId: id,
+        attributeId: entry.attributeId,
+        value: entry.value,
+        createdAt: new Date(now),
+        updatedAt: new Date(now),
+      })),
+    );
+  }
+  const valuesByAttribute = new Map(
+    entries.map((entry) => [entry.attributeId, entry.value] as const),
+  );
+  const attributes = productAttributes
+    .filter((attribute) => valuesByAttribute.has(attribute.id))
+    .map((attribute) => ({
+      attributeId: attribute.id,
+      name: attribute.name,
+      value: valuesByAttribute.get(attribute.id) as string,
+    }));
+  return {
+    id,
+    productId,
+    attributes,
+    archivedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
 };
 
 const readSalesPresentation = (row: SalesPresentationRow): SalesPresentationView => ({
@@ -344,6 +477,13 @@ const assembleCatalog = <P extends CatalogProjection>(
   productRows: ProductRow[],
   variantRows: VariantRow[],
   presentationRows: SalesPresentationRow[],
+  attributeRows: Array<{
+    id: string;
+    productId: string;
+    name: string;
+    position: number;
+  }>,
+  valueRows: Array<{ variantId: string; attributeId: string; value: string }>,
   projection: P,
 ): ProductFor<P>[] => {
   const presentationsByVariant = new Map<string, SalesPresentationView[]>();
@@ -355,15 +495,36 @@ const assembleCatalog = <P extends CatalogProjection>(
     list.push(presentation);
     presentationsByVariant.set(row.variantId, list);
   }
+  const attributesByProduct = new Map<string, VariantAttributeView[]>();
+  for (const row of attributeRows) {
+    const list = attributesByProduct.get(row.productId) ?? [];
+    list.push({ id: row.id, name: row.name });
+    attributesByProduct.set(row.productId, list);
+  }
+  const valuesByVariant = new Map<string, Map<string, string>>();
+  for (const row of valueRows) {
+    const values = valuesByVariant.get(row.variantId) ?? new Map<string, string>();
+    values.set(row.attributeId, row.value);
+    valuesByVariant.set(row.variantId, values);
+  }
   const variantsByProduct = new Map<string, VariantView[]>();
   for (const row of variantRows) {
-    const variant = readVariant(row);
+    const base = readVariantBase(row);
+    const values = valuesByVariant.get(row.id) ?? new Map<string, string>();
+    const attributes = (attributesByProduct.get(base.productId) ?? [])
+      .filter((attribute) => values.has(attribute.id))
+      .map((attribute) => ({
+        attributeId: attribute.id,
+        name: attribute.name,
+        value: values.get(attribute.id) as string,
+      }));
+    const variant: VariantView = { ...base, attributes };
     const list = variantsByProduct.get(variant.productId) ?? [];
     list.push(variant);
     variantsByProduct.set(variant.productId, list);
   }
   const products = productRows.map((row) => {
-    const product = readProduct(row);
+    const product = readProduct(row, attributesByProduct.get(row.id) ?? []);
     return {
       ...product,
       variants: (variantsByProduct.get(product.id) ?? []).map((variant) => ({
@@ -385,12 +546,12 @@ const loadCatalogDetail = async <
 ): Promise<ProductFor<P>[]> => {
   ensureReadable(db);
   try {
-    const productRows = await db
+    const productQuery = db
       .select()
       .from(catalogProduct)
       .where(eq(catalogProduct.id, productId))
       .orderBy(asc(catalogProduct.createdAt), asc(catalogProduct.id));
-    const variantRows = await db
+    const variantQuery = db
       .select()
       .from(catalogVariant)
       .where(eq(catalogVariant.productId, productId))
@@ -398,16 +559,48 @@ const loadCatalogDetail = async <
     const presentationColumns = projection === "administration"
       ? administrationPresentationSelection
       : salesPresentationSelection;
-    const presentationRows = await db
+    const presentationQuery = db
       .select(presentationColumns)
       .from(catalogPresentation)
       .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
       .where(eq(catalogVariant.productId, productId))
       .orderBy(asc(catalogPresentation.createdAt), asc(catalogPresentation.id));
+    const attributeQuery = db
+      .select(attributeReadSelection)
+      .from(catalogVariantAttribute)
+      .where(eq(catalogVariantAttribute.productId, productId))
+      .orderBy(asc(catalogVariantAttribute.position), asc(catalogVariantAttribute.id));
+    const valueQuery = db
+      .select(valueReadSelection)
+      .from(catalogVariantAttributeValue)
+      .innerJoin(
+        catalogVariant,
+        eq(catalogVariant.id, catalogVariantAttributeValue.variantId),
+      )
+      .where(eq(catalogVariant.productId, productId))
+      .orderBy(
+        asc(catalogVariantAttributeValue.variantId),
+        asc(catalogVariantAttributeValue.attributeId),
+      );
+    const [
+      productRows,
+      variantRows,
+      presentationRows,
+      attributeRows,
+      valueRows,
+    ] = await db.batch([
+      productQuery,
+      variantQuery,
+      presentationQuery,
+      attributeQuery,
+      valueQuery,
+    ]);
     return assembleCatalog(
       productRows,
       variantRows,
       presentationRows,
+      attributeRows,
+      valueRows,
       projection,
     );
   } catch (error) {
@@ -467,12 +660,58 @@ const readListingPage = async <
   presentationQuery.where(and(...presentationConditions));
   presentationQuery.orderBy(asc(catalogPresentation.createdAt), asc(catalogPresentation.id));
 
-  const [productRows, variantRows, presentationRows] = await db.batch([
+  const attributeQuery = db
+    .select(attributeReadSelection)
+    .from(catalogVariantAttribute)
+    .where(
+      inArray(
+        catalogVariantAttribute.productId,
+        buildPageSelection(db, conditions, limit),
+      ),
+    )
+    .orderBy(
+      asc(catalogVariantAttribute.productId),
+      asc(catalogVariantAttribute.position),
+      asc(catalogVariantAttribute.id),
+    );
+  const valueQuery = db
+    .select(valueReadSelection)
+    .from(catalogVariantAttributeValue)
+    .where(
+      inArray(
+        catalogVariantAttributeValue.variantId,
+        db
+          .select({ id: catalogVariant.id })
+          .from(catalogVariant)
+          .where(and(...variantConditions)),
+      ),
+    )
+    .orderBy(
+      asc(catalogVariantAttributeValue.variantId),
+      asc(catalogVariantAttributeValue.attributeId),
+    );
+
+  const [
+    productRows,
+    variantRows,
+    presentationRows,
+    attributeRows,
+    valueRows,
+  ] = await db.batch([
     productQuery,
     variantQuery,
     presentationQuery,
+    attributeQuery,
+    valueQuery,
   ]);
-  return assembleCatalog(productRows, variantRows, presentationRows, projection);
+  return assembleCatalog(
+    productRows,
+    variantRows,
+    presentationRows,
+    attributeRows,
+    valueRows,
+    projection,
+  );
 };
 
 const loadCatalogListing = async <
@@ -524,27 +763,62 @@ const loadCatalogListing = async <
         .select({
           id: catalogProduct.id,
           name: catalogProduct.name,
-          variant: {
-            size: catalogVariant.size,
-            color: catalogVariant.color,
-            design: catalogVariant.design,
-            material: catalogVariant.material,
-          },
+          variantId: catalogVariant.id,
         })
         .from(catalogProduct)
         .leftJoin(catalogVariant, variantJoin);
       if (conditions.length > 0) candidatesQuery.where(and(...conditions));
       candidatesQuery.orderBy(asc(catalogProduct.createdAt), asc(catalogProduct.id));
-      const candidates = await candidatesQuery;
+      const candidateValuesQuery = db
+        .select({
+          variantId: catalogVariantAttributeValue.variantId,
+          value: catalogVariantAttributeValue.value,
+        })
+        .from(catalogVariantAttributeValue)
+        .innerJoin(
+          catalogVariant,
+          eq(catalogVariant.id, catalogVariantAttributeValue.variantId),
+        )
+        .innerJoin(
+          catalogProduct,
+          eq(catalogProduct.id, catalogVariant.productId),
+        );
+      const candidateValueConditions: SQL[] = [...conditions];
+      if (!includeArchived) {
+        candidateValueConditions.push(isNull(catalogVariant.archivedAt));
+      }
+      if (candidateValueConditions.length > 0) {
+        candidateValuesQuery.where(and(...candidateValueConditions));
+      }
+      const [candidates, candidateValues] = await db.batch([
+        candidatesQuery,
+        candidateValuesQuery,
+      ]);
+      const valuesByVariant = new Map<string, string[]>();
+      for (const row of candidateValues) {
+        const values = valuesByVariant.get(row.variantId) ?? [];
+        values.push(row.value);
+        valuesByVariant.set(row.variantId, values);
+      }
       const matchingIds = [
         ...new Set(
           candidates
-            .filter((row) => matchesSearchWords(row.name, row.variant, searchWords))
+            .filter((row) =>
+              matchesSearchWords(
+                row.name,
+                row.variantId === null
+                  ? null
+                  : { attributeValues: valuesByVariant.get(row.variantId) ?? [] },
+                searchWords,
+              ),
+            )
             .map((row) => row.id),
         ),
       ];
       const pageIds = limit === undefined ? matchingIds : matchingIds.slice(0, limit);
-      if (pageIds.length === 0) return assembleCatalog([], [], [], projection);
+      if (pageIds.length === 0) {
+        return assembleCatalog([], [], [], [], [], projection);
+      }
       const pageConditions: SQL[] = [
         sql`${catalogProduct.id} in (select value from json_each(${JSON.stringify(pageIds)}))`,
       ];
@@ -562,7 +836,11 @@ const loadCatalogListing = async <
           (product) =>
             matchesSearchWords(product.name, null, searchWords) ||
             product.variants.some((variant) =>
-              matchesSearchWords(product.name, variant, searchWords),
+              matchesSearchWords(
+                product.name,
+                { attributeValues: variant.attributes.map((attribute) => attribute.value) },
+                searchWords,
+              ),
             ),
         );
       if (stable) return page;
@@ -583,9 +861,34 @@ export const createProduct = async <TSchema extends Record<string, unknown>>(
   const now = data.now ?? Date.now();
   const id = randomUUID();
   return withCatalogWriteTransaction(db, async (transaction) => {
+    const definitions: Array<{
+      id: string;
+      name: string;
+      normalizedName: string;
+      position: number;
+    }> = [];
+    const normalizedNames = new Set<string>();
+    for (const [position, attribute] of (data.variantAttributes ?? []).entries()) {
+      const normalizedName = normalizeAttributeName(attribute.name);
+      if (normalizedNames.has(normalizedName)) {
+        throw new CatalogError("DUPLICATE_ATTRIBUTE");
+      }
+      normalizedNames.add(normalizedName);
+      definitions.push({
+        id: randomUUID(),
+        name: attribute.name,
+        normalizedName,
+        position,
+      });
+    }
+    const variantAttributes: VariantAttributeView[] = definitions.map((definition) => ({
+      id: definition.id,
+      name: definition.name,
+    }));
     const product: ProductView = {
       id,
       name: data.name,
+      variantAttributes,
       archivedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -597,10 +900,37 @@ export const createProduct = async <TSchema extends Record<string, unknown>>(
       createdAt: new Date(now),
       updatedAt: new Date(now),
     });
+    if (definitions.length > 0) {
+      await transaction.insert(catalogVariantAttribute).values(
+        definitions.map((definition) => ({
+          id: definition.id,
+          productId: id,
+          name: definition.name,
+          normalizedName: definition.normalizedName,
+          position: definition.position,
+          createdAt: new Date(now),
+          updatedAt: new Date(now),
+        })),
+      );
+    }
     if (data.variants === undefined) return product;
+    const definitionsByName = new Map(
+      definitions.map((definition) => [definition.normalizedName, definition] as const),
+    );
     const variants: VariantView[] = [];
-    for (const attributes of data.variants) {
-      variants.push(await insertVariant(transaction, id, attributes, now));
+    for (const variantInput of data.variants) {
+      const usedAttributeIds = new Set<string>();
+      const entries: Array<{ attributeId: string; value: string }> = [];
+      for (const entry of variantInput.attributes ?? []) {
+        const definition = definitionsByName.get(normalizeAttributeName(entry.attributeName));
+        if (definition === undefined) throw new CatalogError("ATTRIBUTE_NOT_FOUND");
+        if (usedAttributeIds.has(definition.id)) throw new CatalogError("INVALID_INPUT");
+        usedAttributeIds.add(definition.id);
+        entries.push({ attributeId: definition.id, value: entry.value });
+      }
+      variants.push(
+        await insertVariant(transaction, id, variantAttributes, entries, now),
+      );
     }
     return { ...product, variants };
   });
@@ -621,7 +951,152 @@ export const addVariant = async <TSchema extends Record<string, unknown>>(
     if (productRow.archivedAt !== null) {
       throw new CatalogError("PRODUCT_ARCHIVED");
     }
-    return insertVariant(transaction, data.productId, data, now);
+    const productAttributes = await loadProductAttributes(transaction, productRow.id);
+    const attributeIds = new Set(productAttributes.map((attribute) => attribute.id));
+    const entries = data.attributes ?? [];
+    for (const entry of entries) {
+      if (!attributeIds.has(entry.attributeId)) {
+        throw new CatalogError("ATTRIBUTE_NOT_FOUND");
+      }
+    }
+    return insertVariant(transaction, productRow.id, productAttributes, entries, now);
+  });
+};
+
+export const addVariantAttribute = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  input: AddVariantAttributeInput,
+): Promise<VariantAttributeView> => {
+  const data = parseInput(AddVariantAttributeSchema, input);
+  const now = data.now ?? Date.now();
+  const id = randomUUID();
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [productRow] = await transaction
+      .select({ id: catalogProduct.id, archivedAt: catalogProduct.archivedAt })
+      .from(catalogProduct)
+      .where(eq(catalogProduct.id, data.productId));
+    if (!productRow) throw new CatalogError("PRODUCT_NOT_FOUND");
+    if (productRow.archivedAt !== null) throw new CatalogError("PRODUCT_ARCHIVED");
+    const normalizedName = normalizeAttributeName(data.name);
+    const [duplicate] = await transaction
+      .select({ id: catalogVariantAttribute.id })
+      .from(catalogVariantAttribute)
+      .where(
+        and(
+          eq(catalogVariantAttribute.productId, data.productId),
+          eq(catalogVariantAttribute.normalizedName, normalizedName),
+        ),
+      );
+    if (duplicate !== undefined) throw new CatalogError("DUPLICATE_ATTRIBUTE");
+    const [last] = await transaction
+      .select({ position: catalogVariantAttribute.position })
+      .from(catalogVariantAttribute)
+      .where(eq(catalogVariantAttribute.productId, data.productId))
+      .orderBy(desc(catalogVariantAttribute.position))
+      .limit(1);
+    const position = last === undefined ? 0 : last.position + 1;
+    await transaction.insert(catalogVariantAttribute).values({
+      id,
+      productId: data.productId,
+      name: data.name,
+      normalizedName,
+      position,
+      createdAt: new Date(now),
+      updatedAt: new Date(now),
+    });
+    return { id, name: data.name };
+  });
+};
+
+export const renameVariantAttribute = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  input: RenameVariantAttributeInput,
+): Promise<VariantAttributeView> => {
+  const data = parseInput(RenameVariantAttributeSchema, input);
+  const requestedNow = data.now ?? Date.now();
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [productRow] = await transaction
+      .select({ id: catalogProduct.id, archivedAt: catalogProduct.archivedAt })
+      .from(catalogProduct)
+      .where(eq(catalogProduct.id, data.productId));
+    if (!productRow) throw new CatalogError("PRODUCT_NOT_FOUND");
+    if (productRow.archivedAt !== null) throw new CatalogError("PRODUCT_ARCHIVED");
+    const [attributeRow] = await transaction
+      .select()
+      .from(catalogVariantAttribute)
+      .where(
+        and(
+          eq(catalogVariantAttribute.id, data.attributeId),
+          eq(catalogVariantAttribute.productId, data.productId),
+        ),
+      );
+    if (!attributeRow) throw new CatalogError("ATTRIBUTE_NOT_FOUND");
+    const normalizedName = normalizeAttributeName(data.name);
+    const [duplicate] = await transaction
+      .select({ id: catalogVariantAttribute.id })
+      .from(catalogVariantAttribute)
+      .where(
+        and(
+          eq(catalogVariantAttribute.productId, data.productId),
+          eq(catalogVariantAttribute.normalizedName, normalizedName),
+        ),
+      );
+    if (duplicate !== undefined && duplicate.id !== data.attributeId) {
+      throw new CatalogError("DUPLICATE_ATTRIBUTE");
+    }
+    const updatedAt = Math.max(requestedNow, attributeRow.updatedAt.getTime() + 1);
+    const update = await transaction
+      .update(catalogVariantAttribute)
+      .set({ name: data.name, normalizedName, updatedAt: new Date(updatedAt) })
+      .where(
+        and(
+          eq(catalogVariantAttribute.id, data.attributeId),
+          eq(catalogVariantAttribute.productId, data.productId),
+        ),
+      );
+    if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
+    return { id: attributeRow.id, name: data.name };
+  });
+};
+
+export const deleteVariantAttribute = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  input: DeleteVariantAttributeInput,
+): Promise<VariantAttributeView> => {
+  const data = parseInput(DeleteVariantAttributeSchema, input);
+  return withCatalogWriteTransaction(db, async (transaction) => {
+    const [productRow] = await transaction
+      .select({ id: catalogProduct.id, archivedAt: catalogProduct.archivedAt })
+      .from(catalogProduct)
+      .where(eq(catalogProduct.id, data.productId));
+    if (!productRow) throw new CatalogError("PRODUCT_NOT_FOUND");
+    if (productRow.archivedAt !== null) throw new CatalogError("PRODUCT_ARCHIVED");
+    const [attributeRow] = await transaction
+      .select()
+      .from(catalogVariantAttribute)
+      .where(
+        and(
+          eq(catalogVariantAttribute.id, data.attributeId),
+          eq(catalogVariantAttribute.productId, data.productId),
+        ),
+      );
+    if (!attributeRow) throw new CatalogError("ATTRIBUTE_NOT_FOUND");
+    const [existingValue] = await transaction
+      .select({ variantId: catalogVariantAttributeValue.variantId })
+      .from(catalogVariantAttributeValue)
+      .where(eq(catalogVariantAttributeValue.attributeId, data.attributeId))
+      .limit(1);
+    if (existingValue !== undefined) throw new CatalogError("ATTRIBUTE_HAS_VALUES");
+    const deleted = await transaction
+      .delete(catalogVariantAttribute)
+      .where(
+        and(
+          eq(catalogVariantAttribute.id, data.attributeId),
+          eq(catalogVariantAttribute.productId, data.productId),
+        ),
+      );
+    if (deleted.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
+    return { id: attributeRow.id, name: attributeRow.name };
   });
 };
 
@@ -737,7 +1212,7 @@ export const updateProduct = async <TSchema extends Record<string, unknown>>(
       .from(catalogProduct)
       .where(eq(catalogProduct.id, data.productId));
     if (!row) throw new CatalogError("PRODUCT_NOT_FOUND");
-    const existing = readProduct(row);
+    const existing = await readProductWithAttributes(transaction, row);
     if (existing.archivedAt !== null) throw new CatalogError("PRODUCT_ARCHIVED");
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const update = await transaction
@@ -760,10 +1235,7 @@ export const updateVariant = async <TSchema extends Record<string, unknown>>(
       .select({
         id: catalogVariant.id,
         productId: catalogVariant.productId,
-        size: catalogVariant.size,
-        color: catalogVariant.color,
-        design: catalogVariant.design,
-        material: catalogVariant.material,
+        combinationKey: catalogVariant.combinationKey,
         archivedAt: catalogVariant.archivedAt,
         createdAt: catalogVariant.createdAt,
         updatedAt: catalogVariant.updatedAt,
@@ -773,31 +1245,82 @@ export const updateVariant = async <TSchema extends Record<string, unknown>>(
       .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId))
       .where(eq(catalogVariant.id, data.variantId));
     if (!row) throw new CatalogError("VARIANT_NOT_FOUND");
-    const existing = readVariant(row);
+    const existing = readVariantBase(row);
     if (existing.archivedAt !== null || row.productArchivedAt !== null) {
       throw new CatalogError("VARIANT_ARCHIVED");
     }
+    const productAttributes = await loadProductAttributes(transaction, row.productId);
+    const attributeIds = new Set(productAttributes.map((attribute) => attribute.id));
+    for (const entry of data.attributes) {
+      if (!attributeIds.has(entry.attributeId)) {
+        throw new CatalogError("ATTRIBUTE_NOT_FOUND");
+      }
+    }
+    const existingValues = await transaction
+      .select({
+        attributeId: catalogVariantAttributeValue.attributeId,
+        value: catalogVariantAttributeValue.value,
+      })
+      .from(catalogVariantAttributeValue)
+      .where(eq(catalogVariantAttributeValue.variantId, data.variantId));
+    const existingValuesByAttribute = new Map(
+      existingValues.map((entry) => [entry.attributeId, entry.value] as const),
+    );
+    const nextValues = new Map(existingValuesByAttribute);
+    for (const entry of data.attributes) {
+      if (entry.value === null) {
+        nextValues.delete(entry.attributeId);
+      } else {
+        nextValues.set(entry.attributeId, entry.value);
+      }
+    }
+    const combinationKey = combinationKeyFor(
+      [...nextValues.entries()].map(([attributeId, value]) => ({ attributeId, value })),
+    );
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
-    const updated: VariantView = {
-      ...existing,
-      size: data.size !== undefined ? data.size : existing.size,
-      color: data.color !== undefined ? data.color : existing.color,
-      design: data.design !== undefined ? data.design : existing.design,
-      material: data.material !== undefined ? data.material : existing.material,
-      updatedAt,
-    };
     const update = await transaction
       .update(catalogVariant)
-      .set({
-        size: updated.size,
-        color: updated.color,
-        design: updated.design,
-        material: updated.material,
-        updatedAt: new Date(updated.updatedAt),
-      })
-      .where(eq(catalogVariant.id, updated.id));
+      .set({ combinationKey, updatedAt: new Date(updatedAt) })
+      .where(eq(catalogVariant.id, data.variantId));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
-    return updated;
+    for (const entry of data.attributes) {
+      if (entry.value === null) {
+        await transaction
+          .delete(catalogVariantAttributeValue)
+          .where(
+            and(
+              eq(catalogVariantAttributeValue.variantId, data.variantId),
+              eq(catalogVariantAttributeValue.attributeId, entry.attributeId),
+            ),
+          );
+      } else if (existingValuesByAttribute.has(entry.attributeId)) {
+        await transaction
+          .update(catalogVariantAttributeValue)
+          .set({ value: entry.value, updatedAt: new Date(updatedAt) })
+          .where(
+            and(
+              eq(catalogVariantAttributeValue.variantId, data.variantId),
+              eq(catalogVariantAttributeValue.attributeId, entry.attributeId),
+            ),
+          );
+      } else {
+        await transaction.insert(catalogVariantAttributeValue).values({
+          variantId: data.variantId,
+          attributeId: entry.attributeId,
+          value: entry.value,
+          createdAt: new Date(updatedAt),
+          updatedAt: new Date(updatedAt),
+        });
+      }
+    }
+    const attributes = productAttributes
+      .filter((attribute) => nextValues.has(attribute.id))
+      .map((attribute) => ({
+        attributeId: attribute.id,
+        name: attribute.name,
+        value: nextValues.get(attribute.id) as string,
+      }));
+    return { ...existing, attributes, updatedAt };
   });
 };
 
@@ -859,7 +1382,7 @@ export const archiveProduct = async <TSchema extends Record<string, unknown>>(
       .from(catalogProduct)
       .where(eq(catalogProduct.id, data.productId));
     if (!row) throw new CatalogError("PRODUCT_NOT_FOUND");
-    const existing = readProduct(row);
+    const existing = await readProductWithAttributes(transaction, row);
     if (existing.archivedAt !== null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const archived: ProductView = { ...existing, archivedAt: updatedAt, updatedAt };
@@ -887,7 +1410,7 @@ export const unarchiveProduct = async <TSchema extends Record<string, unknown>>(
       .from(catalogProduct)
       .where(eq(catalogProduct.id, data.productId));
     if (!row) throw new CatalogError("PRODUCT_NOT_FOUND");
-    const existing = readProduct(row);
+    const existing = await readProductWithAttributes(transaction, row);
     if (existing.archivedAt === null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const update = await transaction
@@ -911,7 +1434,7 @@ export const archiveVariant = async <TSchema extends Record<string, unknown>>(
       .from(catalogVariant)
       .where(eq(catalogVariant.id, data.variantId));
     if (!row) throw new CatalogError("VARIANT_NOT_FOUND");
-    const existing = readVariant(row);
+    const existing = await readVariantWithAttributes(transaction, row);
     if (existing.archivedAt !== null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const archived: VariantView = { ...existing, archivedAt: updatedAt, updatedAt };
@@ -939,7 +1462,7 @@ export const unarchiveVariant = async <TSchema extends Record<string, unknown>>(
       .from(catalogVariant)
       .where(eq(catalogVariant.id, data.variantId));
     if (!row) throw new CatalogError("VARIANT_NOT_FOUND");
-    const existing = readVariant(row);
+    const existing = await readVariantWithAttributes(transaction, row);
     if (existing.archivedAt === null) return existing;
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const update = await transaction

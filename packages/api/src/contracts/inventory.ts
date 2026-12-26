@@ -26,6 +26,16 @@ export type InventoryAdjustmentDirection = z.infer<typeof InventoryAdjustmentDir
 export const InventoryPackagingTypeSchema = z.enum(["closed_packaging", "loose_units"]);
 export type InventoryPackagingType = z.infer<typeof InventoryPackagingTypeSchema>;
 
+export const InventoryVariantAttributeSchema = z
+  .object({
+    name: z.string().min(1),
+    value: z.string().min(1),
+  })
+  .strict()
+  .openapi("InventoryVariantAttribute");
+
+export type InventoryVariantAttribute = z.infer<typeof InventoryVariantAttributeSchema>;
+
 export const InventoryStockResponseSchema = z
   .object({
     presentationId: InventoryIdSchema,
@@ -35,10 +45,7 @@ export const InventoryStockResponseSchema = z
     productId: InventoryIdSchema,
     productName: z.string().min(1),
     variantId: InventoryIdSchema,
-    size: z.string().nullable(),
-    color: z.string().nullable(),
-    design: z.string().nullable(),
-    material: z.string().nullable(),
+    variantAttributes: z.array(InventoryVariantAttributeSchema),
     packagingType: InventoryPackagingTypeSchema,
     unitsPerPresentation: InventoryQuantitySchema,
     soldOnlyComplete: z.boolean(),
@@ -99,7 +106,7 @@ export const ListInventoryQuerySchema = z.object({
     .string()
     .trim()
     .max(100)
-    .describe("Case-insensitive match on the product name")
+    .describe("Case-insensitive match on the product name or attribute values of the same variant")
     .optional(),
   includeArchived: z
     .enum(["true", "false"])
