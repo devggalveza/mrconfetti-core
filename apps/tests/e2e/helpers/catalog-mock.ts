@@ -19,22 +19,30 @@ type MockPresentation = {
   updatedAt: number;
 };
 
-type MockVariant = {
+export type MockVariantAttribute = {
+  id: string;
+  name: string;
+};
+
+export type MockVariantAttributeEntry = {
+  attributeId: string;
+  value: string;
+};
+
+export type MockVariant = {
   id: string;
   productId: string;
-  size: string | null;
-  color: string | null;
-  design: string | null;
-  material: string | null;
+  attributes: MockVariantAttributeEntry[];
   archivedAt?: number | null;
   createdAt: number;
   updatedAt: number;
   presentations: MockPresentation[];
 };
 
-type MockProduct = {
+export type MockProduct = {
   id: string;
   name: string;
+  variantAttributes: MockVariantAttribute[];
   archivedAt?: number | null;
   createdAt: number;
   updatedAt: number;
@@ -51,6 +59,9 @@ export type MockCatalogSequence = {
   getFailures?: MockCatalogFailure[];
   createFailures?: MockCatalogFailure[];
   variantFailures?: MockCatalogFailure[];
+  attributeFailures?: MockCatalogFailure[];
+  attributeRenameFailures?: MockCatalogFailure[];
+  attributeDeleteFailures?: MockCatalogFailure[];
   presentationFailures?: MockCatalogFailure[];
   pricesFailures?: MockCatalogFailure[];
   productUpdateFailures?: MockCatalogFailure[];
@@ -91,6 +102,12 @@ export function createSeedCatalog(): MockProduct[] {
     {
       id: "product-1",
       name: "Globo metálico",
+      variantAttributes: [
+        { id: "attribute-1", name: "Talla" },
+        { id: "attribute-2", name: "Color" },
+        { id: "attribute-3", name: "Diseño" },
+        { id: "attribute-4", name: "Material" },
+      ],
       archivedAt: null,
       createdAt: 1000,
       updatedAt: 1000,
@@ -98,10 +115,12 @@ export function createSeedCatalog(): MockProduct[] {
         {
           id: "variant-1",
           productId: "product-1",
-          size: "#5",
-          color: "Rojo",
-          design: "Liso",
-          material: "Látex",
+          attributes: [
+            { attributeId: "attribute-1", value: "#5" },
+            { attributeId: "attribute-2", value: "Rojo" },
+            { attributeId: "attribute-3", value: "Liso" },
+            { attributeId: "attribute-4", value: "Látex" },
+          ],
           archivedAt: null,
           createdAt: 1100,
           updatedAt: 1100,
@@ -133,7 +152,7 @@ function corsHeaders(route: Route) {
   return {
     "Access-Control-Allow-Origin": route.request().headers().origin ?? "http://localhost:3002",
     "Access-Control-Allow-Credentials": "true",
-    "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "content-type",
   };
 }
@@ -159,8 +178,59 @@ function readBody(route: Route): Record<string, unknown> {
   }
 }
 
-function optionalText(value: unknown): string | null {
+function trimmedText(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+function idText(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function normalizeAttributeName(value: string): string {
+  return value
+    .trim()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
+}
+
+function foldSearchText(value: string): string {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+function searchWords(query: string): string[] {
+  return foldSearchText(query).split(/\s+/).filter(Boolean);
+}
+
+function matchesWords(name: string, values: string[], words: string[]): boolean {
+  const text = foldSearchText([name, ...values].filter(Boolean).join(" "));
+  return words.every((word) => text.includes(word));
+}
+
+function attributesForVariant(product: MockProduct, variant: MockVariant) {
+  const valuesByAttribute = new Map(
+    variant.attributes.map((entry) => [entry.attributeId, entry.value] as const),
+  );
+  return product.variantAttributes.flatMap((attribute) => {
+    const value = valuesByAttribute.get(attribute.id);
+    return value === undefined
+      ? []
+      : [{ attributeId: attribute.id, name: attribute.name, value }];
+  });
+}
+
+function combinationKey(entries: ReadonlyArray<{ attributeId: string; value: string }>): string {
+  return JSON.stringify(
+    [...entries]
+      .sort((first, second) =>
+        first.attributeId < second.attributeId
+          ? -1
+          : first.attributeId > second.attributeId
+            ? 1
+            : 0,
+      )
+      .map((entry) => [entry.attributeId, entry.value]),
+  );
 }
 
 function projectPresentation(presentation: MockPresentation, includeCost: boolean) {
@@ -178,14 +248,11 @@ function projectPresentation(presentation: MockPresentation, includeCost: boolea
   return includeCost ? { ...base, costCentavos: presentation.costCentavos } : base;
 }
 
-function projectVariant(variant: MockVariant, includeCost: boolean) {
+function projectVariant(product: MockProduct, variant: MockVariant, includeCost: boolean) {
   return {
     id: variant.id,
     productId: variant.productId,
-    size: variant.size,
-    color: variant.color,
-    design: variant.design,
-    material: variant.material,
+    attributes: attributesForVariant(product, variant),
     archivedAt: variant.archivedAt ?? null,
     createdAt: variant.createdAt,
     updatedAt: variant.updatedAt,
@@ -197,10 +264,11 @@ function projectProduct(product: MockProduct, includeCost: boolean) {
   return {
     id: product.id,
     name: product.name,
+    variantAttributes: product.variantAttributes.map(({ id, name }) => ({ id, name })),
     archivedAt: product.archivedAt ?? null,
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
-    variants: product.variants.map((item) => projectVariant(item, includeCost)),
+    variants: product.variants.map((item) => projectVariant(product, item, includeCost)),
   };
 }
 
@@ -277,6 +345,9 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
     getFailures: [...(options.failures?.getFailures ?? [])],
     createFailures: [...(options.failures?.createFailures ?? [])],
     variantFailures: [...(options.failures?.variantFailures ?? [])],
+    attributeFailures: [...(options.failures?.attributeFailures ?? [])],
+    attributeRenameFailures: [...(options.failures?.attributeRenameFailures ?? [])],
+    attributeDeleteFailures: [...(options.failures?.attributeDeleteFailures ?? [])],
     presentationFailures: [...(options.failures?.presentationFailures ?? [])],
     pricesFailures: [...(options.failures?.pricesFailures ?? [])],
     productUpdateFailures: [...(options.failures?.productUpdateFailures ?? [])],
@@ -437,12 +508,27 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         }
         candidates = sorted.slice(anchorIndex + 1);
       }
-      const needle = query.toLowerCase();
+      const words = searchWords(query);
       const filtered = candidates.filter((item) => {
         if (!includeArchived && (item.archivedAt ?? null) !== null) {
           return false;
         }
-        return needle.length === 0 || item.name.toLowerCase().includes(needle);
+        if (words.length === 0) {
+          return true;
+        }
+        if (matchesWords(item.name, [], words)) {
+          return true;
+        }
+        return item.variants.some((variant) => {
+          if (!includeArchived && (variant.archivedAt ?? null) !== null) {
+            return false;
+          }
+          return matchesWords(
+            item.name,
+            variant.attributes.map((entry) => entry.value),
+            words,
+          );
+        });
       });
       const page = limit === null ? filtered : filtered.slice(0, limit);
       const payload = page.map((item) =>
@@ -463,69 +549,107 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         return;
       }
       const body = readBody(route);
-      const name = typeof body.name === "string" ? body.name.trim() : "";
-      if (name.length === 0 || name === options.rejectProductName) {
+      const name = trimmedText(body.name);
+      if (name === null || name === options.rejectProductName) {
         await fulfillJson(route, 400, { message: "Invalid request" });
         return;
       }
-      const rawVariants = body.variants;
-      const variantInputs: Array<{
-        size: string | null;
-        color: string | null;
-        design: string | null;
-        material: string | null;
-      }> = [];
-      if (rawVariants !== undefined) {
-        if (!Array.isArray(rawVariants)) {
+      const definitions: MockVariantAttribute[] = [];
+      const normalizedDefinitions = new Set<string>();
+      if (body.variantAttributes !== undefined) {
+        if (!Array.isArray(body.variantAttributes)) {
           await fulfillJson(route, 400, { message: "Invalid request" });
           return;
         }
-        const attributeKeys = ["size", "color", "design", "material"] as const;
-        for (const item of rawVariants) {
+        for (const item of body.variantAttributes) {
           if (!isRecord(item)) {
             await fulfillJson(route, 400, { message: "Invalid request" });
             return;
           }
-          for (const key of attributeKeys) {
-            const value = item[key];
-            if (
-              value !== undefined &&
-              (typeof value !== "string" || value.trim().length === 0)
-            ) {
+          const attributeName = trimmedText(item.name);
+          if (attributeName === null) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          const normalized = normalizeAttributeName(attributeName);
+          if (normalizedDefinitions.has(normalized)) {
+            await fulfillJson(route, 409, {
+              message: "Catalog variant attribute name already exists for product",
+            });
+            return;
+          }
+          normalizedDefinitions.add(normalized);
+          sequence += 1;
+          definitions.push({ id: `attribute-${sequence}`, name: attributeName });
+        }
+      }
+      const parsedVariants: MockVariantAttributeEntry[][] = [];
+      const seenCombinations = new Set<string>();
+      if (body.variants !== undefined) {
+        if (!Array.isArray(body.variants)) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        for (const item of body.variants) {
+          if (!isRecord(item)) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          const entries: MockVariantAttributeEntry[] = [];
+          const usedAttributeIds = new Set<string>();
+          if (item.attributes !== undefined) {
+            if (!Array.isArray(item.attributes)) {
               await fulfillJson(route, 400, { message: "Invalid request" });
               return;
             }
+            for (const entry of item.attributes) {
+              if (!isRecord(entry)) {
+                await fulfillJson(route, 400, { message: "Invalid request" });
+                return;
+              }
+              const attributeName = trimmedText(entry.attributeName);
+              const value = trimmedText(entry.value);
+              if (attributeName === null || value === null) {
+                await fulfillJson(route, 400, { message: "Invalid request" });
+                return;
+              }
+              const normalized = normalizeAttributeName(attributeName);
+              const definition = definitions.find(
+                (candidate) => normalizeAttributeName(candidate.name) === normalized,
+              );
+              if (definition === undefined) {
+                await fulfillJson(route, 404, {
+                  message: "Catalog variant attribute not found",
+                });
+                return;
+              }
+              if (usedAttributeIds.has(definition.id)) {
+                await fulfillJson(route, 400, { message: "Invalid request" });
+                return;
+              }
+              usedAttributeIds.add(definition.id);
+              entries.push({ attributeId: definition.id, value });
+            }
           }
-          const normalized = {
-            size: optionalText(item.size),
-            color: optionalText(item.color),
-            design: optionalText(item.design),
-            material: optionalText(item.material),
-          };
-          const duplicate = variantInputs.some(
-            (existing) =>
-              existing.size === normalized.size &&
-              existing.color === normalized.color &&
-              existing.design === normalized.design &&
-              existing.material === normalized.material,
-          );
-          if (duplicate) {
+          const key = combinationKey(entries);
+          if (seenCombinations.has(key)) {
             await fulfillJson(route, 409, {
               message: "Catalog variant combination already exists for product",
             });
             return;
           }
-          variantInputs.push(normalized);
+          seenCombinations.add(key);
+          parsedVariants.push(entries);
         }
       }
       sequence += 1;
       const productId = `product-${sequence}`;
-      const createdVariants: MockVariant[] = variantInputs.map((attributes) => {
+      const createdVariants: MockVariant[] = parsedVariants.map((entries) => {
         sequence += 1;
         return {
           id: `variant-${sequence}`,
           productId,
-          ...attributes,
+          attributes: entries,
           archivedAt: null,
           createdAt: 2000,
           updatedAt: 2000,
@@ -535,6 +659,7 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
       const product: MockProduct = {
         id: productId,
         name,
+        variantAttributes: definitions,
         archivedAt: null,
         createdAt: 2000,
         updatedAt: 2000,
@@ -582,8 +707,8 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         return;
       }
       const body = readBody(route);
-      const name = typeof body.name === "string" ? body.name.trim() : "";
-      if (name.length === 0) {
+      const name = trimmedText(body.name);
+      if (name === null) {
         await fulfillJson(route, 400, { message: "Invalid request" });
         return;
       }
@@ -614,24 +739,39 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         return;
       }
       const body = readBody(route);
-      const variant: MockVariant = {
-        id: `variant-${(sequence += 1)}`,
-        productId: product.id,
-        size: optionalText(body.size),
-        color: optionalText(body.color),
-        design: optionalText(body.design),
-        material: optionalText(body.material),
-        archivedAt: null,
-        createdAt: 2100,
-        updatedAt: 2100,
-        presentations: [],
-      };
+      const entries: MockVariantAttributeEntry[] = [];
+      const usedAttributeIds = new Set<string>();
+      if (body.attributes !== undefined) {
+        if (!Array.isArray(body.attributes)) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        for (const item of body.attributes) {
+          if (!isRecord(item)) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          const attributeId = idText(item.attributeId);
+          const value = trimmedText(item.value);
+          if (attributeId === null || value === null) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          if (usedAttributeIds.has(attributeId)) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          if (!product.variantAttributes.some((attribute) => attribute.id === attributeId)) {
+            await fulfillJson(route, 404, { message: "Catalog variant attribute not found" });
+            return;
+          }
+          usedAttributeIds.add(attributeId);
+          entries.push({ attributeId, value });
+        }
+      }
+      const key = combinationKey(entries);
       const duplicate = product.variants.some(
-        (item) =>
-          item.size === variant.size &&
-          item.color === variant.color &&
-          item.design === variant.design &&
-          item.material === variant.material,
+        (item) => combinationKey(item.attributes) === key,
       );
       if (duplicate) {
         await fulfillJson(route, 409, {
@@ -639,17 +779,155 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         });
         return;
       }
-      if (
-        (body.color !== undefined && typeof body.color !== "string") ||
-        (body.size !== undefined && typeof body.size !== "string") ||
-        (body.design !== undefined && typeof body.design !== "string") ||
-        (body.material !== undefined && typeof body.material !== "string")
-      ) {
+      sequence += 1;
+      const variant: MockVariant = {
+        id: `variant-${sequence}`,
+        productId: product.id,
+        attributes: entries,
+        archivedAt: null,
+        createdAt: 2100,
+        updatedAt: 2100,
+        presentations: [],
+      };
+      product.variants.push(variant);
+      await fulfillJson(route, 201, projectVariant(product, variant, includeCost));
+      return;
+    }
+
+    const attributeMatch = /^\/api\/catalog\/products\/([^/]+)\/variant-attributes$/.exec(path);
+    if (attributeMatch && method === "POST") {
+      const failure = nextFailure(failures.attributeFailures);
+      if (failure !== null) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      const product = products.find((item) => item.id === decodeURIComponent(attributeMatch[1] ?? ""));
+      if (!product) {
+        await fulfillJson(route, 404, { message: "Catalog product not found" });
+        return;
+      }
+      if ((product.archivedAt ?? null) !== null) {
+        await fulfillJson(route, 409, { message: "Catalog product is archived" });
+        return;
+      }
+      const body = readBody(route);
+      const name = trimmedText(body.name);
+      if (name === null) {
         await fulfillJson(route, 400, { message: "Invalid request" });
         return;
       }
-      product.variants.push(variant);
-      await fulfillJson(route, 201, projectVariant(variant, includeCost));
+      const normalized = normalizeAttributeName(name);
+      if (
+        product.variantAttributes.some(
+          (attribute) => normalizeAttributeName(attribute.name) === normalized,
+        )
+      ) {
+        await fulfillJson(route, 409, {
+          message: "Catalog variant attribute name already exists for product",
+        });
+        return;
+      }
+      sequence += 1;
+      const attribute: MockVariantAttribute = {
+        id: `attribute-${sequence}`,
+        name,
+      };
+      product.variantAttributes.push(attribute);
+      await fulfillJson(route, 201, attribute);
+      return;
+    }
+
+    const attributeUpdateMatch =
+      /^\/api\/catalog\/products\/([^/]+)\/variant-attributes\/([^/]+)$/.exec(path);
+    if (attributeUpdateMatch && method === "PATCH") {
+      const failure = nextFailure(failures.attributeRenameFailures);
+      if (failure !== null && !appliesOnFailure(failure)) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      const product = products.find(
+        (item) => item.id === decodeURIComponent(attributeUpdateMatch[1] ?? ""),
+      );
+      if (!product) {
+        await fulfillJson(route, 404, { message: "Catalog product not found" });
+        return;
+      }
+      if ((product.archivedAt ?? null) !== null) {
+        await fulfillJson(route, 409, { message: "Catalog product is archived" });
+        return;
+      }
+      const attributeId = decodeURIComponent(attributeUpdateMatch[2] ?? "");
+      const attribute = product.variantAttributes.find((item) => item.id === attributeId);
+      if (!attribute) {
+        await fulfillJson(route, 404, { message: "Catalog variant attribute not found" });
+        return;
+      }
+      const body = readBody(route);
+      const name = trimmedText(body.name);
+      if (name === null) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      const normalized = normalizeAttributeName(name);
+      const duplicate = product.variantAttributes.some(
+        (item) =>
+          item.id !== attribute.id && normalizeAttributeName(item.name) === normalized,
+      );
+      if (duplicate) {
+        await fulfillJson(route, 409, {
+          message: "Catalog variant attribute name already exists for product",
+        });
+        return;
+      }
+      attribute.name = name;
+      if (failure !== null) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      await fulfillJson(route, 200, { id: attribute.id, name: attribute.name });
+      return;
+    }
+
+    if (attributeUpdateMatch && method === "DELETE") {
+      const failure = nextFailure(failures.attributeDeleteFailures);
+      if (failure !== null && !appliesOnFailure(failure)) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      const product = products.find(
+        (item) => item.id === decodeURIComponent(attributeUpdateMatch[1] ?? ""),
+      );
+      if (!product) {
+        await fulfillJson(route, 404, { message: "Catalog product not found" });
+        return;
+      }
+      if ((product.archivedAt ?? null) !== null) {
+        await fulfillJson(route, 409, { message: "Catalog product is archived" });
+        return;
+      }
+      const attributeId = decodeURIComponent(attributeUpdateMatch[2] ?? "");
+      const attribute = product.variantAttributes.find((item) => item.id === attributeId);
+      if (!attribute) {
+        await fulfillJson(route, 404, { message: "Catalog variant attribute not found" });
+        return;
+      }
+      const hasValues = product.variants.some((variant) =>
+        variant.attributes.some((entry) => entry.attributeId === attribute.id),
+      );
+      if (hasValues) {
+        await fulfillJson(route, 409, {
+          message: "Catalog variant attribute with values cannot be deleted",
+        });
+        return;
+      }
+      product.variantAttributes = product.variantAttributes.filter(
+        (item) => item.id !== attribute.id,
+      );
+      if (failure !== null) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      await fulfillJson(route, 200, { id: attribute.id, name: attribute.name });
       return;
     }
 
@@ -740,36 +1018,60 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         return;
       }
       const body = readBody(route);
-      const keys = ["size", "color", "design", "material"] as const;
-      if (!keys.some((key) => body[key] !== undefined)) {
+      const rawAttributes = body.attributes;
+      if (!Array.isArray(rawAttributes) || rawAttributes.length === 0) {
         await fulfillJson(route, 400, { message: "Invalid request" });
         return;
       }
-      for (const key of keys) {
-        const value = body[key];
-        if (
-          value !== undefined &&
-          value !== null &&
-          (typeof value !== "string" || value.trim().length === 0)
-        ) {
+      const updates: Array<{ attributeId: string; value: string | null }> = [];
+      const usedAttributeIds = new Set<string>();
+      for (const item of rawAttributes) {
+        if (!isRecord(item)) {
           await fulfillJson(route, 400, { message: "Invalid request" });
           return;
         }
+        const attributeId = idText(item.attributeId);
+        if (attributeId === null) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        let value: string | null;
+        if (item.value === null) {
+          value = null;
+        } else {
+          value = trimmedText(item.value);
+          if (value === null) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+        }
+        if (usedAttributeIds.has(attributeId)) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        if (!product.variantAttributes.some((attribute) => attribute.id === attributeId)) {
+          await fulfillJson(route, 404, { message: "Catalog variant attribute not found" });
+          return;
+        }
+        usedAttributeIds.add(attributeId);
+        updates.push({ attributeId, value });
       }
-      const next = {
-        size: body.size !== undefined ? (body.size as string | null) : variant.size,
-        color: body.color !== undefined ? (body.color as string | null) : variant.color,
-        design: body.design !== undefined ? (body.design as string | null) : variant.design,
-        material:
-          body.material !== undefined ? (body.material as string | null) : variant.material,
-      };
+      const nextValues = new Map(
+        variant.attributes.map((entry) => [entry.attributeId, entry.value] as const),
+      );
+      for (const update of updates) {
+        if (update.value === null) {
+          nextValues.delete(update.attributeId);
+        } else {
+          nextValues.set(update.attributeId, update.value);
+        }
+      }
+      const nextAttributes: MockVariantAttributeEntry[] = [...nextValues.entries()].map(
+        ([attributeId, value]) => ({ attributeId, value }),
+      );
+      const key = combinationKey(nextAttributes);
       const duplicate = product.variants.some(
-        (item) =>
-          item.id !== variant.id &&
-          item.size === next.size &&
-          item.color === next.color &&
-          item.design === next.design &&
-          item.material === next.material,
+        (item) => item.id !== variant.id && combinationKey(item.attributes) === key,
       );
       if (duplicate) {
         await fulfillJson(route, 409, {
@@ -777,16 +1079,16 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         });
         return;
       }
-      variant.size = next.size;
-      variant.color = next.color;
-      variant.design = next.design;
-      variant.material = next.material;
+      variant.attributes = product.variantAttributes.flatMap((attribute) => {
+        const value = nextValues.get(attribute.id);
+        return value === undefined ? [] : [{ attributeId: attribute.id, value }];
+      });
       variant.updatedAt = 2500;
       if (failure !== null) {
         await fulfillFailure(route, failure);
         return;
       }
-      await fulfillJson(route, 200, projectVariant(variant, includeCost));
+      await fulfillJson(route, 200, projectVariant(product, variant, includeCost));
       return;
     }
 
@@ -981,7 +1283,7 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
           variant.archivedAt = null;
           variant.updatedAt = 2730;
         }
-        payload = projectVariant(variant, includeCost);
+        payload = projectVariant(parentProduct, variant, includeCost);
       } else {
         const record = findPresentationRecord(entityId);
         if (!record) {

@@ -19,13 +19,20 @@ type MockPresentation = {
   updatedAt: number;
 };
 
+type MockVariantAttribute = {
+  id: string;
+  name: string;
+};
+
+type MockVariantAttributeEntry = {
+  attributeId: string;
+  value: string;
+};
+
 type MockVariant = {
   id: string;
   productId: string;
-  size: string | null;
-  color: string | null;
-  design: string | null;
-  material: string | null;
+  attributes: MockVariantAttributeEntry[];
   archivedAt?: number | null;
   createdAt: number;
   updatedAt: number;
@@ -35,6 +42,7 @@ type MockVariant = {
 type MockProduct = {
   id: string;
   name: string;
+  variantAttributes: MockVariantAttribute[];
   archivedAt?: number | null;
   createdAt: number;
   updatedAt: number;
@@ -104,6 +112,12 @@ export function createSeedInventory(): MockProduct[] {
     {
       id: "product-1",
       name: "Globo metálico",
+      variantAttributes: [
+        { id: "attribute-1", name: "Talla" },
+        { id: "attribute-2", name: "Color" },
+        { id: "attribute-3", name: "Diseño" },
+        { id: "attribute-4", name: "Material" },
+      ],
       archivedAt: null,
       createdAt: 1000,
       updatedAt: 1000,
@@ -111,10 +125,12 @@ export function createSeedInventory(): MockProduct[] {
         {
           id: "variant-1",
           productId: "product-1",
-          size: "#5",
-          color: "Rojo",
-          design: "Liso",
-          material: "Látex",
+          attributes: [
+            { attributeId: "attribute-1", value: "#5" },
+            { attributeId: "attribute-2", value: "Rojo" },
+            { attributeId: "attribute-3", value: "Liso" },
+            { attributeId: "attribute-4", value: "Látex" },
+          ],
           archivedAt: null,
           createdAt: 1100,
           updatedAt: 1100,
@@ -187,14 +203,26 @@ function projectPresentation(presentation: MockPresentation, includeCost: boolea
   return includeCost ? { ...base, costCentavos: presentation.costCentavos } : base;
 }
 
-function projectVariant(variant: MockVariant, includeCost: boolean) {
+function variantAttributeValues(
+  product: MockProduct,
+  variant: MockVariant,
+): Array<{ attributeId: string; name: string; value: string }> {
+  const valuesByAttribute = new Map(
+    variant.attributes.map((entry) => [entry.attributeId, entry.value] as const),
+  );
+  return product.variantAttributes.flatMap((attribute) => {
+    const value = valuesByAttribute.get(attribute.id);
+    return value === undefined
+      ? []
+      : [{ attributeId: attribute.id, name: attribute.name, value }];
+  });
+}
+
+function projectVariant(product: MockProduct, variant: MockVariant, includeCost: boolean) {
   return {
     id: variant.id,
     productId: variant.productId,
-    size: variant.size,
-    color: variant.color,
-    design: variant.design,
-    material: variant.material,
+    attributes: variantAttributeValues(product, variant),
     archivedAt: variant.archivedAt ?? null,
     createdAt: variant.createdAt,
     updatedAt: variant.updatedAt,
@@ -206,11 +234,22 @@ function projectProduct(product: MockProduct, includeCost: boolean) {
   return {
     id: product.id,
     name: product.name,
+    variantAttributes: product.variantAttributes.map(({ id, name }) => ({ id, name })),
     archivedAt: product.archivedAt ?? null,
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
-    variants: product.variants.map((item) => projectVariant(item, includeCost)),
+    variants: product.variants.map((item) => projectVariant(product, item, includeCost)),
   };
+}
+
+function foldSearchText(value: string): string {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+function hasMatchingWords(name: string, values: string[], query: string): boolean {
+  const words = foldSearchText(query).split(/\s+/).filter(Boolean);
+  const text = foldSearchText([name, ...values].filter(Boolean).join(" "));
+  return words.every((word) => text.includes(word));
 }
 
 function projectProductForListing(
@@ -418,10 +457,10 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
       productId: product.id,
       productName: product.name,
       variantId: variant.id,
-      size: variant.size,
-      color: variant.color,
-      design: variant.design,
-      material: variant.material,
+      variantAttributes: variantAttributeValues(product, variant).map(({ name, value }) => ({
+        name,
+        value,
+      })),
       packagingType: presentation.packagingType,
       unitsPerPresentation: presentation.unitsPerPresentation,
       soldOnlyComplete: presentation.soldOnlyComplete,
@@ -727,7 +766,7 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
             return;
           }
           if (trimmed.length > 0) {
-            foldedQuery = trimmed.toLowerCase();
+            foldedQuery = trimmed;
           }
         }
         const includeArchivedRaw = url.searchParams.get("includeArchived");
@@ -795,7 +834,11 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
           }
           return (
             foldedQuery === undefined ||
-            product.name.toLowerCase().includes(foldedQuery)
+            hasMatchingWords(
+              product.name,
+              variant.attributes.map((entry) => entry.value),
+              foldedQuery,
+            )
           );
         });
         const payload = filtered.slice(0, limit).map(stockRow);

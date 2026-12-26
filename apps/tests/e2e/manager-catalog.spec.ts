@@ -205,6 +205,7 @@ function listingSeed() {
     {
       id: "product-2",
       name: "Serpentina verde",
+      variantAttributes: [],
       archivedAt: null,
       createdAt: 2000,
       updatedAt: 2000,
@@ -213,6 +214,7 @@ function listingSeed() {
     {
       id: "product-3",
       name: "Producto archivado",
+      variantAttributes: [],
       archivedAt: 1500,
       createdAt: 3000,
       updatedAt: 3000,
@@ -228,6 +230,7 @@ function manyProducts(count: number) {
     return {
       id: `product-${number}`,
       name: `Producto ${number}`,
+      variantAttributes: [],
       archivedAt: null,
       createdAt: 1000 + number,
       updatedAt: 1000 + number,
@@ -455,12 +458,11 @@ test("edits product name, variant attributes and presentation packaging with abs
   await variantForm.getByLabel("Color").fill("Azul");
   await variantForm.getByRole("button", { name: "Guardar variante" }).click();
   await expect(variantRow(page, "Color: Azul")).toBeVisible();
-  expect(api.products[0]?.variants[0]).toMatchObject({
-    size: null,
-    color: "Azul",
-    design: "Liso",
-    material: "Látex",
-  });
+  expect(api.products[0]?.variants[0]?.attributes).toEqual([
+    { attributeId: "attribute-2", value: "Azul" },
+    { attributeId: "attribute-3", value: "Liso" },
+    { attributeId: "attribute-4", value: "Látex" },
+  ]);
 
   const presentationForm = await openPresentationEditor(page);
   await presentationForm.getByLabel("Tipo de presentación").selectOption("loose_units");
@@ -488,7 +490,14 @@ test("edits product name, variant attributes and presentation packaging with abs
   });
   expect(patches).toContainEqual({
     url: expect.stringContaining("/api/catalog/variants/variant-1"),
-    body: { size: null, color: "Azul", design: "Liso", material: "Látex" },
+    body: {
+      attributes: [
+        { attributeId: "attribute-1", value: null },
+        { attributeId: "attribute-2", value: "Azul" },
+        { attributeId: "attribute-3", value: "Liso" },
+        { attributeId: "attribute-4", value: "Látex" },
+      ],
+    },
   });
   expect(patches).toContainEqual({
     url: expect.stringContaining("/api/catalog/presentations/presentation-1"),
@@ -625,7 +634,14 @@ test("validates and maps variant edit failures with ambiguous retry", async ({ p
     .map((entry) => entry.body);
   expect(new Set(bodies).size).toBe(1);
   expect(bodies[0]).toBe(
-    JSON.stringify({ size: "#5", color: "Azul", design: "Liso", material: "Látex" }),
+    JSON.stringify({
+      attributes: [
+        { attributeId: "attribute-1", value: "#5" },
+        { attributeId: "attribute-2", value: "Azul" },
+        { attributeId: "attribute-3", value: "Liso" },
+        { attributeId: "attribute-4", value: "Látex" },
+      ],
+    }),
   );
 });
 
@@ -636,6 +652,12 @@ test("keeps duplicate variant and presentation conflicts on their specific copy"
       {
         id: "product-1",
         name: "Globo metálico",
+        variantAttributes: [
+          { id: "attribute-1", name: "Talla" },
+          { id: "attribute-2", name: "Color" },
+          { id: "attribute-3", name: "Diseño" },
+          { id: "attribute-4", name: "Material" },
+        ],
         archivedAt: null,
         createdAt: 1000,
         updatedAt: 1000,
@@ -643,10 +665,12 @@ test("keeps duplicate variant and presentation conflicts on their specific copy"
           {
             id: "variant-1",
             productId: "product-1",
-            size: "#5",
-            color: "Rojo",
-            design: "Liso",
-            material: "Látex",
+            attributes: [
+              { attributeId: "attribute-1", value: "#5" },
+              { attributeId: "attribute-2", value: "Rojo" },
+              { attributeId: "attribute-3", value: "Liso" },
+              { attributeId: "attribute-4", value: "Látex" },
+            ],
             archivedAt: null,
             createdAt: 1100,
             updatedAt: 1100,
@@ -668,10 +692,12 @@ test("keeps duplicate variant and presentation conflicts on their specific copy"
           {
             id: "variant-2",
             productId: "product-1",
-            size: "#7",
-            color: "Azul",
-            design: "Liso",
-            material: "Látex",
+            attributes: [
+              { attributeId: "attribute-1", value: "#7" },
+              { attributeId: "attribute-2", value: "Azul" },
+              { attributeId: "attribute-3", value: "Liso" },
+              { attributeId: "attribute-4", value: "Látex" },
+            ],
             archivedAt: null,
             createdAt: 1400,
             updatedAt: 1400,
@@ -1566,7 +1592,7 @@ test("searches catalog products after debounced typing without search or clear b
   expect(initialUrl.searchParams.has("query")).toBe(false);
   expect(initialUrl.searchParams.has("includeArchived")).toBe(false);
 
-  await page.getByLabel("Buscar nombre, color o tamaño").pressSequentially("serp", { delay: 20 });
+  await page.getByLabel("Buscar producto o atributo").pressSequentially("serp", { delay: 20 });
   await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
   const searchRequests = (await catalogListRequests(page)).slice(initialRequests.length);
@@ -1577,7 +1603,7 @@ test("searches catalog products after debounced typing without search or clear b
   expect(page.url()).not.toContain("serp");
 
   const beforeInvalid = (await catalogListRequests(page)).length;
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("x".repeat(101));
+  await page.getByLabel("Buscar producto o atributo").fill("x".repeat(101));
   await expect(
     page
       .getByRole("alert")
@@ -1586,7 +1612,7 @@ test("searches catalog products after debounced typing without search or clear b
   await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
   expect((await catalogListRequests(page)).length).toBe(beforeInvalid);
 
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("No existe");
+  await page.getByLabel("Buscar producto o atributo").fill("No existe");
   await expect(page.getByText("No encontramos productos con esos criterios.")).toBeVisible();
   expect(api.products).toHaveLength(3);
 });
@@ -1603,7 +1629,7 @@ test("maps a catalog list 400 to inline invalid correction without retry", async
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
 
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("Globo");
+  await page.getByLabel("Buscar producto o atributo").fill("Globo");
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
 });
 
@@ -1664,7 +1690,7 @@ test("shows the skeleton while a debounced search is loading", async ({ page }) 
 
   await page.goto("/catalogo");
   await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("serpentina");
+  await page.getByLabel("Buscar producto o atributo").fill("serpentina");
   const status = page.getByRole("status", { name: "Cargando catálogo" });
   await expect(status).toBeVisible();
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
@@ -1761,10 +1787,10 @@ test("resets the cursor stack when the search filter changes", async ({ page }) 
   await nav.getByRole("button", { name: "Siguiente" }).click();
   await expect(nav.getByText("Página 2", { exact: true })).toBeVisible();
 
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("Producto 1");
+  await page.getByLabel("Buscar producto o atributo").fill("Producto 1");
   await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Producto 10", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Producto 20", exact: true })).toHaveCount(0);
   await expect(nav.getByText("Página 1", { exact: true })).toBeVisible();
   const requests = await catalogListRequests(page);
   const lastUrl = new URL(requests[requests.length - 1]?.url ?? "");
@@ -1791,10 +1817,10 @@ test("ignores stale catalog list responses when a newer search wins", async ({ p
     const url = new URL(request.url());
     return url.pathname === "/api/catalog/products" && url.searchParams.get("query") === "glob";
   });
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("glob");
+  await page.getByLabel("Buscar producto o atributo").fill("glob");
   await staleRequest;
 
-  await page.getByLabel("Buscar nombre, color o tamaño").fill("serpentina");
+  await page.getByLabel("Buscar producto o atributo").fill("serpentina");
   await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
 
   const staleResponse = page.waitForResponse((response) => {

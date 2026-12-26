@@ -1,6 +1,6 @@
 # Feature: Flexible variant attributes
 
-Branch: `style/manager-sidebar-notion` · Base: `d0a43c4` · Status: implementing
+Branch: `style/manager-sidebar-notion` · Base: `d0a43c4` · Status: implemented, independently verified; native review blocked by candidate context budget
 Scope: catálogo, inventario y pantallas del Manager ya autorizadas para esas APIs.
 
 ## Specs
@@ -26,13 +26,19 @@ Scope: catálogo, inventario y pantallas del Manager ya autorizadas para esas AP
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S1-S5 | `packages/db/src/catalog/*`, migrations and DB helpers — schema, migration with backfill, domain reads/writes/search and integration tests | — |
-| T2 | S1, S4, S6 | `packages/api` contracts and document/openapi, `apps/server/src/modules/catalog`, `apps/server/src/modules/inventory` — API routes, validation and unit/integration tests | — |
-| T3 | S1, S4, S7 | `apps/manager/src/components` + routes — dynamic create/detail/inventory UI and modal management, design docs | — |
-| T4 | S1, S4-S8 | E2E mocks/specs, remaining docs and full verification | — |
+| T1 | S1-S5 | `packages/db/src/catalog/*`, migrations and DB helpers — schema, migration with backfill, domain reads/writes/search and integration tests | 521953f |
+| T2 | S1, S4, S6 | `packages/api` contracts and document/openapi, `apps/server/src/modules/catalog`, `apps/server/src/modules/inventory` — API routes, validation and unit/integration tests | c53db4a |
+| T3 | S1, S4, S7 | `apps/manager/src/components` + routes — dynamic create/detail/inventory UI and modal management, design docs | 9388637 |
+| T4 | S1, S4-S8 | E2E mocks/specs, remaining docs and full verification | 3ab430f + 93d2d3e + 7f5148c |
 
 ## Log
 
 - **L1.** User request verbatim: «mira vamos a cambiar eso, necesito que sea flexible, porque desconozco o no se save si todos los productos tiene las mismas variante, eso significa que puedo decir que tipo de variantes y atributos, lo estandar en cualquier sistema de inventario o ecommerce, armame el plan y te confirma para que lo implementes». Earlier verification request: «verifica porque ya se tiene definido las variantes en los productos, la estructura permite agregar mas tipo de variantes, ya que por cada producto puede ser diferente».
 - **L2.** Plan proposed and accepted by the user with selected answers: «Valor libre por variante (recomendado)», «Sí, implementá el plan completo», «3 commits previos y seguir en esta rama». Previous work was committed as `904f4a1`, `606fac1` and `d0a43c4`.
 - **L3.** Model and migration decisions: free-text values per variant, normalized per-product attribute definitions, canonical combination key, backfilled old fields and dynamic search/labels.
+- **L4.** T1 `521953f` implemented flexible catalog persistence: per-product ordered `catalog_variant_attribute` definitions, optional free-text `catalog_variant_attribute_value` rows, canonical `catalog_variant.combination_key`, and `0003_flexible_variant_attributes.sql` backfilling the old four fields as `Talla`, `Color`, `Diseño` and `Material` while preserving IDs, FKs, timestamps and archives. Focused DB tests: 84/84 passed.
+- **L5.** T2 `c53db4a` exposed catalog and inventory contracts/routes for dynamic attributes: product creation with `variantAttributes` plus variants by `attributeName`, variant edits by attribute id with `null` clearing, nested product variant-attribute routes, dynamic inventory responses and accent/case-insensitive search by product name or attribute values of the same variant; OpenAPI document and `openapi.json` kept in parity. API tests: 182/182 passed.
+- **L6.** T3 `9388637` updated Manager catalog creation/detail and inventory UI for draft attributes, dynamic variant modals, attribute management modals, dynamic cards/labels and the search placeholder «Buscar producto o atributo». Manager types, build and lint passed.
+- **L7.** T4a `3ab430f` added E2E mocks/specs covering flexible attributes and updated existing catalog/inventory specs; full Playwright suite: 302/302 passed. T4 docs updated `docs/planificacion/02-inventario.md`, `docs/planificacion/04-arquitectura.md`, `docs/planificacion/07-historial-preguntas.md` (P114), `docs/planificacion/09-persistencia.md`, `docs/planificacion/10-acceso-interno.md`, `AGENTS.md`, `apps/manager/DESIGN.md` and this log; the docs commit follows `3ab430f`. The worktree branch accumulates large slices beyond the ~400-line review boundary, so delivery/review should keep the slice boundary explicit.
+- **L8.** Docs commit `93d2d3e`; full verification: `bun run lint` passed, `bun run check-types` passed (7/7 packages), `bun run openapi:verify` passed, Manager build passed, `bun run test` initially caught `orders-schema.test.ts` using old columns and after `7f5148c` passed 45 files / 526 tests, and Playwright passed 302 tests. The feature branch is ready for explicit delivery/review decisions; no push, PR or merge was performed.
+- **L9.** Independent verifier (`gentle-ai-verify`) reported PASS for S1-S8 with no blocking findings; it re-ran OpenAPI verify, lint, 526 workspace tests, focused flexible-attributes e2e (4 passed) and 170 relevant catalog/inventory e2e tests. Documentation nits fixed in `4de56c7`. Native `gentle_review_run` on base `d0a43c4` with `escalate` item 1 was blocked with `lens_context_budget_exceeded` before `review.start`; no review authority or lineage was created. The provider requires smaller review candidates (per work-unit commit) for native review; no push, PR or merge was performed.
