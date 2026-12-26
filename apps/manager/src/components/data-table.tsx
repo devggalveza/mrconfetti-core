@@ -10,30 +10,50 @@ export type DataTableColumn = {
 export function DataTable({
   label,
   columns,
+  variant = "plain",
+  footer,
   className,
   children,
 }: {
   label: string;
   columns: DataTableColumn[];
+  variant?: "plain" | "framed";
+  footer?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
-  return (
+  const framed = variant === "framed";
+  const table = (
     <div
       role="region"
       aria-label={label}
       tabIndex={0}
-      className="overflow-x-auto rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+      className={cn(
+        "overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+        framed ? "rounded-xl focus-visible:ring-inset" : "rounded-lg",
+      )}
     >
-      <table className={cn("w-full text-left text-sm", className)}>
-        <thead className="bg-muted text-xs text-foreground">
+      <table
+        className={cn(
+          "w-full text-left text-sm",
+          framed && "[&_tr>:first-child]:pl-4 [&_tr>:last-child]:pr-4",
+          className,
+        )}
+      >
+        <thead
+          className={cn(
+            "text-xs text-foreground",
+            framed ? "border-b text-muted-foreground" : "bg-muted",
+          )}
+        >
           <tr>
             {columns.map((column) => (
               <th
                 key={column.label}
                 scope="col"
                 className={cn(
-                  "px-3 py-3 font-medium whitespace-nowrap first:rounded-l-lg last:rounded-r-lg",
+                  "px-3 py-3 font-medium whitespace-nowrap",
+                  !framed && "first:rounded-l-lg last:rounded-r-lg",
                   column.align === "end" && "text-right",
                   column.className,
                 )}
@@ -45,6 +65,17 @@ export function DataTable({
         </thead>
         <tbody className="divide-y">{children}</tbody>
       </table>
+    </div>
+  );
+
+  if (!framed) {
+    return table;
+  }
+
+  return (
+    <div data-slot="framed-table" className="rounded-xl border bg-card text-card-foreground">
+      {table}
+      {footer ? <div className="border-t px-4 py-3">{footer}</div> : null}
     </div>
   );
 }

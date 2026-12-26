@@ -3,13 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { CatalogArchiveAction } from "@/components/catalog-archive-action";
 import { ProductNameForm } from "@/components/catalog-edit-forms";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
-import { DataTable } from "@/components/data-table";
-import {
-  AddCatalogVariantForm,
-  CatalogVariantRow,
-} from "@/components/catalog-variant-management";
+import { AddCatalogVariantForm, CatalogVariantCard } from "@/components/catalog-variant-management";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
+import { StatusBadge } from "@/components/status-badge";
+import { FormSectionHeader } from "@/components/ui/field";
+import { Skeleton } from "@/components/ui/skeleton";
 import { getCatalogProduct, type CatalogProductResponse } from "@/lib/catalog-api";
 import { API_BASE } from "@/lib/server-api";
 
@@ -19,6 +18,10 @@ type DetailState =
   | { phase: "not-found" }
   | { phase: "error" }
   | { phase: "ready"; product: CatalogProductResponse };
+
+function countLabel(count: number, singular: string, plural: string) {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
 
 type RefreshState = "idle" | "pending" | "failed";
 
@@ -119,7 +122,7 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
   const title = product ? product.name : "Producto";
 
   return (
-    <section aria-labelledby="product-title" className="space-y-6">
+    <section aria-labelledby="product-title" className="mx-auto max-w-4xl space-y-8 sm:py-4">
       <PageHeader
         title={title}
         titleId="product-title"
@@ -130,30 +133,45 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
           { label: title },
         ]}
         badge={
-          product && product.archivedAt !== null ? (
-            <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-              Archivado
-            </span>
+          product ? (
+            product.archivedAt !== null ? (
+              <StatusBadge tone="neutral">Archivado</StatusBadge>
+            ) : (
+              <StatusBadge tone="success">Activo</StatusBadge>
+            )
           ) : undefined
         }
         actions={
           product && canManage ? (
-            <CatalogArchiveAction
-              target="product"
-              id={product.id}
-              archived={product.archivedAt !== null}
-              disabled={refreshState !== "idle"}
-              onChanged={reloadProduct}
-              onNotFound={handleNotFound}
-            />
+            <>
+              {product.archivedAt === null ? (
+                <ProductNameForm
+                  product={product}
+                  disabled={refreshState !== "idle"}
+                  onChanged={reloadProduct}
+                  onNotFound={handleNotFound}
+                />
+              ) : null}
+              <CatalogArchiveAction
+                target="product"
+                id={product.id}
+                archived={product.archivedAt !== null}
+                disabled={refreshState !== "idle"}
+                onChanged={reloadProduct}
+                onNotFound={handleNotFound}
+              />
+            </>
           ) : undefined
         }
       />
 
       {state.phase === "loading" ? (
-        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-          Cargando producto…
-        </p>
+        <div role="status" aria-live="polite" aria-busy="true" className="space-y-4">
+          <span className="sr-only">Cargando producto…</span>
+          <Skeleton className="h-6 w-32" />
+          <Skeleton className="h-32 w-full rounded-xl" />
+          <Skeleton className="h-32 w-full rounded-xl" />
+        </div>
       ) : null}
 
       {state.phase === "denied" ? (
@@ -161,7 +179,10 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
       ) : null}
 
       {state.phase === "not-found" ? (
-        <p role="status" className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+        <p
+          role="status"
+          className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground"
+        >
           No encontramos el producto solicitado.
         </p>
       ) : null}
@@ -196,41 +217,44 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
               Este producto está archivado y es de solo lectura.
             </p>
           ) : null}
-          {canManage && state.product.archivedAt === null ? (
-            <ProductNameForm
-              product={state.product}
-              disabled={refreshState !== "idle"}
-              onChanged={reloadProduct}
-              onNotFound={handleNotFound}
+          <section aria-label="Variantes del producto" className="space-y-5 border-t pt-8">
+            <FormSectionHeader
+              title="Variantes"
+              description={`${countLabel(state.product.variants.length, "variante", "variantes")} · ${countLabel(
+                state.product.variants.reduce(
+                  (total, variant) => total + variant.presentations.length,
+                  0,
+                ),
+                "presentación",
+                "presentaciones",
+              )}`}
+              actions={
+                canManage && state.product.archivedAt === null ? (
+                  <AddCatalogVariantForm productId={state.product.id} onChanged={reloadProduct} />
+                ) : undefined
+              }
             />
-          ) : null}
-          {canManage && state.product.archivedAt === null ? (
-            <AddCatalogVariantForm productId={state.product.id} onChanged={reloadProduct} />
-          ) : null}
-          {state.product.variants.length === 0 ? (
-            <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-              Este producto todavía no tiene variantes.
-            </p>
-          ) : (
-            <DataTable
-              label="Variantes del producto"
-              className="min-w-3xl"
-              columns={[{ label: "Variante" }, { label: "Presentaciones" }]}
-            >
-              {state.product.variants.map((variant) => (
-                <CatalogVariantRow
-                  key={variant.id}
-                  variant={variant}
-                  productArchived={state.product.archivedAt !== null}
-                  canManage={canManage}
-                  canReadCosts={canReadCosts}
-                  disabled={refreshState !== "idle"}
-                  onChanged={reloadProduct}
-                  onNotFound={handleNotFound}
-                />
-              ))}
-            </DataTable>
-          )}
+            {state.product.variants.length === 0 ? (
+              <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+                Este producto todavía no tiene variantes.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {state.product.variants.map((variant) => (
+                  <CatalogVariantCard
+                    key={variant.id}
+                    variant={variant}
+                    productArchived={state.product.archivedAt !== null}
+                    canManage={canManage}
+                    canReadCosts={canReadCosts}
+                    disabled={refreshState !== "idle"}
+                    onChanged={reloadProduct}
+                    onNotFound={handleNotFound}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
         </>
       ) : null}
     </section>

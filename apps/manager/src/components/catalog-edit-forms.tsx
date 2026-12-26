@@ -1,7 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
+import { Pencil } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
-import { Button } from "@/components/ui/button";
+import {
+  FIELD_GRID_CLASS,
+  FIELD_INPUT_CLASS,
+  FIELD_LABEL_CLASS,
+  SwitchField,
+} from "@/components/ui/field";
+import { FormModal, FormModalActions, ModalTrigger } from "@/components/ui/modal";
 import {
   CATALOG_DUPLICATE_PRESENTATION_MESSAGE,
   CATALOG_DUPLICATE_VARIANT_MESSAGE,
@@ -21,11 +28,6 @@ import {
   type CatalogVariantResponse,
 } from "@/lib/catalog-api";
 import { API_BASE } from "@/lib/server-api";
-
-const INPUT_CLASS =
-  "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive";
-
-const LABEL_CLASS = "text-sm font-medium";
 
 const PRESENTATION_STOCK_MOVEMENTS_COPY =
   "La presentación ya tiene movimientos de stock; para cambiar el empaque o las unidades creá una nueva presentación.";
@@ -69,6 +71,11 @@ export function ProductNameForm({
   const [submitting, setSubmitting] = useState(false);
   const locked = submitting || disabled;
   const inputId = `edit-product-${product.id}-name`;
+
+  function closeEditor() {
+    setEditing(false);
+    setErrors({});
+  }
 
   function openEditor() {
     setName(product.name);
@@ -122,65 +129,58 @@ export function ProductNameForm({
     setErrors({ form: "No pudimos guardar el nombre del producto. Intentá nuevamente." });
   }
 
-  if (!editing) {
-    return (
-      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={openEditor}>
-        Editar producto
-      </Button>
-    );
-  }
-
   return (
-    <form
-      aria-label="Editar producto"
-      noValidate
-      className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground"
-      onSubmit={handleSubmit}
-    >
-      {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
-      <div className="space-y-2">
-        <label htmlFor={inputId} className={LABEL_CLASS}>
-          Nombre del producto
-        </label>
-        <input
-          id={inputId}
-          name="name"
-          type="text"
-          autoComplete="off"
-          value={name}
-          disabled={locked}
-          aria-invalid={errors.name ? "true" : undefined}
-          aria-describedby={errors.name ? `${inputId}-error` : undefined}
-          onChange={(event) => {
-            setName(event.target.value);
-            setErrors({});
-          }}
-          className={INPUT_CLASS}
-        />
-        {errors.name ? (
-          <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">
-            {errors.name}
-          </p>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={locked}>
-          {submitting ? "Guardando…" : "Guardar nombre"}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={submitting}
-          onClick={() => {
-            setEditing(false);
-            setErrors({});
-          }}
-        >
-          Cancelar
-        </Button>
-      </div>
-    </form>
+    <>
+      <ModalTrigger
+        label="Editar producto"
+        icon={Pencil}
+        disabled={disabled}
+        onClick={openEditor}
+      />
+      <FormModal
+        open={editing}
+        title="Editar producto"
+        description="Cambiá el nombre con el que se identifica en el catálogo."
+        submitting={submitting}
+        onClose={closeEditor}
+      >
+        <form aria-label="Editar producto" noValidate className="space-y-5" onSubmit={handleSubmit}>
+          {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
+          <div className="space-y-2">
+            <label htmlFor={inputId} className={FIELD_LABEL_CLASS}>
+              Nombre del producto
+            </label>
+            <input
+              id={inputId}
+              name="name"
+              type="text"
+              autoComplete="off"
+              value={name}
+              disabled={locked}
+              aria-invalid={errors.name ? "true" : undefined}
+              aria-describedby={errors.name ? `${inputId}-error` : undefined}
+              onChange={(event) => {
+                setName(event.target.value);
+                setErrors({});
+              }}
+              className={FIELD_INPUT_CLASS}
+            />
+            {errors.name ? (
+              <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">
+                {errors.name}
+              </p>
+            ) : null}
+          </div>
+          <FormModalActions
+            submitLabel="Guardar nombre"
+            pendingLabel="Guardando…"
+            submitting={submitting}
+            disabled={disabled}
+            onCancel={closeEditor}
+          />
+        </form>
+      </FormModal>
+    </>
   );
 }
 
@@ -201,6 +201,11 @@ export function VariantAttributesForm({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const locked = submitting || disabled;
+
+  function closeEditor() {
+    setEditing(false);
+    setFormError(null);
+  }
 
   function openEditor() {
     setValues(variantValues(variant));
@@ -270,14 +275,6 @@ export function VariantAttributesForm({
     setFormError("No pudimos guardar la variante. Intentá nuevamente.");
   }
 
-  if (!editing) {
-    return (
-      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={openEditor}>
-        Editar variante
-      </Button>
-    );
-  }
-
   const fields: { key: keyof VariantValues; label: string }[] = [
     { key: "size", label: "Talla" },
     { key: "color", label: "Color" },
@@ -286,53 +283,55 @@ export function VariantAttributesForm({
   ];
 
   return (
-    <form
-      aria-label="Editar variante"
-      noValidate
-      className="space-y-3 border-t pt-3"
-      onSubmit={handleSubmit}
-    >
-      {formError ? <CatalogFormAlert message={formError} /> : null}
-      <div className="space-y-4">
-        {fields.map(({ key, label }) => {
-          const inputId = `edit-variant-${variant.id}-${key}`;
-          return (
-            <div key={key} className="space-y-2">
-              <label htmlFor={inputId} className={LABEL_CLASS}>
-                {label}
-              </label>
-              <input
-                id={inputId}
-                name={key}
-                type="text"
-                autoComplete="off"
-                value={values[key]}
-                disabled={locked}
-                onChange={(event) => updateField(key, event.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="outline" size="sm" disabled={locked}>
-          {submitting ? "Guardando…" : "Guardar variante"}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={submitting}
-          onClick={() => {
-            setEditing(false);
-            setFormError(null);
-          }}
-        >
-          Cancelar
-        </Button>
-      </div>
-    </form>
+    <>
+      <ModalTrigger
+        label="Editar variante"
+        icon={Pencil}
+        iconOnly
+        disabled={disabled}
+        onClick={openEditor}
+      />
+      <FormModal
+        open={editing}
+        title="Editar variante"
+        description="Dejá vacío lo que no corresponda."
+        submitting={submitting}
+        onClose={closeEditor}
+      >
+        <form aria-label="Editar variante" noValidate className="space-y-5" onSubmit={handleSubmit}>
+          {formError ? <CatalogFormAlert message={formError} /> : null}
+          <div className={FIELD_GRID_CLASS}>
+            {fields.map(({ key, label }) => {
+              const inputId = `edit-variant-${variant.id}-${key}`;
+              return (
+                <div key={key} className="space-y-2">
+                  <label htmlFor={inputId} className={FIELD_LABEL_CLASS}>
+                    {label}
+                  </label>
+                  <input
+                    id={inputId}
+                    name={key}
+                    type="text"
+                    autoComplete="off"
+                    value={values[key]}
+                    disabled={locked}
+                    onChange={(event) => updateField(key, event.target.value)}
+                    className={FIELD_INPUT_CLASS}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <FormModalActions
+            submitLabel="Guardar variante"
+            pendingLabel="Guardando…"
+            submitting={submitting}
+            disabled={disabled}
+            onCancel={closeEditor}
+          />
+        </form>
+      </FormModal>
+    </>
   );
 }
 
@@ -360,6 +359,11 @@ export function PresentationEditForm({
   const packagingId = `edit-presentation-${presentation.id}-packaging`;
   const unitsId = `edit-presentation-${presentation.id}-units`;
   const soldOnlyId = `edit-presentation-${presentation.id}-sold-only`;
+
+  function closeEditor() {
+    setEditing(false);
+    setErrors({});
+  }
 
   function openEditor() {
     setPackagingType(presentation.packagingType);
@@ -430,105 +434,97 @@ export function PresentationEditForm({
     setErrors({ form: "No pudimos guardar la presentación. Intentá nuevamente." });
   }
 
-  if (!editing) {
-    return (
-      <div className="mt-3">
-        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={openEditor}>
-          Editar presentación
-        </Button>
-      </div>
-    );
-  }
-
   return (
-    <form
-      aria-label="Editar presentación"
-      noValidate
-      className="mt-3 space-y-3 border-t pt-3"
-      onSubmit={handleSubmit}
-    >
-      {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
-      <div className="space-y-4">
-        <div className="space-y-2">
-          <label htmlFor={packagingId} className={LABEL_CLASS}>
-            Tipo de presentación
-          </label>
-          <select
-            id={packagingId}
-            name="packagingType"
-            value={packagingType}
-            disabled={locked}
-            onChange={(event) => {
-              setPackagingType(event.target.value as CatalogPackagingType);
-              setErrors({});
-            }}
-            className={INPUT_CLASS}
-          >
-            <option value="closed_packaging">Empaque cerrado</option>
-            <option value="loose_units">Unidades sueltas</option>
-          </select>
-        </div>
-        <div className="space-y-2">
-          <label htmlFor={unitsId} className={LABEL_CLASS}>
-            Unidades por presentación
-          </label>
-          <input
-            id={unitsId}
-            name="unitsPerPresentation"
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            value={units}
-            disabled={locked}
-            aria-invalid={errors.units ? "true" : undefined}
-            aria-describedby={errors.units ? `${unitsId}-error` : undefined}
-            onChange={(event) => {
-              setUnits(event.target.value);
-              setErrors({});
-            }}
-            className={INPUT_CLASS}
-          />
-          {errors.units ? (
-            <p id={`${unitsId}-error`} role="alert" className="text-sm text-destructive">
-              {errors.units}
-            </p>
-          ) : null}
-        </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <input
-          id={soldOnlyId}
-          name="soldOnlyComplete"
-          type="checkbox"
-          checked={soldOnlyComplete}
-          disabled={locked}
-          onChange={(event) => {
-            setSoldOnlyComplete(event.target.checked);
-            setErrors({});
-          }}
-          className="size-4 rounded border border-input accent-primary"
-        />
-        <label htmlFor={soldOnlyId} className={LABEL_CLASS}>
-          Se vende completo
-        </label>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="outline" size="sm" disabled={locked}>
-          {submitting ? "Guardando…" : "Guardar presentación"}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={submitting}
-          onClick={() => {
-            setEditing(false);
-            setErrors({});
-          }}
+    <>
+      <ModalTrigger
+        label="Editar presentación"
+        icon={Pencil}
+        iconOnly
+        disabled={disabled}
+        onClick={openEditor}
+      />
+      <FormModal
+        open={editing}
+        title="Editar presentación"
+        description="Con movimientos de stock, el empaque y las unidades ya no se pueden cambiar."
+        submitting={submitting}
+        onClose={closeEditor}
+      >
+        <form
+          aria-label="Editar presentación"
+          noValidate
+          className="space-y-5"
+          onSubmit={handleSubmit}
         >
-          Cancelar
-        </Button>
-      </div>
-    </form>
+          {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
+          <div className={FIELD_GRID_CLASS}>
+            <div className="space-y-2">
+              <label htmlFor={packagingId} className={FIELD_LABEL_CLASS}>
+                Tipo de presentación
+              </label>
+              <select
+                id={packagingId}
+                name="packagingType"
+                value={packagingType}
+                disabled={locked}
+                onChange={(event) => {
+                  setPackagingType(event.target.value as CatalogPackagingType);
+                  setErrors({});
+                }}
+                className={FIELD_INPUT_CLASS}
+              >
+                <option value="closed_packaging">Empaque cerrado</option>
+                <option value="loose_units">Unidades sueltas</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor={unitsId} className={FIELD_LABEL_CLASS}>
+                Unidades por presentación
+              </label>
+              <input
+                id={unitsId}
+                name="unitsPerPresentation"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={units}
+                disabled={locked}
+                aria-invalid={errors.units ? "true" : undefined}
+                aria-describedby={errors.units ? `${unitsId}-error` : undefined}
+                onChange={(event) => {
+                  setUnits(event.target.value);
+                  setErrors({});
+                }}
+                className={FIELD_INPUT_CLASS}
+              />
+              {errors.units ? (
+                <p id={`${unitsId}-error`} role="alert" className="text-sm text-destructive">
+                  {errors.units}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          <SwitchField
+            id={soldOnlyId}
+            name="soldOnlyComplete"
+            label="Se vende completo"
+            description="Solo se ofrece la presentación entera."
+            checked={soldOnlyComplete}
+            disabled={locked}
+            onChange={(event) => {
+              setSoldOnlyComplete(event.target.checked);
+              setErrors({});
+            }}
+          />
+          <FormModalActions
+            submitLabel="Guardar presentación"
+            pendingLabel="Guardando…"
+            submitting={submitting}
+            disabled={disabled}
+            onCancel={closeEditor}
+          />
+        </form>
+      </FormModal>
+    </>
   );
 }

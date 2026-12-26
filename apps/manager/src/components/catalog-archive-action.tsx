@@ -1,7 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
+import { Archive, ArchiveRestore } from "lucide-react";
 import { useState } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
+import { ConfirmModal, ModalTrigger } from "@/components/ui/modal";
 import {
   archiveCatalogPresentation,
   archiveCatalogProduct,
@@ -22,6 +24,8 @@ const TARGET_COPY: Record<
     archiveButton: string;
     unarchiveButton: string;
     archiveQuestion: string;
+    archiveEffect: string;
+    unarchiveEffect: string;
     unarchiveQuestion: string;
     archiveForbidden: string;
     unarchiveForbidden: string;
@@ -33,6 +37,9 @@ const TARGET_COPY: Record<
     archiveButton: "Archivar producto",
     unarchiveButton: "Desarchivar producto",
     archiveQuestion: "¿Archivar este producto?",
+    archiveEffect:
+      "Quedará de solo lectura junto con sus variantes y presentaciones. Podés desarchivarlo después.",
+    unarchiveEffect: "Vas a poder editarlo de nuevo.",
     unarchiveQuestion: "¿Desarchivar este producto?",
     archiveForbidden: "No tenés permiso para archivar productos.",
     unarchiveForbidden: "No tenés permiso para desarchivar productos.",
@@ -45,6 +52,9 @@ const TARGET_COPY: Record<
     archiveButton: "Archivar variante",
     unarchiveButton: "Desarchivar variante",
     archiveQuestion: "¿Archivar esta variante?",
+    archiveEffect:
+      "Quedará de solo lectura junto con sus presentaciones. Podés desarchivarla después.",
+    unarchiveEffect: "Vas a poder editarla de nuevo.",
     unarchiveQuestion: "¿Desarchivar esta variante?",
     archiveForbidden: "No tenés permiso para archivar variantes.",
     unarchiveForbidden: "No tenés permiso para desarchivar variantes.",
@@ -57,6 +67,8 @@ const TARGET_COPY: Record<
     archiveButton: "Archivar presentación",
     unarchiveButton: "Desarchivar presentación",
     archiveQuestion: "¿Archivar esta presentación?",
+    archiveEffect: "Quedará de solo lectura. Podés desarchivarla después.",
+    unarchiveEffect: "Vas a poder editarla de nuevo.",
     unarchiveQuestion: "¿Desarchivar esta presentación?",
     archiveForbidden: "No tenés permiso para archivar presentaciones.",
     unarchiveForbidden: "No tenés permiso para desarchivar presentaciones.",
@@ -72,6 +84,7 @@ export function CatalogArchiveAction({
   id,
   archived,
   disabled,
+  iconOnly = false,
   onChanged,
   onNotFound,
 }: {
@@ -79,6 +92,7 @@ export function CatalogArchiveAction({
   id: string;
   archived: boolean;
   disabled: boolean;
+  iconOnly?: boolean;
   onChanged: () => void;
   onNotFound: () => void;
 }) {
@@ -99,16 +113,12 @@ export function CatalogArchiveAction({
   async function runAction(): Promise<CatalogResult<unknown>> {
     const base = API_BASE ?? "";
     if (target === "product") {
-      return archived
-        ? unarchiveCatalogProduct(base, id)
-        : archiveCatalogProduct(base, id);
+      return archived ? unarchiveCatalogProduct(base, id) : archiveCatalogProduct(base, id);
     }
     if (target === "variant") {
       return archived ? unarchiveCatalogVariant(base, id) : archiveCatalogVariant(base, id);
     }
-    return archived
-      ? unarchiveCatalogPresentation(base, id)
-      : archiveCatalogPresentation(base, id);
+    return archived ? unarchiveCatalogPresentation(base, id) : archiveCatalogPresentation(base, id);
   }
 
   async function handleConfirm() {
@@ -153,66 +163,66 @@ export function CatalogArchiveAction({
     setUncertain(true);
   }
 
-  if (!confirming) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
+  function handleClose() {
+    const wasUncertain = uncertain;
+    setConfirming(false);
+    setError(null);
+    setUncertain(false);
+    if (wasUncertain) {
+      onChanged();
+    }
+  }
+
+  return (
+    <>
+      <ModalTrigger
+        label={triggerLabel}
+        icon={archived ? ArchiveRestore : Archive}
+        iconOnly={iconOnly && !archived}
         disabled={disabled}
         onClick={() => {
           setError(null);
           setUncertain(false);
           setConfirming(true);
         }}
+      />
+      <ConfirmModal
+        open={confirming}
+        title={question}
+        description={archived ? copy.unarchiveEffect : copy.archiveEffect}
+        submitting={submitting}
+        onClose={handleClose}
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-10"
+              disabled={submitting}
+              onClick={handleClose}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant={archived ? "default" : "destructive"}
+              className="min-h-10"
+              disabled={locked}
+              onClick={() => {
+                void handleConfirm();
+              }}
+            >
+              {submitting ? pendingLabel : uncertain ? "Reintentar" : confirmLabel}
+            </Button>
+          </>
+        }
       >
-        {triggerLabel}
-      </Button>
-    );
-  }
-
-  return (
-    <div
-      role="group"
-      aria-label={triggerLabel}
-      className="space-y-3 rounded-xl border px-4 py-3"
-    >
-      <p className="text-sm">{question}</p>
-      {uncertain ? (
-        <CatalogFormAlert message={uncertainCopy} />
-      ) : error ? (
-        <CatalogFormAlert message={error} />
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant={archived ? "default" : "destructive"}
-          size="sm"
-          disabled={locked}
-          onClick={() => {
-            void handleConfirm();
-          }}
-        >
-          {submitting ? pendingLabel : uncertain ? "Reintentar" : confirmLabel}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={submitting}
-          onClick={() => {
-            const wasUncertain = uncertain;
-            setConfirming(false);
-            setError(null);
-            setUncertain(false);
-            if (wasUncertain) {
-              onChanged();
-            }
-          }}
-        >
-          Cancelar
-        </Button>
-      </div>
-    </div>
+        {uncertain ? (
+          <CatalogFormAlert message={uncertainCopy} />
+        ) : error ? (
+          <CatalogFormAlert message={error} />
+        ) : null}
+      </ConfirmModal>
+    </>
   );
 }

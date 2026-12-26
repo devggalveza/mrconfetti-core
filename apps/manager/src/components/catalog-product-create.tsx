@@ -16,6 +16,7 @@ import { DataTableCell, DataTable } from "@/components/data-table";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS, FormActionBar } from "@/components/ui/field";
 import { Stepper } from "@/components/ui/stepper";
 import {
   AddCatalogVariantBodySchema,
@@ -102,7 +103,7 @@ export function CatalogProductCreate() {
         <PageHeader
           title="Nuevo producto"
           titleId="new-product-title"
-          description=""
+          description="Cargá los datos y las variantes para sumarlo al catálogo."
           breadcrumb={breadcrumb}
         />
         <CatalogDenied message="No tenés permiso para crear productos." />
@@ -139,10 +140,7 @@ export function CatalogProductCreate() {
 
   function handleAddVariant(body: AddCatalogVariantBody) {
     nextDraftIdRef.current += 1;
-    setVariants((current) => [
-      ...current,
-      { id: `draft-variant-${nextDraftIdRef.current}`, body },
-    ]);
+    setVariants((current) => [...current, { id: `draft-variant-${nextDraftIdRef.current}`, body }]);
     setEditor(null);
   }
 
@@ -225,30 +223,33 @@ export function CatalogProductCreate() {
 
   const stepMeta = STEP_CONTENT[step];
   const editingVariant =
-    editor?.mode === "edit"
-      ? (variants.find((variant) => variant.id === editor.id) ?? null)
-      : null;
+    editor?.mode === "edit" ? (variants.find((variant) => variant.id === editor.id) ?? null) : null;
   const editorInitialValues: DraftVariantValues =
     editingVariant !== null ? draftVariantValues(editingVariant.body) : EMPTY_DRAFT_VARIANT;
 
+  const saveMessage = uncertain
+    ? "Guardado sin confirmar"
+    : submitting
+      ? "Guardando el producto"
+      : "El producto todavía no se guardó";
+
   return (
-    <section aria-labelledby="new-product-title" className="space-y-6">
+    <section aria-labelledby="new-product-title" className="mx-auto max-w-2xl space-y-8 sm:py-4">
       <PageHeader
         title="Nuevo producto"
         titleId="new-product-title"
-        description=""
+        description="Cargá los datos y las variantes para sumarlo al catálogo."
         breadcrumb={breadcrumb}
       />
-      <div className="overflow-hidden rounded-2xl border bg-card text-card-foreground">
+      <div data-slot="product-form" className="space-y-8">
         <Stepper
           inset
           step={step}
           totalSteps={3}
           title={stepMeta.title}
           description={stepMeta.description}
-          className="p-4 sm:p-6"
         />
-        <div className="border-t border-border p-4 sm:p-6">
+        <div className="space-y-8">
           {step === 1 ? (
             <>
               <form
@@ -259,7 +260,7 @@ export function CatalogProductCreate() {
                 onSubmit={(event: FormEvent<HTMLFormElement>) => event.preventDefault()}
               >
                 <div className="space-y-2">
-                  <label htmlFor="product-name" className="text-sm font-medium">
+                  <label htmlFor="product-name" className={FIELD_LABEL_CLASS}>
                     Nombre
                   </label>
                   <input
@@ -277,7 +278,8 @@ export function CatalogProductCreate() {
                         setErrors({});
                       }
                     }}
-                    className="h-11 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
+                    placeholder="Ej.: Globo metálico"
+                    className={FIELD_INPUT_CLASS}
                   />
                   {errors.name ? (
                     <p id="product-name-error" role="alert" className="text-sm text-destructive">
@@ -286,7 +288,7 @@ export function CatalogProductCreate() {
                   ) : null}
                 </div>
               </form>
-              <div className="mt-8 flex flex-wrap justify-end gap-2">
+              <FormActionBar message={saveMessage}>
                 <Button
                   type="button"
                   variant="outline"
@@ -304,7 +306,7 @@ export function CatalogProductCreate() {
                 >
                   Siguiente
                 </Button>
-              </div>
+              </FormActionBar>
             </>
           ) : null}
 
@@ -342,6 +344,7 @@ export function CatalogProductCreate() {
                   />
                 ) : null}
                 <DataTable
+                  variant="framed"
                   label="Variantes del producto"
                   className="min-w-xl"
                   columns={[
@@ -396,7 +399,7 @@ export function CatalogProductCreate() {
                   )}
                 </DataTable>
               </div>
-              <div className="mt-8 flex flex-wrap justify-end gap-2">
+              <FormActionBar message={saveMessage}>
                 <Button
                   type="button"
                   variant="outline"
@@ -414,7 +417,7 @@ export function CatalogProductCreate() {
                 >
                   Siguiente
                 </Button>
-              </div>
+              </FormActionBar>
             </>
           ) : null}
 
@@ -430,6 +433,7 @@ export function CatalogProductCreate() {
                 <div className="space-y-3">
                   <h2 className="font-semibold">Variantes</h2>
                   <DataTable
+                    variant="framed"
                     label="Vista previa del producto"
                     className="min-w-xl"
                     columns={[{ label: "Variante" }, { label: "Talla" }]}
@@ -461,7 +465,7 @@ export function CatalogProductCreate() {
                   </DataTable>
                 </div>
               </div>
-              <div className="mt-8 flex flex-wrap justify-end gap-2">
+              <FormActionBar message={saveMessage}>
                 <Button
                   type="button"
                   variant="outline"
@@ -479,7 +483,7 @@ export function CatalogProductCreate() {
                 >
                   {submitting ? "Guardando…" : "Guardar"}
                 </Button>
-              </div>
+              </FormActionBar>
             </>
           ) : null}
         </div>

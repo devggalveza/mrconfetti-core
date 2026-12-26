@@ -2,7 +2,7 @@
 name: MrConfetti Manager
 description: Herramienta interna clara y directa para responder a clientes con stock confiable.
 colors:
-  background: "#f5f5f6"
+  background: "#ffffff"
   foreground: "#18181b"
   card: "#ffffff"
   primary: "#5a2bd6"
@@ -21,7 +21,18 @@ colors:
   danger: "#b3142a"
   danger-soft: "#ffecee"
   danger-solid: "#f0202e"
-  sidebar-foreground: "#55555e"
+  sidebar: "#ffffff"
+  sidebar-foreground: "#526071"
+  sidebar-hover: "#eff2f5"
+  sidebar-active: "#e8ecf0"
+  sidebar-active-foreground: "#1c2637"
+  sidebar-border: "#e1e7ee"
+  sidebar-dark: "#121215"
+  sidebar-foreground-dark: "#a3adb9"
+  sidebar-hover-dark: "#262b33"
+  sidebar-active-dark: "#31363f"
+  sidebar-active-foreground-dark: "#f1f4f8"
+  sidebar-border-dark: "#2c323b"
   background-dark: "#121215"
   foreground-dark: "#f4f4f6"
   card-dark: "#1b1b20"
@@ -143,7 +154,7 @@ components:
 
 El Manager se siente como un mostrador bien atendido: lo que se pide está a mano, cada cosa tiene un lugar fijo y nada estorba mientras se responde a un cliente. La superficie es neutra y tranquila para que resalten los nombres, las cantidades y la acción siguiente.
 
-El sistema es deliberadamente familiar. Usa controles estándar, una sola familia tipográfica y tarjetas blancas sobre un gris muy claro. El color aparece cuando informa: violeta para actuar o elegir, verde y rojo para disponibilidad y resultados.
+El sistema es deliberadamente familiar. Usa controles estándar, una sola familia tipográfica y superficies blancas continuas separadas por líneas finas. El color aparece cuando informa: violeta para actuar o elegir, verde y rojo para disponibilidad y resultados.
 
 No debe parecer la tienda ni algo festivo: no lleva confeti, colores de globos ni ilustraciones de fiesta. Tampoco debe parecer un ERP denso y gris, con barras repletas, letra diminuta y todo a la vez.
 
@@ -161,13 +172,14 @@ Una base de grises apenas fríos con un violeta de acción y dos colores semánt
 
 ### Primary
 
-- **Violeta de acción** (#5a2bd6; oscuro #7350e8): botón principal, opción de tema elegida, casillas marcadas e ícono de marca. El texto encima siempre es blanco.
+- **Violeta de acción** (#5a2bd6; oscuro #7350e8): botón principal, casillas e interruptores marcados e ícono de marca. El texto encima siempre es blanco.
 - **Violeta de foco** (#7a55e6; oscuro #9d84f2): borde y anillo del elemento enfocado.
 - **Violeta suave** (#efecfb con texto #3f1da0; oscuro #2c2545 con texto #d9cffc): variante secundaria del botón.
 
 ### Neutral
 
-- **Gris mostrador** (#f5f5f6; oscuro #121215): fondo de la aplicación, la barra lateral y la superior.
+- **Fondo blanco** (#ffffff; oscuro #121215): barra lateral, barra superior y contenido comparten la misma superficie.
+- **Barra lateral** (#ffffff; oscuro #121215): misma superficie que el contenido, separada por un borde #e1e7ee (oscuro #2c323b), hover #eff2f5 (oscuro #262b33), activo #e8ecf0 (oscuro #31363f) y tinta plena #1c2637 (oscuro #f1f4f8).
 - **Superficie** (#ffffff; oscuro #1b1b20): tarjetas, campos y botones con borde.
 - **Tinta** (#18181b; oscuro #f4f4f6): títulos, nombres y la cantidad que decide.
 - **Tinta secundaria** (#62626b; oscuro #a6a6b0): metadatos, ayudas y celdas comunes.
@@ -208,26 +220,27 @@ Una sola familia neutra y legible. La jerarquía sale del peso, el color y la po
 
 ## Layout
 
-La aplicación usa una barra lateral fija de 240px desde 1024px de ancho. Por debajo, la navegación pasa a un panel lateral de 288px, con un máximo del 85 % de la pantalla, que se abre desde la barra superior. Esa barra mide 64px y permanece visible.
+La aplicación usa una barra lateral fija de 240px desde 1024px de ancho. Por debajo, la navegación pasa a un panel lateral de 288px, con un máximo del 85 % de la pantalla, que se abre desde la barra superior. Esa barra mide 48px, permanece visible y muestra la ruta de navegación: icono de sección, separador «/» y nombre actual truncado en una línea; los niveles anteriores suman un fondo gris al pasar el cursor.
 
 El contenido se centra con un ancho máximo de 1280px. Los márgenes laterales son de 16px, y de 24px desde 640px. Las pantallas separan sus bloques con 24px; dentro de una tarjeta se usan 16px, y entre etiqueta y campo, 8px.
 
-Los listados siguen un orden constante: título, resumen si corresponde, filtros, tabla y «Cargar más». Los formularios usan una columna en teléfono y dos desde 640px. Las tablas conservan sus columnas y se desplazan horizontalmente dentro de una región enfocable; la de inventario tiene un ancho mínimo de 896px.
+Los listados siguen un orden constante: título, resumen si corresponde, filtros, tabla y «Cargar más». Los formularios usan una columna en teléfono y dos desde 640px. Los de catálogo se centran en una columna de 672px (alta) u 896px (detalle), sin tarjeta, con secciones de título y descripción separadas por líneas. Las tablas conservan sus columnas y se desplazan horizontalmente dentro de una región enfocable; la de inventario tiene un ancho mínimo de 896px.
 
 ## Elevation & Depth
 
-El sistema es plano. La profundidad se construye con tono: superficie blanca sobre fondo gris, borde de 1px y encabezados de tabla en gris de apoyo.
+El sistema es plano. La profundidad se construye con tono: fondo blanco continuo, borde de 1px y gris de apoyo para hover y selección.
 
 ### Shadow Vocabulary
 
-- **Marca de lugar** (`box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05)`): solo la sección activa de la barra lateral.
 - **Tarjeta aislada** (`box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)`): solo pantallas sin navegación, como acceso, invitación y errores de acceso.
+- **Modal** (`shadow-lg`): ventanas sobre el velo negro al 50 %.
+- **Barra de acciones flotante** (`shadow-md`): solo `FormActionBar`, que queda fija al pie mientras se completa el alta de producto.
 
-El menú móvil se separa del contenido con un velo negro al 50 %, sin sombra.
+La barra lateral y sus estados no usan sombra: la opción activa se distingue solo por el fondo gris y el peso del texto. El menú móvil se separa del contenido con un velo negro al 50 %, sin sombra.
 
 ### Named Rules
 
-**Regla de la superficie plana.** Dentro de la aplicación, una tarjeta se distingue por borde y tono, nunca por sombra.
+**Regla de la superficie plana.** Dentro de la aplicación, una tarjeta se distingue por borde, nunca por sombra. La única excepción es la barra de acciones flotante.
 
 ## Shapes
 
@@ -276,17 +289,27 @@ Planas, con borde de 1px y esquinas de 14px.
 
 La pieza central para comparar productos, clientes y cantidades.
 
-- **Encabezado:** franja gris con esquinas de 10px y texto de 12px.
+- **Enmarcada (catálogo):** borde de 1px con esquinas de 14px, encabezado blanco con texto secundario de 12px, hover gris por fila y paginación dentro del marco.
+- **Simple (inventario y clientes):** encabezado en franja gris con esquinas de 10px y texto de 12px.
 - **Filas:** separadas por líneas finas, sin bandas alternas. Empiezan con un ícono, el nombre enlazado y sus metadatos.
 - **Énfasis:** el nombre y la cantidad disponible usan tinta plena; el resto, tinta secundaria.
 
 ### Navigation
 
-Vertical, estable y limitada a lo que la persona puede usar.
+Vertical, estable, compacta y limitada a lo que la persona puede usar.
 
-- **Reposo:** ícono de 18px y texto secundario en una fila de 40px.
-- **Activa:** superficie blanca, tinta plena y sombra mínima. No usa violeta.
-- **Perfil y cierre de sesión:** al pie de la barra.
+- **Superficie:** barra lateral blanca (#ffffff; oscuro #121215) con borde de 1px y relleno horizontal de 10px.
+- **Filas:** 36px de alto, 10px de relleno horizontal, ícono de 16px y texto de 14px con peso 500; separación de 2px entre opciones y 10px entre ícono y texto.
+- **Reposo:** texto gris frío (#526071; oscuro #a3adb9) sobre el fondo de la barra.
+- **Hover:** fondo apenas más claro (#eff2f5; oscuro #262b33) con tinta plena (#1c2637; oscuro #f1f4f8) en texto e íconos, sin sombra.
+- **Activa:** fondo gris (#e8ecf0; oscuro #31363f) con tinta plena y peso 600; conserva el mismo fondo al pasar el cursor. No usa violeta ni sombra.
+- **Marca:** logo de 24px con esquinas de 5px, nombre «MrConfetti» de 16px con peso 500 y 10px de separación; la cabecera suma 20px de relleno superior y 28px antes de la primera etiqueta de navegación, alineada a la izquierda con las filas.
+- **Cuenta al pie:** una sola fila compacta de 36px, superficie blanca (#ffffff; oscuro #1c2128) con borde #e1e7ee (oscuro #2c323b) y esquinas de 10px; avatar circular de 20px con iniciales sobre el color primario (#5a2bd6; oscuro #7350e8), nombre visible truncado —«Mi perfil» si no hay nombre de sesión— y puntos verticales de 16px.
+- **Popover de cuenta:** anclado arriba del botón con 240px de ancho, superficie de tarjeta con borde y título accesible «Opciones de cuenta»; contiene el enlace «Mi perfil» con sus roles y estado activo, y «Cerrar sesión». Se abre con clic o teclado, se cierra con Escape devolviendo el foco al botón y se mantiene utilizable dentro del diálogo móvil.
+- **Vista previa de desarrollo:** con `import.meta.env.DEV` la navegación se agrupa en Productos, Comercial, Abastecimiento y Administración; los enlaces reales se filtran por capacidades y se acompañan de filas deshabilitadas de vista previa (Precios, Cotizaciones, Pedidos, Ventas, Compras, Proveedores, Personal, Reportes y Configuración) con íconos Lucide, sin rutas ni interacción. En producción se mantiene el grupo único «Menú principal» y, sin capacidades, no se muestra la navegación.
+- **Grupos (desarrollo):** encabezados de 12px en tinta secundaria con 10px de relleno horizontal, separados 16px entre grupos y 2px entre filas.
+- **Desplazamiento:** el cuerpo central de la navegación se desplaza verticalmente cuando el menú es largo; el encabezado y el botón de cuenta al pie permanecen accesibles en pantallas bajas.
+- **Plegado y móvil:** en escritorio se oculta con transición de 320ms y foco transferido, con el botón alineado a la fila de marca; en móvil se abre como diálogo lateral de 288px y el cierre queda alineado con la misma fila. El movimiento reducido desactiva las transiciones.
 
 ### Feedback
 
@@ -295,7 +318,16 @@ Los mensajes aparecen donde ocurrió el problema y ofrecen una salida.
 - **Error recuperable:** velo rojo con borde y botón «Reintentar».
 - **Resultado incierto:** dice que no se pudo confirmar y cómo verificarlo antes de repetir.
 - **Vacío:** borde discontinuo y texto centrado que distingue «todavía no hay datos» de «no hay coincidencias».
-- **Confirmación:** se abre en el mismo lugar, con la pregunta y sus dos opciones, sin ventana modal.
+- **Confirmación:** en catálogo se abre en un modal de 448px con la pregunta, su consecuencia y sus dos opciones; en clientes se mantiene en el mismo lugar.
+
+### Modals
+
+En el detalle de catálogo la pantalla se lee y los cambios se hacen en modales.
+
+- **Forma:** 512px como máximo, esquinas de 18px, título, descripción con el elemento que se edita y acciones a la derecha.
+- **Cierre:** con «Cancelar», la equis o Escape; el foco vuelve al botón de origen. Un clic fuera no descarta lo escrito y durante el envío no se puede cerrar.
+- **Errores:** se muestran dentro del modal, que solo se cierra solo cuando el cambio se guardó.
+- **Botones de origen:** la acción frecuente lleva texto; editar y archivar dentro de una tarjeta usan ícono con nombre accesible y ayuda al pasar el cursor.
 
 ## Do's and Don'ts
 

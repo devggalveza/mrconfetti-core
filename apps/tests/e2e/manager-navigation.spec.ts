@@ -281,7 +281,7 @@ test("keeps long dynamic names contained in the page title and breadcrumb", asyn
   expect(fits).toEqual({ title: true, current: true });
 });
 
-test("highlights the selected sidebar item with primary colors in both themes", async ({ page }) => {
+test("highlights the selected sidebar item with neutral colors in both themes", async ({ page }) => {
   await openCatalogApi(page, {
     profile: ADMIN,
     products: createSeedCatalog(),
@@ -294,19 +294,20 @@ test("highlights the selected sidebar item with primary colors in both themes", 
   const nav = page.getByRole("navigation", MAIN_NAV);
   const catalogLink = nav.getByRole("link", { name: "Catálogo" });
   await expect(catalogLink).toHaveAttribute("aria-current", "page");
-  await expect(catalogLink).toHaveCSS("background-color", "rgb(90, 43, 214)");
-  await expect(catalogLink).toHaveCSS("color", "rgb(255, 255, 255)");
-  await expect(catalogLink.locator("svg").first()).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(catalogLink).toHaveCSS("background-color", "rgb(232, 236, 240)");
+  await expect(catalogLink).toHaveCSS("color", "rgb(28, 38, 55)");
+  await expect(catalogLink.locator("svg").first()).toHaveCSS("color", "rgb(28, 38, 55)");
 
   await page.goto("/perfil");
   await expect(page.getByRole("heading", { level: 1, name: "Mi perfil" })).toBeVisible();
   await page.mouse.move(0, 0);
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   const profileLink = page.getByRole("link", { name: /^Mi perfil/ });
   await expect(profileLink).toHaveAttribute("aria-current", "page");
-  await expect(profileLink).toHaveCSS("background-color", "rgb(90, 43, 214)");
-  await expect(profileLink).toHaveCSS("color", "rgb(255, 255, 255)");
-  await expect(profileLink.locator("svg").first()).toHaveCSS("color", "rgb(255, 255, 255)");
-  await expect(profileLink.getByText("Administración")).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(profileLink).toHaveCSS("background-color", "rgb(232, 236, 240)");
+  await expect(profileLink).toHaveCSS("color", "rgb(28, 38, 55)");
+  await expect(profileLink.locator("svg").first()).toHaveCSS("color", "rgb(28, 38, 55)");
+  await expect(profileLink.getByText("Administración")).toHaveCSS("color", "rgb(28, 38, 55)");
 
   await page.evaluate(() => localStorage.setItem("theme", "dark"));
   await page.goto("/catalogo/product-1");
@@ -315,20 +316,21 @@ test("highlights the selected sidebar item with primary colors in both themes", 
   await page.mouse.move(0, 0);
   const darkCatalog = page.getByRole("navigation", MAIN_NAV).getByRole("link", { name: "Catálogo" });
   await expect(darkCatalog).toHaveAttribute("aria-current", "page");
-  await expect(darkCatalog).toHaveCSS("background-color", "rgb(115, 80, 232)");
-  await expect(darkCatalog).toHaveCSS("color", "rgb(255, 255, 255)");
-  await expect(darkCatalog.locator("svg").first()).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(darkCatalog).toHaveCSS("background-color", "rgb(49, 54, 63)");
+  await expect(darkCatalog).toHaveCSS("color", "rgb(241, 244, 248)");
+  await expect(darkCatalog.locator("svg").first()).toHaveCSS("color", "rgb(241, 244, 248)");
 
   await page.goto("/perfil");
   await expect(page.getByRole("heading", { level: 1, name: "Mi perfil" })).toBeVisible();
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
   await page.mouse.move(0, 0);
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   const darkProfile = page.getByRole("link", { name: /^Mi perfil/ });
   await expect(darkProfile).toHaveAttribute("aria-current", "page");
-  await expect(darkProfile).toHaveCSS("background-color", "rgb(115, 80, 232)");
-  await expect(darkProfile).toHaveCSS("color", "rgb(255, 255, 255)");
-  await expect(darkProfile.locator("svg").first()).toHaveCSS("color", "rgb(255, 255, 255)");
-  await expect(darkProfile.getByText("Administración")).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(darkProfile).toHaveCSS("background-color", "rgb(49, 54, 63)");
+  await expect(darkProfile).toHaveCSS("color", "rgb(241, 244, 248)");
+  await expect(darkProfile.locator("svg").first()).toHaveCSS("color", "rgb(241, 244, 248)");
+  await expect(darkProfile.getByText("Administración")).toHaveCSS("color", "rgb(241, 244, 248)");
 });
 
 async function expectFullWidthContent(page: import("@playwright/test").Page, path: string, title: string) {
@@ -369,23 +371,75 @@ test("keeps every authenticated page at the full width of one shared container",
   await expectFullWidthContent(page, "/", "MrConfetti Manager");
   await expectFullWidthContent(page, "/perfil", "Mi perfil");
   await expectFullWidthContent(page, "/catalogo", "Catálogo");
-  await expectFullWidthContent(page, "/catalogo/nuevo", "Nuevo producto");
 });
 
-test("gives every sidebar button the same wider horizontal padding", async ({ page }) => {
+test("centers the catalog forms in a readable column", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await openCatalogApi(page, { profile: ADMIN, products: createSeedCatalog() });
+  for (const [path, title, width] of [
+    ["/catalogo/nuevo", "Nuevo producto", 672],
+    ["/catalogo/product-1", "Globo metálico", 896],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    const container = (await page.locator('[data-slot="page-container"]').boundingBox())!;
+    const content = (await page.locator('[data-slot="page-container"] > section').boundingBox())!;
+    expect(content.width).toBeCloseTo(width, 0);
+    expect(content.x + content.width / 2).toBeCloseTo(container.x + container.width / 2, 0);
+  }
+});
+
+test("shows the breadcrumb only in the navbar over one shared white surface", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await openCatalogApi(page, { profile: ADMIN, products: createSeedCatalog() });
+  await page.goto("/catalogo");
+  const navbar = page.getByRole("banner");
+  await expect(navbar.getByRole("navigation", BREADCRUMB)).toBeVisible();
+  await expect(page.locator('[data-slot="page-container"]').getByRole("navigation", BREADCRUMB)).toHaveCount(0);
+  for (const surface of [
+    navbar,
+    page.locator("#manager-sidebar > div"),
+    page.locator(".manager-sidebar-layout"),
+  ]) {
+    await expect(surface).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  }
+  await navbar.getByRole("link", { name: "Inicio" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("heading", { level: 1, name: "MrConfetti Manager" })).toBeVisible();
+  await expect(navbar.locator('[aria-current="page"]')).toHaveText("Inicio");
+});
+
+test("keeps the catalog pagination inside the framed table", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN, products: createSeedCatalog() });
+  await page.goto("/catalogo");
+  const frame = page.locator('[data-slot="framed-table"]');
+  await expect(frame.getByRole("table")).toBeVisible();
+  await expect(frame.getByRole("navigation", { name: "Paginación del catálogo" })).toBeVisible();
+});
+
+test("gives every sidebar button the same compact horizontal padding", async ({ page }) => {
   await openCatalogApi(page, { profile: ADMIN, products: createSeedCatalog() });
   await page.goto("/catalogo");
 
   const sidebar = page.locator("#manager-sidebar");
+  const account = sidebar.getByRole("button", { name: "Opciones de cuenta: Mi perfil" });
   const items = [
     sidebar.getByRole("link", { name: "Catálogo" }),
     sidebar.getByRole("link", { name: "Inventario" }),
     sidebar.getByRole("link", { name: "Clientes" }),
-    sidebar.getByRole("button", { name: "Cerrar sesión" }),
-    sidebar.getByRole("link", { name: /^Mi perfil/ }),
+    account,
   ];
   for (const item of items) {
-    await expect(item).toHaveCSS("padding-left", "16px");
-    await expect(item).toHaveCSS("padding-right", "16px");
+    await expect(item).toHaveCSS("padding-left", "10px");
+    await expect(item).toHaveCSS("padding-right", "10px");
+  }
+  await account.click();
+  const dialog = page.getByRole("dialog", { name: "Opciones de cuenta" });
+  for (const item of [
+    dialog.getByRole("button", { name: "Cerrar sesión" }),
+    dialog.getByRole("link", { name: /^Mi perfil/ }),
+  ]) {
+    await expect(item).toHaveCSS("padding-left", "10px");
+    await expect(item).toHaveCSS("padding-right", "10px");
   }
 });

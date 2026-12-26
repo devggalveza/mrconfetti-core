@@ -39,13 +39,19 @@ async function expectVerticalField(scope: Locator, label: string) {
   return controlBox!;
 }
 
-async function expectVerticalFields(scope: Locator, labels: string[]) {
+async function expectFieldGrid(scope: Locator, labels: string[]) {
   const controls = [];
   for (const label of labels) {
     controls.push(await expectVerticalField(scope, label));
   }
-  for (let index = 1; index < controls.length; index += 1) {
-    expect(controls[index]!.y).toBeGreaterThan(controls[index - 1]!.y);
+  for (let index = 0; index < controls.length; index += 1) {
+    const rowStart = controls[index - (index % 2)]!;
+    expect(controls[index]!.y).toBeCloseTo(rowStart.y, 0);
+    if (index % 2 === 1) {
+      expect(controls[index]!.x).toBeGreaterThan(rowStart.x + rowStart.width);
+    } else if (index >= 2) {
+      expect(controls[index]!.y).toBeGreaterThan(controls[index - 2]!.y);
+    }
   }
 }
 
@@ -62,7 +68,7 @@ async function openStepsToPreview(page: Page, name: string) {
   await page.getByRole("button", { name: "Siguiente" }).click();
 }
 
-test("renders a single bordered panel with an inset three-step stepper, vertical name field and right-aligned actions", async ({
+test("renders a centered three-step form with a vertical name field and a floating action bar", async ({
   page,
 }) => {
   const api = await openCatalogApi(page, { profile: ADMIN });
@@ -86,22 +92,22 @@ test("renders a single bordered panel with an inset three-step stepper, vertical
   await expect(page.getByText("01/03")).toBeVisible();
   await expect(page.getByText("Información principal del producto")).toBeVisible();
 
-  const stepPanel = progress.locator("xpath=ancestor::div[contains(@class,'rounded-2xl')]");
-  await expect(stepPanel).toBeVisible();
+  const actionBar = page.locator('[data-slot="form-action-bar"]');
+  await expect(actionBar).toContainText("El producto todavía no se guardó");
 
   const form = page.getByRole("form", { name: "Datos del producto" });
-  await expectVerticalFields(form, ["Nombre"]);
+  await expectFieldGrid(form, ["Nombre"]);
   await expect(page.getByRole("button", { name: "Crear producto" })).toHaveCount(0);
 
   const cancel = await page.getByRole("button", { name: "Cancelar" }).boundingBox();
   const next = await page.getByRole("button", { name: "Siguiente" }).boundingBox();
-  const panel = await stepPanel.boundingBox();
+  const panel = await actionBar.boundingBox();
   expect(cancel).not.toBeNull();
   expect(next).not.toBeNull();
   expect(panel).not.toBeNull();
   expect(next!.x).toBeGreaterThan(cancel!.x);
   expect(Math.abs(next!.y - cancel!.y)).toBeLessThan(2);
-  expect(panel!.x + panel!.width - (next!.x + next!.width)).toBeLessThan(80);
+  expect(panel!.x + panel!.width - (next!.x + next!.width)).toBeLessThan(20);
 
   const nameInput = page.getByLabel("Nombre");
   await nameInput.focus();
@@ -152,7 +158,7 @@ test("builds variants in a table draft, edits, removes and preserves them across
 
   await page.getByRole("button", { name: "Nuevo" }).click();
   const addVariant = page.getByRole("form", { name: "Agregar variante" });
-  await expectVerticalFields(addVariant, ["Talla", "Color", "Diseño", "Material"]);
+  await expectFieldGrid(addVariant, ["Talla", "Color", "Diseño", "Material"]);
   await addVariant.getByLabel("Talla").fill("M");
   await addVariant.getByLabel("Color").fill("Verde");
   await addVariant.getByLabel("Diseño").fill("Estrellas");
@@ -185,7 +191,7 @@ test("builds variants in a table draft, edits, removes and preserves them across
 
   await firstRow.getByRole("button", { name: "Editar" }).click();
   const editVariant = page.getByRole("form", { name: "Editar variante" });
-  await expectVerticalFields(editVariant, ["Talla", "Color", "Diseño", "Material"]);
+  await expectFieldGrid(editVariant, ["Talla", "Color", "Diseño", "Material"]);
   await expect(editVariant.getByLabel("Material")).toHaveValue("Algodón");
   await editVariant.getByLabel("Color").fill("Azul");
   await editVariant.getByRole("button", { name: "Guardar variante" }).click();
@@ -236,12 +242,12 @@ test("builds variants in a table draft, edits, removes and preserves them across
   await expect(page.getByRole("heading", { level: 1, name: "Inflador" })).toBeVisible();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   const detailVariants = page.getByRole("region", { name: "Variantes del producto" });
-  const detailRow = detailVariants.getByRole("row").filter({ hasText: "Color: Azul" });
+  const detailRow = detailVariants.getByRole("article").filter({ hasText: "Color: Azul" });
   await expect(detailRow).toBeVisible();
   await expect(detailRow.getByText("Talla: M")).toBeVisible();
   await expect(detailRow.getByRole("button", { name: "Editar variante" })).toBeVisible();
   await expect(
-    detailRow.getByRole("form", { name: /Agregar presentación para variante/ }),
+    detailRow.getByRole("button", { name: "Agregar presentación" }),
   ).toBeVisible();
 
   const posts = createPosts(await api.fetchLog());
@@ -419,7 +425,7 @@ test("guards the final save against duplicate submissions while pending", async 
   expect(createPosts(await api.fetchLog())).toHaveLength(1);
 });
 
-test("keeps variants and presentations in table rows with vertical forms and error recovery", async ({
+test("keeps variants and presentations in cards with two-column modal forms and error recovery", async ({
   page,
 }) => {
   await openCatalogApi(page, {
@@ -432,7 +438,7 @@ test("keeps variants and presentations in table rows with vertical forms and err
   await expect(page.getByRole("progressbar")).toHaveCount(0);
 
   const variants = page.getByRole("region", { name: "Variantes del producto" });
-  const seedRow = variants.getByRole("row").filter({ hasText: "Talla: #5" });
+  const seedRow = variants.getByRole("article").filter({ hasText: "Talla: #5" });
   await expect(seedRow).toBeVisible();
   const seedPresentation = seedRow
     .locator("li")
@@ -449,8 +455,9 @@ test("keeps variants and presentations in table rows with vertical forms and err
     seedPresentation.getByRole("button", { name: "Archivar presentación" }),
   ).toBeVisible();
 
-  const addVariant = page.getByRole("form", { name: "Agregar variante" });
-  await expectVerticalFields(addVariant, ["Talla", "Color", "Diseño", "Material"]);
+  await page.getByRole("button", { name: "Agregar variante" }).click();
+  const addVariant = page.getByRole("dialog").getByRole("form", { name: "Agregar variante" });
+  await expectFieldGrid(addVariant, ["Talla", "Color", "Diseño", "Material"]);
   await addVariant.getByLabel("Talla").fill("#5");
   await addVariant.getByLabel("Color").fill("Rojo");
   await addVariant.getByLabel("Diseño").fill("Liso");
@@ -461,7 +468,6 @@ test("keeps variants and presentations in table rows with vertical forms and err
       .getByRole("alert")
       .filter({ hasText: "Ya existe una variante con esa combinación para este producto." }),
   ).toBeVisible();
-  await expect(variants.locator("tbody tr")).toHaveCount(1);
 
   await addVariant.getByLabel("Color").fill("Azul");
   await addVariant.getByRole("button", { name: "Agregar variante" }).click();
@@ -475,19 +481,20 @@ test("keeps variants and presentations in table rows with vertical forms and err
   await addVariant.getByRole("button", { name: "Agregar variante" }).click();
 
   await expect(addVariant.getByRole("alert")).toHaveCount(0);
-  const newRow = variants.getByRole("row").filter({ hasText: "Color: Azul" });
+  const newRow = variants.getByRole("article").filter({ hasText: "Color: Azul" });
   await expect(newRow).toBeVisible();
-  await expect(variants.locator("tbody tr")).toHaveCount(2);
+  await expect(page.getByRole("article")).toHaveCount(2);
 
   await newRow.getByRole("button", { name: "Editar variante" }).click();
-  const editVariant = newRow.getByRole("form", { name: "Editar variante" });
-  await expectVerticalFields(editVariant, ["Talla", "Color", "Diseño", "Material"]);
+  const editVariant = page.getByRole("dialog").getByRole("form", { name: "Editar variante" });
+  await expectFieldGrid(editVariant, ["Talla", "Color", "Diseño", "Material"]);
   await editVariant.getByRole("button", { name: "Cancelar" }).click();
 
-  const addPresentation = newRow.getByRole("form", {
+  await newRow.getByRole("button", { name: "Agregar presentación" }).click();
+  const addPresentation = page.getByRole("dialog").getByRole("form", {
     name: /Agregar presentación para variante/,
   });
-  await expectVerticalFields(addPresentation, [
+  await expectFieldGrid(addPresentation, [
     "Tipo de presentación",
     "Unidades por presentación",
   ]);
@@ -513,16 +520,16 @@ test("keeps variants and presentations in table rows with vertical forms and err
   await expect(newPresentation).toBeVisible();
 
   await newPresentation.getByRole("button", { name: "Editar presentación" }).click();
-  const editPresentation = newPresentation.getByRole("form", { name: "Editar presentación" });
-  await expectVerticalFields(editPresentation, [
+  const editPresentation = page.getByRole("dialog").getByRole("form", { name: "Editar presentación" });
+  await expectFieldGrid(editPresentation, [
     "Tipo de presentación",
     "Unidades por presentación",
   ]);
   await editPresentation.getByRole("button", { name: "Cancelar" }).click();
 
   await newPresentation.getByRole("button", { name: "Editar precios" }).click();
-  const editPrices = newPresentation.getByRole("form", { name: "Editar precios" });
-  await expectVerticalFields(editPrices, ["Precio de venta (Q)", "Costo (Q)"]);
+  const editPrices = page.getByRole("dialog").getByRole("form", { name: "Editar precios" });
+  await expectFieldGrid(editPrices, ["Precio de venta (Q)", "Costo (Q)"]);
   await editPrices.getByRole("button", { name: "Cancelar" }).click();
 });
 
@@ -536,11 +543,11 @@ test("shows detail variants read-only for sales without costs, manage actions or
   await expect(page.getByRole("heading", { level: 1, name: "Globo metálico" })).toBeVisible();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   const variants = page.getByRole("region", { name: "Variantes del producto" });
-  const seedRow = variants.getByRole("row").filter({ hasText: "Talla: #5" });
+  const seedRow = variants.getByRole("article").filter({ hasText: "Talla: #5" });
   await expect(seedRow).toBeVisible();
   await expect(seedRow.getByText("Precio de venta: Q 5.00")).toBeVisible();
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
-  await expect(page.getByRole("form", { name: "Agregar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar producto" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
@@ -575,7 +582,7 @@ test("keeps archived variant and presentation states read-only with unarchive ac
   await page.goto("/catalogo/product-1");
 
   const variants = page.getByRole("region", { name: "Variantes del producto" });
-  const archivedVariant = variants.getByRole("row").filter({ hasText: "Color: Verde" });
+  const archivedVariant = variants.getByRole("article").filter({ hasText: "Color: Verde" });
   await expect(archivedVariant.getByText("Variante archivada")).toBeVisible();
   await expect(
     archivedVariant.getByRole("button", { name: "Desarchivar variante" }),
@@ -587,7 +594,7 @@ test("keeps archived variant and presentation states read-only with unarchive ac
     0,
   );
 
-  const activeVariant = variants.getByRole("row").filter({ hasText: "Color: Rojo" });
+  const activeVariant = variants.getByRole("article").filter({ hasText: "Color: Rojo" });
   const archivedPresentation = activeVariant
     .locator("li")
     .filter({ hasText: "Empaque cerrado · 100 unidades" });
@@ -619,12 +626,12 @@ test("keeps archived product detail read-only without a creation stepper", async
   await expect(page.getByText("Este producto está archivado y es de solo lectura.")).toBeVisible();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   const variants = page.getByRole("region", { name: "Variantes del producto" });
-  const seedRow = variants.getByRole("row").filter({ hasText: "Talla: #5" });
+  const seedRow = variants.getByRole("article").filter({ hasText: "Talla: #5" });
   await expect(seedRow.getByText("Variante archivada")).toBeVisible();
   await expect(seedRow.getByText("Presentación archivada")).toBeVisible();
   await expect(page.getByRole("button", { name: "Desarchivar producto" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Editar producto" })).toHaveCount(0);
-  await expect(page.getByRole("form", { name: "Agregar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Archivar variante" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Archivar presentación" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Agregar presentación" })).toHaveCount(0);
