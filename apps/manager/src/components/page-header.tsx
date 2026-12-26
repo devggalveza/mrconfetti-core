@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Breadcrumb, type BreadcrumbEntry } from "@/components/breadcrumb";
+import { BreadcrumbPlacement } from "@/components/breadcrumb-slot";
 import { cn } from "@/lib/utils";
 
 export function PageHeader({
@@ -30,7 +31,9 @@ export function PageHeader({
         className,
       )}
     >
-      <Breadcrumb items={breadcrumb} />
+      <BreadcrumbPlacement>
+        <Breadcrumb items={breadcrumb} />
+      </BreadcrumbPlacement>
       <div
         className={cn(
           "flex w-full min-w-0 flex-wrap items-start justify-between gap-3",

@@ -15,7 +15,7 @@ function Home() {
           title="MrConfetti Manager"
           titleId="manager-home-title"
           description="Elegí una sección del menú para gestionar la tienda."
-          breadcrumb={[{ label: "Inicio" }]}
+          breadcrumb={[{ label: "Inicio", to: "/" }]}
         />
       </section>
     </ManagerAuthenticated>

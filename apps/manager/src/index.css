@@ -14,9 +14,9 @@
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
     --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary-hover: var(--sidebar-primary-hover);
-    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-active-foreground: var(--sidebar-active-foreground);
+    --color-sidebar-active: var(--sidebar-active);
+    --color-sidebar-hover: var(--sidebar-hover);
     --color-sidebar-foreground: var(--sidebar-foreground);
     --color-sidebar: var(--sidebar);
     --color-chart-5: var(--chart-5);
@@ -58,7 +58,7 @@
 }
 
 :root {
-    --background: #f5f5f6;
+    --background: #ffffff;
     --foreground: #18181b;
     --card: #ffffff;
     --card-foreground: #18181b;
@@ -82,14 +82,14 @@
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
     --radius: 0.625rem;
-    --sidebar: #f5f5f6;
-    --sidebar-foreground: #55555e;
-    --sidebar-primary: #5a2bd6;
-    --sidebar-primary-hover: #6a47e2;
-    --sidebar-primary-foreground: #ffffff;
+    --sidebar: #ffffff;
+    --sidebar-foreground: #526071;
+    --sidebar-hover: #eff2f5;
+    --sidebar-active: #e8ecf0;
+    --sidebar-active-foreground: #1c2637;
     --sidebar-accent: #ffffff;
-    --sidebar-accent-foreground: #18181b;
-    --sidebar-border: #e6e6ea;
+    --sidebar-accent-foreground: #1c2637;
+    --sidebar-border: #e1e7ee;
     --sidebar-ring: #7a55e6;
     --success: #0b6b22;
     --success-soft: #e4fbe6;
@@ -124,13 +124,13 @@
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
     --sidebar: #121215;
-    --sidebar-foreground: #a6a6b0;
-    --sidebar-primary: #7350e8;
-    --sidebar-primary-hover: #7d5ceb;
-    --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: #26262d;
-    --sidebar-accent-foreground: #f4f4f6;
-    --sidebar-border: #2e2e36;
+    --sidebar-foreground: #a3adb9;
+    --sidebar-hover: #262b33;
+    --sidebar-active: #31363f;
+    --sidebar-active-foreground: #f1f4f8;
+    --sidebar-accent: #1c2128;
+    --sidebar-accent-foreground: #f1f4f8;
+    --sidebar-border: #2c323b;
     --sidebar-ring: #9d84f2;
     --success: #7be495;
     --success-soft: #143220;
@@ -176,21 +176,22 @@
 
 .manager-sidebar-item:not(:disabled):hover,
 .manager-sidebar-item[aria-current="page"] {
-  color: var(--sidebar-primary-foreground);
+  color: var(--sidebar-active-foreground);
 }
 
 .manager-sidebar-item:not(:disabled):hover:not([aria-current="page"]) {
-  background-color: var(--sidebar-primary-hover);
+  background-color: var(--sidebar-hover);
 }
 
 .manager-sidebar-item[aria-current="page"] {
-  background-color: var(--sidebar-primary);
-  color: var(--sidebar-primary-foreground);
+  background-color: var(--sidebar-active);
+  color: var(--sidebar-active-foreground);
+  font-weight: 600;
 }
 
 .manager-sidebar-item:not(:disabled):hover *,
 .manager-sidebar-item[aria-current="page"] * {
-  color: var(--sidebar-primary-foreground);
+  color: var(--sidebar-active-foreground);
 }
 
 .manager-sidebar-item:disabled {

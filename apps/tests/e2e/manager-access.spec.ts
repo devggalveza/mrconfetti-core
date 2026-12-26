@@ -341,6 +341,7 @@ test("logs in a verified active member and reaches the manager home", async ({ p
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   await expect(page.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
   expect(state.signedIn).toBe(true);
   expect(counts.signIn).toBe(1);
@@ -457,18 +458,20 @@ test("links to mi perfil from home and shows only the caller's own data and assi
   });
 
   await page.goto("/");
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   const profileLink = page.getByRole("link", { name: "Mi perfil" });
   await expect(profileLink).toHaveAttribute("href", "/perfil");
   await profileLink.click();
 
   await expect(page).toHaveURL(/\/perfil$/);
   await expect(page.getByRole("heading", { name: "Mi perfil" })).toBeVisible();
-  await expect(page.getByText("Persona")).toBeVisible();
+  await expect(page.getByText("Persona", { exact: true })).toBeVisible();
   await expect(page.getByText("member@example.test")).toBeVisible();
   const profile = page.getByRole("region", { name: "Mi perfil" });
   await expect(profile.getByText("Administración")).toBeVisible();
   await expect(profile.getByText("Atención y ventas")).toBeVisible();
   await expect(profile.getByText("Preparación y despacho")).toHaveCount(0);
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   await expect(page.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
   expect(counts.staffProfile).toBeGreaterThanOrEqual(2);
 });
@@ -516,6 +519,7 @@ test("ends the session with the logout button on the manager home", async ({ pag
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
 
   await expect(page).toHaveURL(/\/login$/);
@@ -672,6 +676,7 @@ test("treats a sign-out with a stalled response body as signed out", async ({ pa
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
 
   await expect(page).toHaveURL(/\/login$/, { timeout: 8_000 });
@@ -764,6 +769,7 @@ test("surfaces a failing sign-out on the manager home and stays on the page", as
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
 
   await expect(page.getByText("No pudimos cerrar la sesión. Intentá nuevamente.")).toBeVisible();
@@ -784,6 +790,7 @@ test("treats an unauthorized sign-out response as signed out and returns to logi
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "MrConfetti Manager" })).toBeVisible();
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
 
   await expect(page).toHaveURL(/\/login$/);

@@ -193,6 +193,7 @@ test("shows inventory navigation only for stock capabilities", async ({ page }) 
   const nav = page.getByRole("navigation", { name: "Navegación principal" });
   await expect(nav.getByRole("link", { name: "Catálogo" })).toHaveAttribute("href", "/catalogo");
   await expect(nav.getByRole("link", { name: "Inventario" })).toHaveAttribute("href", "/inventario");
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
   await expect(page.getByRole("link", { name: "Mi perfil" })).toHaveAttribute("href", "/perfil");
   await expect(page.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
 });
