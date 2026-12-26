@@ -10,6 +10,8 @@ import {
 } from "@/components/ui/field";
 import { FormModal, FormModalActions, ModalTrigger } from "@/components/ui/modal";
 import {
+  CATALOG_ATTRIBUTE_NOT_FOUND_COPY,
+  CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE,
   CATALOG_DUPLICATE_PRESENTATION_MESSAGE,
   CATALOG_DUPLICATE_VARIANT_MESSAGE,
   CATALOG_NEUTRAL_CONFLICT_MESSAGE,
@@ -25,6 +27,7 @@ import {
   type CatalogPackagingType,
   type CatalogPresentationResponse,
   type CatalogProductResponse,
+  type CatalogVariantAttribute,
   type CatalogVariantResponse,
 } from "@/lib/catalog-api";
 import { API_BASE } from "@/lib/server-api";
@@ -32,25 +35,12 @@ import { API_BASE } from "@/lib/server-api";
 const PRESENTATION_STOCK_MOVEMENTS_COPY =
   "La presentación ya tiene movimientos de stock; para cambiar el empaque o las unidades creá una nueva presentación.";
 
-type VariantValues = {
-  size: string;
-  color: string;
-  design: string;
-  material: string;
-};
+type VariantValues = Record<string, string>;
 
 function variantValues(variant: CatalogVariantResponse): VariantValues {
-  return {
-    size: variant.size ?? "",
-    color: variant.color ?? "",
-    design: variant.design ?? "",
-    material: variant.material ?? "",
-  };
-}
-
-function nullableAttribute(value: string): string | null {
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  return Object.fromEntries(
+    variant.attributes.map(({ attributeId, value }) => [attributeId, value]),
+  );
 }
 
 export function ProductNameForm({
@@ -186,11 +176,13 @@ export function ProductNameForm({
 
 export function VariantAttributesForm({
   variant,
+  variantAttributes,
   disabled,
   onChanged,
   onNotFound,
 }: {
   variant: CatalogVariantResponse;
+  variantAttributes: CatalogVariantAttribute[];
   disabled: boolean;
   onChanged: () => void;
   onNotFound: () => void;
@@ -213,21 +205,21 @@ export function VariantAttributesForm({
     setEditing(true);
   }
 
-  function updateField(field: keyof VariantValues, value: string) {
-    setValues((current) => ({ ...current, [field]: value }));
+  function updateField(attributeId: string, value: string) {
+    setValues((current) => ({ ...current, [attributeId]: value }));
     setFormError(null);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || submitting) {
+    if (locked || submitting || variantAttributes.length === 0) {
       return;
     }
     const parsed = UpdateCatalogVariantBodySchema.safeParse({
-      size: nullableAttribute(values.size),
-      color: nullableAttribute(values.color),
-      design: nullableAttribute(values.design),
-      material: nullableAttribute(values.material),
+      attributes: variantAttributes.map((attribute) => ({
+        attributeId: attribute.id,
+        value: (values[attribute.id] ?? "").trim() || null,
+      })),
     });
     if (!parsed.success) {
       setFormError("Revisá los datos de la variante.");
@@ -255,6 +247,10 @@ export function VariantAttributesForm({
       return;
     }
     if (result.failure.kind === "not-found") {
+      if (result.failure.message === CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE) {
+        setFormError(CATALOG_ATTRIBUTE_NOT_FOUND_COPY);
+        return;
+      }
       onNotFound();
       return;
     }
@@ -275,13 +271,6 @@ export function VariantAttributesForm({
     setFormError("No pudimos guardar la variante. Intentá nuevamente.");
   }
 
-  const fields: { key: keyof VariantValues; label: string }[] = [
-    { key: "size", label: "Talla" },
-    { key: "color", label: "Color" },
-    { key: "design", label: "Diseño" },
-    { key: "material", label: "Material" },
-  ];
-
   return (
     <>
       <ModalTrigger
@@ -294,39 +283,45 @@ export function VariantAttributesForm({
       <FormModal
         open={editing}
         title="Editar variante"
-        description="Dejá vacío lo que no corresponda."
+        description={
+          variantAttributes.length === 0
+            ? "Este producto no tiene atributos de variante definidos."
+            : "Dejá vacío lo que no corresponda."
+        }
         submitting={submitting}
         onClose={closeEditor}
       >
         <form aria-label="Editar variante" noValidate className="space-y-5" onSubmit={handleSubmit}>
           {formError ? <CatalogFormAlert message={formError} /> : null}
-          <div className={FIELD_GRID_CLASS}>
-            {fields.map(({ key, label }) => {
-              const inputId = `edit-variant-${variant.id}-${key}`;
-              return (
-                <div key={key} className="space-y-2">
-                  <label htmlFor={inputId} className={FIELD_LABEL_CLASS}>
-                    {label}
-                  </label>
-                  <input
-                    id={inputId}
-                    name={key}
-                    type="text"
-                    autoComplete="off"
-                    value={values[key]}
-                    disabled={locked}
-                    onChange={(event) => updateField(key, event.target.value)}
-                    className={FIELD_INPUT_CLASS}
-                  />
-                </div>
-              );
-            })}
-          </div>
+          {variantAttributes.length > 0 ? (
+            <div className={FIELD_GRID_CLASS}>
+              {variantAttributes.map((attribute) => {
+                const inputId = `edit-variant-${variant.id}-attribute-${attribute.id}`;
+                return (
+                  <div key={attribute.id} className="space-y-2">
+                    <label htmlFor={inputId} className={FIELD_LABEL_CLASS}>
+                      {attribute.name}
+                    </label>
+                    <input
+                      id={inputId}
+                      name={`attribute-${attribute.id}`}
+                      type="text"
+                      autoComplete="off"
+                      value={values[attribute.id] ?? ""}
+                      disabled={locked}
+                      onChange={(event) => updateField(attribute.id, event.target.value)}
+                      className={FIELD_INPUT_CLASS}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
           <FormModalActions
             submitLabel="Guardar variante"
             pendingLabel="Guardando…"
             submitting={submitting}
-            disabled={disabled}
+            disabled={disabled || variantAttributes.length === 0}
             onCancel={closeEditor}
           />
         </form>

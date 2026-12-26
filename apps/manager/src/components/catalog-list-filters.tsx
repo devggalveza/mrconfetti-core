@@ -32,14 +32,14 @@ export function CatalogListFilters({
     >
       <div className="relative w-full sm:w-72">
         <label htmlFor="catalog-search" className="sr-only">
-          Buscar nombre, color o tamaño
+          Buscar producto o atributo
         </label>
         <input
           id="catalog-search"
           name="query"
           type="search"
           autoComplete="off"
-          placeholder="Buscar nombre, color o tamaño"
+          placeholder="Buscar producto o atributo"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           className="h-9 w-full rounded-lg border border-input bg-card pr-3 pl-9 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"

@@ -1,10 +1,13 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
+  DraftVariantAttributesEditor,
+  type DraftVariantAttribute,
+} from "@/components/catalog-draft-attributes";
+import {
   DraftVariantEditor,
-  EMPTY_DRAFT_VARIANT,
-  compactDraftVariant,
-  draftVariantValues,
+  draftVariantBody,
+  draftVariantSummary,
   type DraftVariantValues,
 } from "@/components/catalog-draft-variant-editor";
 import {
@@ -19,13 +22,14 @@ import { Button } from "@/components/ui/button";
 import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS, FormActionBar } from "@/components/ui/field";
 import { Stepper } from "@/components/ui/stepper";
 import {
-  AddCatalogVariantBodySchema,
   CATALOG_DUPLICATE_VARIANT_MESSAGE,
   CATALOG_NEUTRAL_CONFLICT_MESSAGE,
   CreateCatalogProductBodySchema,
+  CreateCatalogProductVariantBodySchema,
+  catalogAttributeConflictCopy,
   createCatalogProduct,
-  type AddCatalogVariantBody,
   type CreateCatalogProductBody,
+  type CreateCatalogProductVariantBody,
 } from "@/lib/catalog-api";
 import { API_BASE } from "@/lib/server-api";
 
@@ -38,7 +42,7 @@ type FormErrors = {
 
 type DraftVariant = {
   id: string;
-  body: AddCatalogVariantBody;
+  values: DraftVariantValues;
 };
 
 type DraftEditorState = { mode: "add" } | { mode: "edit"; id: string };
@@ -50,26 +54,13 @@ const STEP_CONTENT = {
   },
   2: {
     title: "Variantes",
-    description: "Agregá las variantes que tendrá el producto.",
+    description: "Definí los atributos y las variantes que tendrá el producto.",
   },
   3: {
     title: "Vista previa",
     description: "Revisá el producto antes de guardarlo.",
   },
 } as const;
-
-function variantAttributes(body: AddCatalogVariantBody): string {
-  const attributes = [
-    body.color ? `Color: ${body.color}` : null,
-    body.design ? `Diseño: ${body.design}` : null,
-    body.material ? `Material: ${body.material}` : null,
-  ].filter((item): item is string => item !== null);
-  return attributes.length > 0 ? attributes.join(" · ") : "Sin color, diseño ni material";
-}
-
-function variantSize(body: AddCatalogVariantBody): string {
-  return body.size ?? "Sin talla";
-}
 
 function preventInputEnter(event: KeyboardEvent<HTMLElement>) {
   if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
@@ -83,6 +74,7 @@ export function CatalogProductCreate() {
   const canManage = profile.capabilities.includes("catalog:manage");
   const [step, setStep] = useState<Step>(1);
   const [name, setName] = useState("");
+  const [attributes, setAttributes] = useState<DraftVariantAttribute[]>([]);
   const [variants, setVariants] = useState<DraftVariant[]>([]);
   const [editor, setEditor] = useState<DraftEditorState | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -90,6 +82,7 @@ export function CatalogProductCreate() {
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const nextDraftIdRef = useRef(0);
+  const nextAttributeIdRef = useRef(0);
 
   const breadcrumb = [
     { label: "Inicio", to: "/" as const },
@@ -128,6 +121,34 @@ export function CatalogProductCreate() {
     setStep(2);
   }
 
+  function handleAddAttribute(attributeName: string) {
+    nextAttributeIdRef.current += 1;
+    setAttributes((current) => [
+      ...current,
+      { id: `draft-attribute-${nextAttributeIdRef.current}`, name: attributeName },
+    ]);
+  }
+
+  function handleRenameAttribute(id: string, attributeName: string) {
+    setAttributes((current) =>
+      current.map((attribute) =>
+        attribute.id === id ? { ...attribute, name: attributeName } : attribute,
+      ),
+    );
+  }
+
+  function handleRemoveAttribute(id: string) {
+    setAttributes((current) => current.filter((attribute) => attribute.id !== id));
+    setVariants((current) =>
+      current.map((variant) => ({
+        ...variant,
+        values: Object.fromEntries(
+          Object.entries(variant.values).filter(([attributeId]) => attributeId !== id),
+        ),
+      })),
+    );
+  }
+
   function openNewVariantEditor() {
     setErrors({});
     setEditor({ mode: "add" });
@@ -138,15 +159,18 @@ export function CatalogProductCreate() {
     setEditor({ mode: "edit", id });
   }
 
-  function handleAddVariant(body: AddCatalogVariantBody) {
+  function handleAddVariant(values: DraftVariantValues) {
     nextDraftIdRef.current += 1;
-    setVariants((current) => [...current, { id: `draft-variant-${nextDraftIdRef.current}`, body }]);
+    setVariants((current) => [
+      ...current,
+      { id: `draft-variant-${nextDraftIdRef.current}`, values },
+    ]);
     setEditor(null);
   }
 
-  function handleUpdateVariant(id: string, body: AddCatalogVariantBody) {
+  function handleUpdateVariant(id: string, values: DraftVariantValues) {
     setVariants((current) =>
-      current.map((variant) => (variant.id === id ? { ...variant, body } : variant)),
+      current.map((variant) => (variant.id === id ? { ...variant, values } : variant)),
     );
     setEditor(null);
   }
@@ -168,29 +192,38 @@ export function CatalogProductCreate() {
       setErrors({ name: "Ingresá un nombre para el producto." });
       return;
     }
-    const variantBodies: AddCatalogVariantBody[] = [];
+    const variantBodies: CreateCatalogProductVariantBody[] = [];
     for (const variant of variants) {
-      const parsedVariant = AddCatalogVariantBodySchema.safeParse(
-        compactDraftVariant(variant.body),
+      const parsedVariant = CreateCatalogProductVariantBodySchema.safeParse(
+        draftVariantBody(attributes, variant.values),
       );
       if (!parsedVariant.success) {
         setStep(2);
         setErrors({ form: "Revisá los datos de la variante." });
         return;
       }
-      variantBodies.push(compactDraftVariant(parsedVariant.data));
+      variantBodies.push(parsedVariant.data);
+    }
+    const bodyCandidate: CreateCatalogProductBody = {
+      name: parsedName.data.name,
+      ...(attributes.length > 0
+        ? { variantAttributes: attributes.map((attribute) => ({ name: attribute.name })) }
+        : {}),
+      ...(variantBodies.length > 0 ? { variants: variantBodies } : {}),
+    };
+    const parsedBody = CreateCatalogProductBodySchema.safeParse(bodyCandidate);
+    if (!parsedBody.success) {
+      setStep(2);
+      setErrors({ form: "Revisá los datos de la variante." });
+      return;
     }
     if (!API_BASE) {
       setErrors({ form: "No pudimos crear el producto. Intentá nuevamente." });
       return;
     }
-    const body: CreateCatalogProductBody =
-      variantBodies.length > 0
-        ? { name: parsedName.data.name, variants: variantBodies }
-        : { name: parsedName.data.name };
     submittingRef.current = true;
     setSubmitting(true);
-    const result = await createCatalogProduct(API_BASE, body);
+    const result = await createCatalogProduct(API_BASE, parsedBody.data);
     if (result.ok) {
       void navigate({ to: "/catalogo/$productId", params: { productId: result.data.id } });
       return;
@@ -214,7 +247,8 @@ export function CatalogProductCreate() {
         form:
           result.failure.message === CATALOG_DUPLICATE_VARIANT_MESSAGE
             ? "Ya existe una variante con esa combinación para este producto."
-            : CATALOG_NEUTRAL_CONFLICT_MESSAGE,
+            : (catalogAttributeConflictCopy(result.failure.message) ??
+              CATALOG_NEUTRAL_CONFLICT_MESSAGE),
       });
       return;
     }
@@ -224,8 +258,7 @@ export function CatalogProductCreate() {
   const stepMeta = STEP_CONTENT[step];
   const editingVariant =
     editor?.mode === "edit" ? (variants.find((variant) => variant.id === editor.id) ?? null) : null;
-  const editorInitialValues: DraftVariantValues =
-    editingVariant !== null ? draftVariantValues(editingVariant.body) : EMPTY_DRAFT_VARIANT;
+  const editorInitialValues: DraftVariantValues = editingVariant?.values ?? {};
 
   const saveMessage = uncertain
     ? "Guardado sin confirmar"
@@ -313,6 +346,13 @@ export function CatalogProductCreate() {
           {step === 2 ? (
             <>
               {errors.form ? <CatalogFormAlert message={errors.form} /> : null}
+              <DraftVariantAttributesEditor
+                attributes={attributes}
+                disabled={submitting}
+                onAdd={handleAddAttribute}
+                onRename={handleRenameAttribute}
+                onRemove={handleRemoveAttribute}
+              />
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="font-semibold">Variantes</h2>
@@ -329,7 +369,8 @@ export function CatalogProductCreate() {
                   <DraftVariantEditor
                     key="draft-variant-add"
                     mode="add"
-                    initialValues={EMPTY_DRAFT_VARIANT}
+                    attributes={attributes}
+                    initialValues={{}}
                     onSave={handleAddVariant}
                     onCancel={() => setEditor(null)}
                   />
@@ -338,8 +379,9 @@ export function CatalogProductCreate() {
                   <DraftVariantEditor
                     key={`draft-variant-edit-${editingVariant.id}`}
                     mode="edit"
+                    attributes={attributes}
                     initialValues={editorInitialValues}
-                    onSave={(body) => handleUpdateVariant(editingVariant.id, body)}
+                    onSave={(values) => handleUpdateVariant(editingVariant.id, values)}
                     onCancel={() => setEditor(null)}
                   />
                 ) : null}
@@ -347,16 +389,12 @@ export function CatalogProductCreate() {
                   variant="framed"
                   label="Variantes del producto"
                   className="min-w-xl"
-                  columns={[
-                    { label: "Variante" },
-                    { label: "Talla" },
-                    { label: "Acciones", align: "end" },
-                  ]}
+                  columns={[{ label: "Variante" }, { label: "Acciones", align: "end" }]}
                 >
                   {variants.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={3}
+                        colSpan={2}
                         className="px-3 py-6 text-left text-sm text-muted-foreground sm:text-center"
                       >
                         Sin variantes
@@ -369,11 +407,8 @@ export function CatalogProductCreate() {
                           scope="row"
                           className="px-3 py-3.5 text-left align-middle font-medium text-foreground"
                         >
-                          {variantAttributes(variant.body)}
+                          {draftVariantSummary(attributes, variant.values)}
                         </th>
-                        <DataTableCell className="align-middle">
-                          {variantSize(variant.body)}
-                        </DataTableCell>
                         <DataTableCell align="end" className="align-middle">
                           <div className="inline-flex flex-wrap justify-end gap-2">
                             <Button
@@ -430,18 +465,35 @@ export function CatalogProductCreate() {
                   <h2 className="text-sm font-medium text-muted-foreground">Nombre</h2>
                   <p className="font-medium break-words [overflow-wrap:anywhere]">{name}</p>
                 </div>
+                {attributes.length > 0 ? (
+                  <div className="space-y-2">
+                    <h2 className="text-sm font-medium text-muted-foreground">
+                      Atributos de variante
+                    </h2>
+                    <ul className="flex flex-wrap gap-2">
+                      {attributes.map((attribute) => (
+                        <li
+                          key={attribute.id}
+                          className="rounded-full border px-2.5 py-1 text-sm font-medium break-words"
+                        >
+                          {attribute.name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
                 <div className="space-y-3">
                   <h2 className="font-semibold">Variantes</h2>
                   <DataTable
                     variant="framed"
                     label="Vista previa del producto"
                     className="min-w-xl"
-                    columns={[{ label: "Variante" }, { label: "Talla" }]}
+                    columns={[{ label: "Variante" }]}
                   >
                     {variants.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={2}
+                          colSpan={1}
                           className="px-3 py-6 text-left text-sm text-muted-foreground sm:text-center"
                         >
                           Sin variantes
@@ -454,11 +506,8 @@ export function CatalogProductCreate() {
                             scope="row"
                             className="px-3 py-3.5 text-left align-middle font-medium text-foreground"
                           >
-                            {variantAttributes(variant.body)}
+                            {draftVariantSummary(attributes, variant.values)}
                           </th>
-                          <DataTableCell className="align-middle">
-                            {variantSize(variant.body)}
-                          </DataTableCell>
                         </tr>
                       ))
                     )}

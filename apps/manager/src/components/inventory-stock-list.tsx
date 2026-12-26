@@ -292,7 +292,7 @@ export function InventoryStockList({ search }: { search: InventorySearch }) {
         <ListFilters
           idPrefix="inventory"
           label="Filtrar inventario"
-          searchLabel="Buscar nombre, color o tamaño"
+          searchLabel="Buscar producto o atributo"
           archivedLabel="Mostrar archivados"
           query={inputs.query}
           includeArchived={inputs.includeArchived}
