@@ -21,6 +21,9 @@ export const catalogQueryKeys = {
       {
         query: query.length > 0 ? query : null,
         includeArchived: filters.includeArchived === true,
+        categoryId: filters.categoryId ?? null,
+        tagId: filters.tagId ?? null,
+        uncategorized: filters.uncategorized === true,
         limit: filters.limit ?? null,
         after: after.length > 0 ? after : null,
       },

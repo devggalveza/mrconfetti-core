@@ -6,6 +6,24 @@ export type MockProfile = {
   capabilities: string[];
 };
 
+export type MockTag = {
+  id: string;
+  name: string;
+  archivedAt?: number | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type MockCategory = {
+  id: string;
+  name: string;
+  parentId: string | null;
+  sortOrder: number;
+  archivedAt?: number | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
 type MockPresentation = {
   id: string;
   variantId: string;
@@ -43,6 +61,8 @@ export type MockProduct = {
   id: string;
   name: string;
   variantAttributes: MockVariantAttribute[];
+  categoryId?: string | null;
+  tagIds?: string[];
   archivedAt?: number | null;
   createdAt: number;
   updatedAt: number;
@@ -74,7 +94,13 @@ export type MockCatalogSequence = {
 export type MockCatalogOptions = {
   profile: MockProfile;
   products?: MockProduct[];
+  categories?: MockCategory[];
+  tags?: MockTag[];
   failures?: MockCatalogSequence;
+  classificationFailures?: {
+    categories?: MockCatalogFailure[];
+    tags?: MockCatalogFailure[];
+  };
   rejectProductName?: string;
   staffFailures?: number[];
   sessionGate?: Promise<void>;
@@ -102,6 +128,8 @@ export function createSeedCatalog(): MockProduct[] {
     {
       id: "product-1",
       name: "Globo metálico",
+      categoryId: null,
+      tagIds: [],
       variantAttributes: [
         { id: "attribute-1", name: "Talla" },
         { id: "attribute-2", name: "Color" },
@@ -260,11 +288,95 @@ function projectVariant(product: MockProduct, variant: MockVariant, includeCost:
   };
 }
 
-function projectProduct(product: MockProduct, includeCost: boolean) {
+function projectTagRef(tag: MockTag) {
+  return {
+    id: tag.id,
+    name: tag.name,
+    archivedAt: tag.archivedAt ?? null,
+  };
+}
+
+function projectCategoryRef(category: MockCategory, categories: MockCategory[]) {
+  const parent = category.parentId === null
+    ? null
+    : categories.find((item) => item.id === category.parentId) ?? null;
+  return {
+    ...projectTagRef(category),
+    parent: parent === null ? null : projectTagRef(parent),
+  };
+}
+
+function activeProductCountForCategory(
+  categoryId: string,
+  categories: MockCategory[],
+  products: MockProduct[],
+): number {
+  const descendantIds = new Set<string>([categoryId]);
+  for (const category of categories) {
+    if (category.parentId === categoryId) {
+      descendantIds.add(category.id);
+    }
+  }
+  return products.filter(
+    (product) =>
+      (product.archivedAt ?? null) === null &&
+      product.categoryId !== null &&
+      product.categoryId !== undefined &&
+      descendantIds.has(product.categoryId),
+  ).length;
+}
+
+function activeProductCountForTag(tagId: string, products: MockProduct[]): number {
+  return products.filter(
+    (product) =>
+      (product.archivedAt ?? null) === null && (product.tagIds ?? []).includes(tagId),
+  ).length;
+}
+
+function projectCategory(
+  category: MockCategory,
+  categories: MockCategory[],
+  products: MockProduct[],
+) {
+  return {
+    id: category.id,
+    name: category.name,
+    archivedAt: category.archivedAt ?? null,
+    parentId: category.parentId,
+    sortOrder: category.sortOrder,
+    productCount: activeProductCountForCategory(category.id, categories, products),
+  };
+}
+
+function projectTag(tag: MockTag, products: MockProduct[]) {
+  return {
+    ...projectTagRef(tag),
+    productCount: activeProductCountForTag(tag.id, products),
+  };
+}
+
+function projectProduct(
+  product: MockProduct,
+  includeCost: boolean,
+  categories: MockCategory[] = [],
+  tags: MockTag[] = [],
+) {
+  const category = product.categoryId === null || product.categoryId === undefined
+    ? null
+    : categories.find((item) => item.id === product.categoryId);
+  const projectedCategory = category === undefined || category === null
+    ? null
+    : projectCategoryRef(category, categories);
+  const projectedTags = (product.tagIds ?? []).flatMap((tagId) => {
+    const tag = tags.find((item) => item.id === tagId);
+    return tag === undefined ? [] : [projectTagRef(tag)];
+  });
   return {
     id: product.id,
     name: product.name,
     variantAttributes: product.variantAttributes.map(({ id, name }) => ({ id, name })),
+    category: projectedCategory,
+    tags: projectedTags,
     archivedAt: product.archivedAt ?? null,
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
@@ -276,8 +388,10 @@ function projectProductForListing(
   product: MockProduct,
   includeCost: boolean,
   includeArchived: boolean,
+  categories: MockCategory[],
+  tags: MockTag[],
 ) {
-  const projected = projectProduct(product, includeCost);
+  const projected = projectProduct(product, includeCost, categories, tags);
   if (includeArchived) {
     return projected;
   }
@@ -340,6 +454,12 @@ async function fulfillFailure(route: Route, failure: Exclude<MockCatalogFailure,
 
 export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
   const products = options.products ?? createSeedCatalog();
+  const categories = options.categories ?? [];
+  const tags = options.tags ?? [];
+  const classificationFailures = {
+    categories: [...(options.classificationFailures?.categories ?? [])],
+    tags: [...(options.classificationFailures?.tags ?? [])],
+  };
   const failures: Required<MockCatalogSequence> = {
     listFailures: [...(options.failures?.listFailures ?? [])],
     getFailures: [...(options.failures?.getFailures ?? [])],
@@ -369,6 +489,85 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
   const listGates = [...(options.listGates ?? [])];
   const productGetGates = [...(options.productGetGates ?? [])];
   let sequence = products.length + 10;
+
+  function findCategory(categoryId: string) {
+    return categories.find((item) => item.id === categoryId);
+  }
+
+  function findTag(tagId: string) {
+    return tags.find((item) => item.id === tagId);
+  }
+
+  function normalizeName(value: string): string {
+    return value
+      .trim()
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase();
+  }
+
+  function hasCategoryChildren(categoryId: string): boolean {
+    return categories.some((item) => item.parentId === categoryId);
+  }
+
+  function matchesClassificationName(name: string, query: string): boolean {
+    const words = searchWords(query);
+    if (words.length === 0) {
+      return true;
+    }
+    const text = foldSearchText(name);
+    return words.every((word) => text.includes(word));
+  }
+
+  type ClassificationFields =
+    | { ok: true; categoryId?: string | null; tagIds?: string[] }
+    | { ok: false; status: number; message: string };
+
+  function parseClassificationFields(body: Record<string, unknown>): ClassificationFields {
+    let categoryId: string | null | undefined;
+    let tagIds: string[] | undefined;
+    if ("categoryId" in body) {
+      const raw = body.categoryId;
+      if (raw === null) {
+        categoryId = null;
+      } else if (typeof raw === "string" && raw.length > 0) {
+        const category = findCategory(raw);
+        if (category === undefined) {
+          return { ok: false, status: 404, message: "Catalog category not found" };
+        }
+        if ((category.archivedAt ?? null) !== null) {
+          return { ok: false, status: 409, message: "Catalog category is archived" };
+        }
+        categoryId = raw;
+      } else {
+        return { ok: false, status: 400, message: "Invalid request" };
+      }
+    }
+    if ("tagIds" in body) {
+      const raw = body.tagIds;
+      if (!Array.isArray(raw)) {
+        return { ok: false, status: 400, message: "Invalid request" };
+      }
+      const seen = new Set<string>();
+      const next: string[] = [];
+      for (const item of raw) {
+        if (typeof item !== "string" || item.length === 0 || seen.has(item)) {
+          return { ok: false, status: 400, message: "Invalid request" };
+        }
+        seen.add(item);
+        const tag = findTag(item);
+        if (tag === undefined) {
+          return { ok: false, status: 404, message: "Catalog tag not found" };
+        }
+        if ((tag.archivedAt ?? null) !== null) {
+          return { ok: false, status: 409, message: "Catalog tag is archived" };
+        }
+        next.push(item);
+      }
+      tagIds = next;
+    }
+    return { ok: true, categoryId, tagIds };
+  }
 
   function findPresentationRecord(presentationId: string) {
     for (const product of products) {
@@ -459,6 +658,403 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
       return;
     }
 
+    if (path === "/api/catalog/categories" && method === "GET") {
+      const failure = nextFailure(classificationFailures.categories);
+      if (failure !== null) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      const rawQuery = url.searchParams.get("query") ?? "";
+      const query = rawQuery.trim();
+      const includeArchivedRaw = url.searchParams.get("includeArchived");
+      if (
+        query.length > 100 ||
+        (includeArchivedRaw !== null &&
+          includeArchivedRaw !== "true" &&
+          includeArchivedRaw !== "false")
+      ) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      const includeArchived = includeArchivedRaw === "true";
+      const visible = categories.filter(
+        (item) =>
+          (includeArchived || (item.archivedAt ?? null) === null) &&
+          matchesClassificationName(item.name, query),
+      );
+      const visibleIds = new Set(visible.map((item) => item.id));
+      const compare = (first: MockCategory, second: MockCategory) =>
+        first.sortOrder - second.sortOrder ||
+        normalizeName(first.name).localeCompare(normalizeName(second.name)) ||
+        first.createdAt - second.createdAt ||
+        first.id.localeCompare(second.id);
+      const roots = visible
+        .filter((item) => item.parentId === null || !visibleIds.has(item.parentId))
+        .sort(compare);
+      const ordered: MockCategory[] = [];
+      for (const root of roots) {
+        ordered.push(root);
+        ordered.push(
+          ...visible
+            .filter((item) => item.parentId === root.id)
+            .sort(compare),
+        );
+      }
+      await fulfillJson(
+        route,
+        200,
+        ordered.map((item) => projectCategory(item, categories, products)),
+      );
+      return;
+    }
+
+    if (path === "/api/catalog/categories" && method === "POST") {
+      const body = readBody(route);
+      const name = trimmedText(body.name);
+      if (name === null) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      let parentId: string | null = null;
+      if (body.parentId !== undefined && body.parentId !== null) {
+        const rawParentId = idText(body.parentId);
+        if (rawParentId === null) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        const parent = findCategory(rawParentId);
+        if (parent === undefined) {
+          await fulfillJson(route, 404, { message: "Catalog category not found" });
+          return;
+        }
+        if ((parent.archivedAt ?? null) !== null) {
+          await fulfillJson(route, 409, { message: "Catalog category is archived" });
+          return;
+        }
+        if (parent.parentId !== null) {
+          await fulfillJson(route, 400, {
+            message: "Catalog category parent would exceed two levels or create a cycle",
+          });
+          return;
+        }
+        parentId = rawParentId;
+      }
+      let sortOrder = 0;
+      if (body.sortOrder !== undefined) {
+        if (
+          typeof body.sortOrder !== "number" ||
+          !Number.isInteger(body.sortOrder) ||
+          body.sortOrder < 0
+        ) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        sortOrder = body.sortOrder;
+      }
+      const normalized = normalizeName(name);
+      const duplicate = categories.some(
+        (item) =>
+          item.parentId === parentId && normalizeName(item.name) === normalized,
+      );
+      if (duplicate) {
+        await fulfillJson(route, 409, {
+          message: "Catalog category name already exists among its siblings",
+        });
+        return;
+      }
+      sequence += 1;
+      const category: MockCategory = {
+        id: `category-${sequence}`,
+        name,
+        parentId,
+        sortOrder,
+        archivedAt: null,
+        createdAt: 2800 + sequence,
+        updatedAt: 2800 + sequence,
+      };
+      categories.push(category);
+      await fulfillJson(
+        route,
+        201,
+        projectCategory(category, categories, products),
+      );
+      return;
+    }
+
+    const categoryArchiveMatch =
+      /^\/api\/catalog\/categories\/([^/]+)\/(archive|unarchive)$/.exec(path);
+    if (categoryArchiveMatch && method === "POST") {
+      const category = findCategory(decodeURIComponent(categoryArchiveMatch[1] ?? ""));
+      if (category === undefined) {
+        await fulfillJson(route, 404, { message: "Catalog category not found" });
+        return;
+      }
+      const action = categoryArchiveMatch[2];
+      if (action === "archive") {
+        if ((category.archivedAt ?? null) === null) {
+          if (hasCategoryChildren(category.id)) {
+            await fulfillJson(route, 409, {
+              message: "Catalog category with children cannot be archived",
+            });
+            return;
+          }
+          const activeProduct = products.some(
+            (product) =>
+              (product.archivedAt ?? null) === null &&
+              (product.categoryId ?? null) === category.id,
+          );
+          if (activeProduct) {
+            await fulfillJson(route, 409, {
+              message: "Catalog category with active products cannot be archived",
+            });
+            return;
+          }
+          sequence += 1;
+          category.archivedAt = 2900 + sequence;
+          category.updatedAt = 2900 + sequence;
+        }
+      } else if ((category.archivedAt ?? null) !== null) {
+        sequence += 1;
+        category.archivedAt = null;
+        category.updatedAt = 2910 + sequence;
+      }
+      await fulfillJson(
+        route,
+        200,
+        projectCategory(category, categories, products),
+      );
+      return;
+    }
+
+    const categoryMatch = /^\/api\/catalog\/categories\/([^/]+)$/.exec(path);
+    if (categoryMatch && method === "GET") {
+      const category = findCategory(decodeURIComponent(categoryMatch[1] ?? ""));
+      if (category === undefined) {
+        await fulfillJson(route, 404, { message: "Catalog category not found" });
+        return;
+      }
+      await fulfillJson(route, 200, projectCategory(category, categories, products));
+      return;
+    }
+
+    if (categoryMatch && method === "PATCH") {
+      const body = readBody(route);
+      if (
+        body.name === undefined &&
+        body.parentId === undefined &&
+        body.sortOrder === undefined
+      ) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      const category = findCategory(decodeURIComponent(categoryMatch[1] ?? ""));
+      if (category === undefined) {
+        await fulfillJson(route, 404, { message: "Catalog category not found" });
+        return;
+      }
+      if ((category.archivedAt ?? null) !== null) {
+        await fulfillJson(route, 409, { message: "Catalog category is archived" });
+        return;
+      }
+      let nextName = category.name;
+      if (body.name !== undefined) {
+        const name = trimmedText(body.name);
+        if (name === null) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        nextName = name;
+      }
+      let nextParentId = category.parentId;
+      if (body.parentId !== undefined) {
+        if (body.parentId === null) {
+          nextParentId = null;
+        } else {
+          const rawParentId = idText(body.parentId);
+          if (rawParentId === null) {
+            await fulfillJson(route, 400, { message: "Invalid request" });
+            return;
+          }
+          if (rawParentId === category.id) {
+            await fulfillJson(route, 400, {
+              message: "Catalog category parent would exceed two levels or create a cycle",
+            });
+            return;
+          }
+          const parent = findCategory(rawParentId);
+          if (parent === undefined) {
+            await fulfillJson(route, 404, { message: "Catalog category not found" });
+            return;
+          }
+          if ((parent.archivedAt ?? null) !== null) {
+            await fulfillJson(route, 409, { message: "Catalog category is archived" });
+            return;
+          }
+          if (parent.parentId !== null || hasCategoryChildren(category.id)) {
+            await fulfillJson(route, 400, {
+              message: "Catalog category parent would exceed two levels or create a cycle",
+            });
+            return;
+          }
+          nextParentId = rawParentId;
+        }
+      }
+      let nextSortOrder = category.sortOrder;
+      if (body.sortOrder !== undefined) {
+        if (
+          typeof body.sortOrder !== "number" ||
+          !Number.isInteger(body.sortOrder) ||
+          body.sortOrder < 0
+        ) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        nextSortOrder = body.sortOrder;
+      }
+      const normalized = normalizeName(nextName);
+      const duplicate = categories.some(
+        (item) =>
+          item.id !== category.id &&
+          item.parentId === nextParentId &&
+          normalizeName(item.name) === normalized,
+      );
+      if (duplicate) {
+        await fulfillJson(route, 409, {
+          message: "Catalog category name already exists among its siblings",
+        });
+        return;
+      }
+      category.name = nextName;
+      category.parentId = nextParentId;
+      category.sortOrder = nextSortOrder;
+      category.updatedAt = 2950;
+      await fulfillJson(route, 200, projectCategory(category, categories, products));
+      return;
+    }
+
+    if (path === "/api/catalog/tags" && method === "GET") {
+      const failure = nextFailure(classificationFailures.tags);
+      if (failure !== null) {
+        await fulfillFailure(route, failure);
+        return;
+      }
+      const rawQuery = url.searchParams.get("query") ?? "";
+      const query = rawQuery.trim();
+      const includeArchivedRaw = url.searchParams.get("includeArchived");
+      if (
+        query.length > 100 ||
+        (includeArchivedRaw !== null &&
+          includeArchivedRaw !== "true" &&
+          includeArchivedRaw !== "false")
+      ) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      const includeArchived = includeArchivedRaw === "true";
+      const visible = tags
+        .filter(
+          (item) =>
+            (includeArchived || (item.archivedAt ?? null) === null) &&
+            matchesClassificationName(item.name, query),
+        )
+        .sort(
+          (first, second) =>
+            normalizeName(first.name).localeCompare(normalizeName(second.name)) ||
+            first.createdAt - second.createdAt ||
+            first.id.localeCompare(second.id),
+        );
+      await fulfillJson(
+        route,
+        200,
+        visible.map((item) => projectTag(item, products)),
+      );
+      return;
+    }
+
+    if (path === "/api/catalog/tags" && method === "POST") {
+      const body = readBody(route);
+      const name = trimmedText(body.name);
+      if (name === null) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      const normalized = normalizeName(name);
+      if (tags.some((item) => normalizeName(item.name) === normalized)) {
+        await fulfillJson(route, 409, {
+          message: "Catalog tag name already exists",
+        });
+        return;
+      }
+      sequence += 1;
+      const tag: MockTag = {
+        id: `tag-${sequence}`,
+        name,
+        archivedAt: null,
+        createdAt: 2800 + sequence,
+        updatedAt: 2800 + sequence,
+      };
+      tags.push(tag);
+      await fulfillJson(route, 201, projectTag(tag, products));
+      return;
+    }
+
+    const tagArchiveMatch =
+      /^\/api\/catalog\/tags\/([^/]+)\/(archive|unarchive)$/.exec(path);
+    if (tagArchiveMatch && method === "POST") {
+      const tag = findTag(decodeURIComponent(tagArchiveMatch[1] ?? ""));
+      if (tag === undefined) {
+        await fulfillJson(route, 404, { message: "Catalog tag not found" });
+        return;
+      }
+      if (tagArchiveMatch[2] === "archive") {
+        if ((tag.archivedAt ?? null) === null) {
+          sequence += 1;
+          tag.archivedAt = 2920 + sequence;
+          tag.updatedAt = 2920 + sequence;
+        }
+      } else if ((tag.archivedAt ?? null) !== null) {
+        sequence += 1;
+        tag.archivedAt = null;
+        tag.updatedAt = 2930 + sequence;
+      }
+      await fulfillJson(route, 200, projectTag(tag, products));
+      return;
+    }
+
+    const tagMatch = /^\/api\/catalog\/tags\/([^/]+)$/.exec(path);
+    if (tagMatch && method === "PATCH") {
+      const body = readBody(route);
+      const name = trimmedText(body.name);
+      if (name === null) {
+        await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      const tag = findTag(decodeURIComponent(tagMatch[1] ?? ""));
+      if (tag === undefined) {
+        await fulfillJson(route, 404, { message: "Catalog tag not found" });
+        return;
+      }
+      if ((tag.archivedAt ?? null) !== null) {
+        await fulfillJson(route, 409, { message: "Catalog tag is archived" });
+        return;
+      }
+      const normalized = normalizeName(name);
+      if (
+        tags.some(
+          (item) => item.id !== tag.id && normalizeName(item.name) === normalized,
+        )
+      ) {
+        await fulfillJson(route, 409, {
+          message: "Catalog tag name already exists",
+        });
+        return;
+      }
+      tag.name = name;
+      tag.updatedAt = 2960;
+      await fulfillJson(route, 200, projectTag(tag, products));
+      return;
+    }
+
     if (path === "/api/catalog/products" && method === "GET") {
       const failure = nextFailure(failures.listFailures);
       if (failure !== null) {
@@ -470,12 +1066,20 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
       const includeArchivedRaw = url.searchParams.get("includeArchived");
       const limitRaw = url.searchParams.get("limit");
       const after = url.searchParams.get("after");
+      const categoryIdRaw = url.searchParams.get("categoryId");
+      const tagIdRaw = url.searchParams.get("tagId");
+      const uncategorizedRaw = url.searchParams.get("uncategorized");
       if (
         query.length > 100 ||
         (includeArchivedRaw !== null &&
           includeArchivedRaw !== "true" &&
           includeArchivedRaw !== "false") ||
-        (after !== null && after.length === 0)
+        (after !== null && after.length === 0) ||
+        (categoryIdRaw !== null && categoryIdRaw.length === 0) ||
+        (tagIdRaw !== null && tagIdRaw.length === 0) ||
+        (uncategorizedRaw !== null &&
+          uncategorizedRaw !== "true" &&
+          uncategorizedRaw !== "false")
       ) {
         await fulfillJson(route, 400, { message: "Invalid request" });
         return;
@@ -493,6 +1097,16 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         }
       }
       const includeArchived = includeArchivedRaw === "true";
+      const uncategorized = uncategorizedRaw === "true";
+      const allowedCategoryIds =
+        categoryIdRaw === null
+          ? null
+          : new Set<string>([
+              categoryIdRaw,
+              ...categories
+                .filter((item) => item.parentId === categoryIdRaw)
+                .map((item) => item.id),
+            ]);
       const sorted = [...products].sort((first, second) => {
         if (first.createdAt !== second.createdAt) {
           return first.createdAt - second.createdAt;
@@ -511,6 +1125,19 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
       const words = searchWords(query);
       const filtered = candidates.filter((item) => {
         if (!includeArchived && (item.archivedAt ?? null) !== null) {
+          return false;
+        }
+        if (uncategorized && (item.categoryId ?? null) !== null) {
+          return false;
+        }
+        if (
+          allowedCategoryIds !== null &&
+          ((item.categoryId ?? null) === null ||
+            !allowedCategoryIds.has(item.categoryId as string))
+        ) {
+          return false;
+        }
+        if (tagIdRaw !== null && !(item.tagIds ?? []).includes(tagIdRaw)) {
           return false;
         }
         if (words.length === 0) {
@@ -532,7 +1159,7 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
       });
       const page = limit === null ? filtered : filtered.slice(0, limit);
       const payload = page.map((item) =>
-        projectProductForListing(item, includeCost, includeArchived),
+        projectProductForListing(item, includeCost, includeArchived, categories, tags),
       );
       const gate = listGates.shift();
       if (gate) {
@@ -552,6 +1179,13 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
       const name = trimmedText(body.name);
       if (name === null || name === options.rejectProductName) {
         await fulfillJson(route, 400, { message: "Invalid request" });
+        return;
+      }
+      const classification = parseClassificationFields(body);
+      if (!classification.ok) {
+        await fulfillJson(route, classification.status, {
+          message: classification.message,
+        });
         return;
       }
       const definitions: MockVariantAttribute[] = [];
@@ -660,13 +1294,19 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         id: productId,
         name,
         variantAttributes: definitions,
+        categoryId: classification.categoryId ?? null,
+        tagIds: classification.tagIds ?? [],
         archivedAt: null,
         createdAt: 2000,
         updatedAt: 2000,
         variants: createdVariants,
       };
       products.push(product);
-      await fulfillJson(route, 201, projectProduct(product, includeCost));
+      await fulfillJson(
+        route,
+        201,
+        projectProduct(product, includeCost, categories, tags),
+      );
       return;
     }
 
@@ -682,7 +1322,7 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         await fulfillJson(route, 404, { message: "Catalog product not found" });
         return;
       }
-      const payload = projectProduct(product, includeCost);
+      const payload = projectProduct(product, includeCost, categories, tags);
       const gate = productGetGates.shift();
       if (gate) {
         await gate;
@@ -707,18 +1347,47 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
         return;
       }
       const body = readBody(route);
-      const name = trimmedText(body.name);
-      if (name === null) {
+      const hasName = body.name !== undefined;
+      const hasCategory = "categoryId" in body;
+      const hasTags = "tagIds" in body;
+      if (!hasName && !hasCategory && !hasTags) {
         await fulfillJson(route, 400, { message: "Invalid request" });
         return;
       }
-      product.name = name;
+      let name: string | null = null;
+      if (hasName) {
+        name = trimmedText(body.name);
+        if (name === null) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+      }
+      const classification = parseClassificationFields(body);
+      if (!classification.ok) {
+        await fulfillJson(route, classification.status, {
+          message: classification.message,
+        });
+        return;
+      }
+      if (name !== null) {
+        product.name = name;
+      }
+      if (classification.categoryId !== undefined) {
+        product.categoryId = classification.categoryId;
+      }
+      if (classification.tagIds !== undefined) {
+        product.tagIds = classification.tagIds;
+      }
       product.updatedAt = 2400;
       if (failure !== null) {
         await fulfillFailure(route, failure);
         return;
       }
-      await fulfillJson(route, 200, projectProduct(product, includeCost));
+      await fulfillJson(
+        route,
+        200,
+        projectProduct(product, includeCost, categories, tags),
+      );
       return;
     }
 
@@ -1264,7 +1933,7 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
           product.archivedAt = null;
           product.updatedAt = 2710;
         }
-        payload = projectProduct(product, includeCost);
+        payload = projectProduct(product, includeCost, categories, tags);
       } else if (entityKind === "variants") {
         const parentProduct = products.find((item) =>
           item.variants.some((variant) => variant.id === entityId),
@@ -1315,6 +1984,8 @@ export async function openCatalogApi(page: Page, options: MockCatalogOptions) {
 
   return {
     products,
+    categories,
+    tags,
     fetchLog: () => page.evaluate(() => window.__catalogFetchLog ?? []),
   };
 }

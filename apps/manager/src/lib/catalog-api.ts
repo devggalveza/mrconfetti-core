@@ -143,6 +143,12 @@ export function catalogArchivedConflictCopy(message: string | null): string | nu
   if (message === "Catalog presentation is archived") {
     return "La presentación está archivada y no se puede modificar.";
   }
+  if (message === "Catalog category is archived") {
+    return "La categoría está archivada y no se puede asignar.";
+  }
+  if (message === "Catalog tag is archived") {
+    return "La etiqueta está archivada y no se puede asignar.";
+  }
   return null;
 }
 
@@ -237,6 +243,9 @@ async function catalogRequest<T>(
 export type CatalogListFilters = {
   query?: string;
   includeArchived?: boolean;
+  categoryId?: string;
+  tagId?: string;
+  uncategorized?: boolean;
   limit?: number;
   after?: string;
 };
@@ -249,6 +258,15 @@ export function listCatalogProducts(base: string, filters: CatalogListFilters = 
   }
   if (filters.includeArchived === true) {
     params.set("includeArchived", "true");
+  }
+  if (filters.categoryId !== undefined && filters.categoryId.length > 0) {
+    params.set("categoryId", filters.categoryId);
+  }
+  if (filters.tagId !== undefined && filters.tagId.length > 0) {
+    params.set("tagId", filters.tagId);
+  }
+  if (filters.uncategorized === true) {
+    params.set("uncategorized", "true");
   }
   if (filters.limit !== undefined) {
     params.set("limit", String(filters.limit));

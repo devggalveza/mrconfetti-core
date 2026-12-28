@@ -23,6 +23,8 @@ export type CatalogDraftFormErrors = {
 export type CatalogDraftState = {
   step: CatalogDraftStep;
   name: string;
+  categoryId: string | null;
+  tagIds: string[];
   optionsModel: CatalogDraftOptionsModel;
   images: CatalogDraftImage[];
   presentations: CatalogDraftPresentation[];
@@ -34,6 +36,8 @@ export type CatalogDraftState = {
 
 export type CatalogDraftActions = {
   setName: (name: string) => void;
+  setCategoryId: (categoryId: string | null) => void;
+  setTagIds: (tagIds: string[]) => void;
   setStep: (step: CatalogDraftStep) => void;
   goToStep: (step: CatalogDraftStep) => void;
   setErrors: (errors: CatalogDraftFormErrors) => void;
@@ -56,6 +60,8 @@ function createCatalogDraftState(): CatalogDraftState {
   return {
     step: 1,
     name: "",
+    categoryId: null,
+    tagIds: [],
     optionsModel: createCatalogDraftOptions(),
     images: [],
     presentations: [],
@@ -79,6 +85,8 @@ export function createCatalogDraftStore(): CatalogDraftStoreApi {
         name,
         ...(state.errors.name !== undefined ? { errors: {} } : {}),
       })),
+    setCategoryId: (categoryId) => set({ categoryId }),
+    setTagIds: (tagIds) => set({ tagIds }),
     setStep: (step) => set({ step }),
     goToStep: (step) => set({ step, errors: {} }),
     setErrors: (errors) => set({ errors }),
@@ -130,6 +138,8 @@ export function disposeCatalogDraftStore(store: CatalogDraftStoreApi): void {
 export const catalogDraftSelectors = {
   step: (state: CatalogDraftStore): CatalogDraftStep => state.step,
   name: (state: CatalogDraftStore): string => state.name,
+  categoryId: (state: CatalogDraftStore): string | null => state.categoryId,
+  tagIds: (state: CatalogDraftStore): string[] => state.tagIds,
   optionsModel: (state: CatalogDraftStore): CatalogDraftOptionsModel => state.optionsModel,
   images: (state: CatalogDraftStore): CatalogDraftImage[] => state.images,
   presentations: (state: CatalogDraftStore): CatalogDraftPresentation[] => state.presentations,
@@ -137,6 +147,9 @@ export const catalogDraftSelectors = {
   uncertain: (state: CatalogDraftStore): boolean => state.uncertain,
   confirmingExtras: (state: CatalogDraftStore): boolean => state.confirmingExtras,
   setName: (state: CatalogDraftStore): CatalogDraftActions["setName"] => state.setName,
+  setCategoryId: (state: CatalogDraftStore): CatalogDraftActions["setCategoryId"] =>
+    state.setCategoryId,
+  setTagIds: (state: CatalogDraftStore): CatalogDraftActions["setTagIds"] => state.setTagIds,
   setStep: (state: CatalogDraftStore): CatalogDraftActions["setStep"] => state.setStep,
   goToStep: (state: CatalogDraftStore): CatalogDraftActions["goToStep"] => state.goToStep,
   setErrors: (state: CatalogDraftStore): CatalogDraftActions["setErrors"] => state.setErrors,

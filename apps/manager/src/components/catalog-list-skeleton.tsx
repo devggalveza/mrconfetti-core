@@ -17,7 +17,10 @@ export function CatalogListSkeleton({
           <DataTableCell className="font-medium text-foreground">
             <div className="flex items-center gap-3">
               <Skeleton className={`size-8 shrink-0 rounded-md ${SKELETON_BLOCK}`} />
-              <Skeleton className={`h-4 flex-1 ${SKELETON_BLOCK}`} />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <Skeleton className={`h-5 w-full max-w-40 ${SKELETON_BLOCK}`} />
+                <Skeleton className={`h-4 w-24 ${SKELETON_BLOCK}`} />
+              </div>
             </div>
           </DataTableCell>
           <DataTableCell className="text-center">

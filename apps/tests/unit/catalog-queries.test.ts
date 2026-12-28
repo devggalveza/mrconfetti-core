@@ -16,7 +16,15 @@ describe("catalog queries", () => {
     expect(base).toEqual([
       "catalog",
       "list",
-      { query: null, includeArchived: false, limit: null, after: null },
+      {
+        query: null,
+        includeArchived: false,
+        categoryId: null,
+        tagId: null,
+        uncategorized: false,
+        limit: null,
+        after: null,
+      },
     ]);
     expect(
       catalogQueryKeys.list({ query: "   ", includeArchived: false, after: "" }),
@@ -28,6 +36,9 @@ describe("catalog queries", () => {
     const variants = [
       catalogQueryKeys.list({ query: "globo" }),
       catalogQueryKeys.list({ includeArchived: true }),
+      catalogQueryKeys.list({ categoryId: "cat-1" }),
+      catalogQueryKeys.list({ tagId: "tag-1" }),
+      catalogQueryKeys.list({ uncategorized: true }),
       catalogQueryKeys.list({ limit: 21 }),
       catalogQueryKeys.list({ after: "product-1" }),
     ];
@@ -50,6 +61,9 @@ describe("catalog queries", () => {
     const listOptions = catalogListQueryOptions({
       query: " globo ",
       includeArchived: true,
+      categoryId: "cat-1",
+      tagId: "tag-1",
+      uncategorized: false,
       limit: 11,
       after: "product-1",
     });
@@ -59,6 +73,9 @@ describe("catalog queries", () => {
       catalogQueryKeys.list({
         query: "globo",
         includeArchived: true,
+        categoryId: "cat-1",
+        tagId: "tag-1",
+        uncategorized: false,
         limit: 11,
         after: "product-1",
       }),
