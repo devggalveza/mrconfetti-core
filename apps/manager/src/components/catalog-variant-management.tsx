@@ -36,6 +36,7 @@ import {
   type UpdateCatalogPresentationPricesBody,
 } from "@/lib/catalog-api";
 import { API_BASE } from "@/lib/server-api";
+import { cn } from "@/lib/utils";
 
 type VariantValues = Record<string, string>;
 
@@ -675,6 +676,7 @@ export function CatalogVariantCard({
   canManage,
   canReadCosts,
   disabled,
+  mode = "full",
   onChanged,
   onNotFound,
 }: {
@@ -684,6 +686,7 @@ export function CatalogVariantCard({
   canManage: boolean;
   canReadCosts: boolean;
   disabled: boolean;
+  mode?: "full" | "variants" | "presentations";
   onChanged: () => void;
   onNotFound: () => void;
 }) {
@@ -693,13 +696,21 @@ export function CatalogVariantCard({
       ? variant.attributes.map(({ name, value }) => `${name}: ${value}`).join(" · ")
       : "Variante sin atributos";
   const titleId = `variant-${variant.id}-title`;
+  const showPresentations = mode !== "variants";
+  const showVariantActions = mode !== "presentations";
+  const showPresentationActions = mode !== "variants";
 
   return (
     <article
       aria-labelledby={titleId}
       className="overflow-hidden rounded-xl border bg-card text-card-foreground"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-3 px-4 py-3",
+          showPresentations ? "border-b" : null,
+        )}
+      >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h3 id={titleId} className="min-w-0 text-sm font-semibold break-words">
             {variantLabel}
@@ -708,40 +719,43 @@ export function CatalogVariantCard({
         </div>
         {canManage && !productArchived ? (
           <div className="flex items-center gap-1">
-            {variantArchived ? null : (
-              <>
-                <AddCatalogPresentationForm
-                  variantId={variant.id}
-                  variantLabel={variantLabel}
-                  disabled={disabled}
-                  onChanged={onChanged}
-                />
-                <VariantAttributesForm
-                  variant={variant}
-                  variantAttributes={variantAttributes}
-                  disabled={disabled}
-                  onChanged={onChanged}
-                  onNotFound={onNotFound}
-                />
-              </>
-            )}
-            <CatalogArchiveAction
-              target="variant"
-              id={variant.id}
-              archived={variant.archivedAt !== null}
-              disabled={disabled}
-              iconOnly
-              onChanged={onChanged}
-              onNotFound={onNotFound}
-            />
+            {showPresentationActions && !variantArchived ? (
+              <AddCatalogPresentationForm
+                variantId={variant.id}
+                variantLabel={variantLabel}
+                disabled={disabled}
+                onChanged={onChanged}
+              />
+            ) : null}
+            {showVariantActions && !variantArchived ? (
+              <VariantAttributesForm
+                variant={variant}
+                variantAttributes={variantAttributes}
+                disabled={disabled}
+                onChanged={onChanged}
+                onNotFound={onNotFound}
+              />
+            ) : null}
+            {showVariantActions ? (
+              <CatalogArchiveAction
+                target="variant"
+                id={variant.id}
+                archived={variant.archivedAt !== null}
+                disabled={disabled}
+                iconOnly
+                onChanged={onChanged}
+                onNotFound={onNotFound}
+              />
+            ) : null}
           </div>
         ) : null}
       </div>
-      {variant.presentations.length === 0 ? (
+      {showPresentations && variant.presentations.length === 0 ? (
         <p className="px-4 py-6 text-sm text-muted-foreground">
           Esta variante todavía no tiene presentaciones.
         </p>
-      ) : (
+      ) : null}
+      {showPresentations && variant.presentations.length > 0 ? (
         <ul className="divide-y">
           {variant.presentations.map((presentation) => (
             <CatalogPresentationItem
@@ -756,7 +770,14 @@ export function CatalogVariantCard({
             />
           ))}
         </ul>
-      )}
+      ) : null}
+      {!showPresentations ? (
+        <p className="px-4 py-3 text-sm text-muted-foreground">
+          {variant.presentations.length === 0
+            ? "Esta variante todavía no tiene presentaciones."
+            : `${variant.presentations.length} ${variant.presentations.length === 1 ? "presentación" : "presentaciones"}`}
+        </p>
+      ) : null}
     </article>
   );
 }

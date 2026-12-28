@@ -110,7 +110,7 @@ test("shows linked breadcrumb ancestors and single headers on catalog pages", as
     page,
     "Globo metálico",
     "product-title",
-    "Consultá y editá las variantes y presentaciones del producto.",
+    "Actualiza la información del producto en el catálogo.",
   );
   breadcrumb = page.getByRole("navigation", BREADCRUMB);
   await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("Globo metálico");
@@ -262,7 +262,7 @@ test("keeps long dynamic names contained in the page title and breadcrumb", asyn
     page,
     longName,
     "product-title",
-    "Consultá y editá las variantes y presentaciones del producto.",
+    "Actualiza la información del producto en el catálogo.",
   );
   const breadcrumb = page.getByRole("navigation", BREADCRUMB);
   await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(longName);
@@ -378,17 +378,27 @@ test("keeps every authenticated page at the full width of one shared container",
 test("centers the catalog forms in a readable column", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openCatalogApi(page, { profile: ADMIN, products: createSeedCatalog() });
-  for (const [path, title, width] of [
-    ["/catalogo/nuevo", "Nuevo producto", 810],
-    ["/catalogo/product-1", "Globo metálico", 896],
-  ] as const) {
-    await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    const container = (await page.locator('[data-slot="page-container"]').boundingBox())!;
-    const content = (await page.locator('[data-slot="page-container"] > section').boundingBox())!;
-    expect(content.width).toBeCloseTo(width, 0);
-    expect(content.x + content.width / 2).toBeCloseTo(container.x + container.width / 2, 0);
-  }
+  await page.goto("/catalogo/nuevo");
+  await expect(page.getByRole("heading", { level: 1, name: "Nuevo producto" })).toBeVisible();
+  const createContainer = (await page.locator('[data-slot="page-container"]').boundingBox())!;
+  const createContent = (
+    await page.locator('[data-slot="page-container"] > section').boundingBox()
+  )!;
+  expect(createContent.width).toBeCloseTo(810, 0);
+  expect(createContent.x + createContent.width / 2).toBeCloseTo(
+    createContainer.x + createContainer.width / 2,
+    0,
+  );
+
+  await page.goto("/catalogo/product-1");
+  await expect(page.getByRole("heading", { level: 1, name: "Globo metálico" })).toBeVisible();
+  const container = (await page.locator('[data-slot="page-container"]').boundingBox())!;
+  const tablist = (await page.getByRole("tablist", { name: "Secciones del producto" }).boundingBox())!;
+  expect(tablist.width).toBeCloseTo(container.width, 0);
+  expect(tablist.x).toBeCloseTo(container.x, 0);
+  const content = (await page.locator('[data-slot="product-general"]').boundingBox())!;
+  expect(content.width).toBeCloseTo(810, 0);
+  expect(content.x + content.width / 2).toBeCloseTo(container.x + container.width / 2, 0);
 });
 
 test("shows the breadcrumb only in the navbar over one shared white surface", async ({ page }) => {

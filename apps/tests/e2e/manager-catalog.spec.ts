@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { detailArticle, openDetailTab } from "./helpers/catalog-detail";
 import {
   createSeedCatalog,
   openCatalogApi,
@@ -52,21 +53,23 @@ async function openCreatePreview(page: Page, name: string) {
 }
 
 async function openProductEditor(page: Page) {
-  await page.getByRole("button", { name: "Editar producto" }).click();
-  return page.getByRole("form", { name: "Editar producto" });
+  await openDetailTab(page, "General");
+  return page.getByRole("form", { name: "Datos del producto" });
 }
 
 function variantRow(page: Page, hasText: string) {
-  return page.getByRole("region", { name: "Variantes del producto" }).getByRole("article").filter({ hasText });
+  return detailArticle(page, hasText);
 }
 
 async function openAddVariant(page: Page) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await openDetailTab(page, "Variantes");
   await page.getByRole("button", { name: "Agregar variante" }).click();
   return page.getByRole("dialog").getByRole("form", { name: "Agregar variante" });
 }
 
 async function openAddPresentation(page: Page, hasText: string) {
+  await openDetailTab(page, "Presentaciones");
   await variantRow(page, hasText).getByRole("button", { name: "Agregar presentación" }).click();
   return page.getByRole("dialog").getByRole("form", { name: /^Agregar presentación para variante/ });
 }
@@ -76,6 +79,7 @@ function seedVariantRow(page: Page) {
 }
 
 async function openVariantEditor(page: Page) {
+  await openDetailTab(page, "Variantes");
   const card = seedVariantRow(page);
   await card.getByRole("button", { name: "Editar variante" }).click();
   return page.getByRole("dialog").getByRole("form", { name: "Editar variante" });
@@ -86,6 +90,7 @@ function seedPresentationItem(page: Page) {
 }
 
 async function openPresentationEditor(page: Page) {
+  await openDetailTab(page, "Presentaciones");
   const item = seedPresentationItem(page);
   await item.getByRole("button", { name: "Editar presentación" }).click();
   return page.getByRole("dialog").getByRole("form", { name: "Editar presentación" });
@@ -121,7 +126,7 @@ const ARCHIVE_TARGETS: Record<
     unarchiveUncertain:
       "No pudimos confirmar si el producto quedó desarchivado. Reintentá; la operación es segura de repetir.",
     archiveMarker: "Este producto está archivado y es de solo lectura.",
-    unarchiveMarker: "Editar producto",
+    unarchiveMarker: "Guardar cambios",
   },
   variant: {
     archiveButton: "Archivar variante",
@@ -198,6 +203,19 @@ function ownArchivedAt(
 
 function archiveFailureOptions(action: ArchiveAction, failures: MockCatalogFailure[]) {
   return action === "archive" ? { archiveFailures: failures } : { unarchiveFailures: failures };
+}
+
+async function triggerArchive(page: Page, target: ArchiveTarget, action: ArchiveAction) {
+  if (target === "product") {
+    await openDetailTab(page, "General");
+    await page.getByLabel("Estado").selectOption(action === "archive" ? "archived" : "active");
+    return;
+  }
+  await openDetailTab(page, target === "variant" ? "Variantes" : "Presentaciones");
+  const copy = ARCHIVE_TARGETS[target];
+  await page
+    .getByRole("button", { name: action === "archive" ? copy.archiveButton : copy.unarchiveButton })
+    .click();
 }
 
 function listingSeed() {
@@ -405,6 +423,7 @@ test("manages variants, presentations and prices with duplicate and validation f
 
   await page.goto("/catalogo/product-1");
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+  await openDetailTab(page, "Presentaciones");
   await expect(page.getByText("Costo: Q 3.00")).toBeVisible();
   await expect(page.getByText("Precio de venta: Q 5.00")).toBeVisible();
 
@@ -454,7 +473,7 @@ test("edits product name, variant attributes and presentation packaging with abs
 
   const productForm = await openProductEditor(page);
   await productForm.getByLabel("Nombre del producto").fill("Globo premium");
-  await productForm.getByRole("button", { name: "Guardar nombre" }).click();
+  await productForm.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByRole("heading", { name: "Globo premium" })).toBeVisible();
   expect(api.products[0]?.name).toBe("Globo premium");
 
@@ -523,22 +542,22 @@ test("validates product edit and retries the same body after ambiguous and inval
   await page.goto("/catalogo/product-1");
   const form = await openProductEditor(page);
   await form.getByLabel("Nombre del producto").fill("");
-  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(form.getByText("Ingresá un nombre para el producto.")).toBeVisible();
 
   await form.getByLabel("Nombre del producto").fill("Globo nuevo");
-  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(
     form.getByRole("alert").filter({ hasText: "No pudimos guardar el nombre del producto. Intentá nuevamente." }),
   ).toBeVisible();
   await expect(page.getByText(/No pudimos confirmar si se guardó/)).toHaveCount(0);
 
-  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(
     form.getByRole("alert").filter({ hasText: "Revisá el nombre del producto." }),
   ).toBeVisible();
 
-  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByRole("heading", { name: "Globo nuevo" })).toBeVisible();
   const bodies = (await api.fetchLog())
     .filter((entry) => entry.method === "PATCH" && entry.url.includes("/api/catalog/products/product-1"))
@@ -559,17 +578,17 @@ test("maps product edit denial and neutral conflict feedback then allows retry",
   await page.goto("/catalogo/product-1");
   const form = await openProductEditor(page);
   await form.getByLabel("Nombre del producto").fill("Globo nuevo");
-  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(
     form.getByRole("alert").filter({ hasText: "No tenés permiso para editar productos." }),
   ).toBeVisible();
 
-  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(
     form.getByRole("alert").filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
   ).toBeVisible();
 
-  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByRole("heading", { name: "Globo nuevo" })).toBeVisible();
 });
 
@@ -582,7 +601,7 @@ test("maps product edit 404 to the not found state", async ({ page }) => {
   await page.goto("/catalogo/product-1");
   const form = await openProductEditor(page);
   await form.getByLabel("Nombre del producto").fill("Globo nuevo");
-  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByText("No encontramos el producto solicitado.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toHaveCount(0);
 });
@@ -596,7 +615,7 @@ test("redirects to login on a product edit 401", async ({ page }) => {
   await page.goto("/catalogo/product-1");
   const form = await openProductEditor(page);
   await form.getByLabel("Nombre del producto").fill("Globo nuevo");
-  await form.getByRole("button", { name: "Guardar nombre" }).click();
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
 });
@@ -878,27 +897,35 @@ test("locks catalog edit actions while the post-mutation reload is pending", asy
 
   const productForm = await openProductEditor(page);
   await productForm.getByLabel("Nombre del producto").fill("Globo premium");
-  await productForm.getByRole("button", { name: "Guardar nombre" }).click();
-  await expect(page.getByRole("button", { name: "Editar producto" })).toBeDisabled();
+  await productForm.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(productForm.getByLabel("Nombre del producto")).toBeDisabled();
+  await expect(productForm.getByLabel("Estado")).toBeDisabled();
+  await expect(productForm.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+  await openDetailTab(page, "Variantes");
   await expect(page.getByRole("button", { name: "Editar variante" })).toBeDisabled();
   productGate.resolve();
   await expect(page.getByRole("heading", { name: "Globo premium" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Editar producto" })).toBeEnabled();
+  const reloadedForm = await openProductEditor(page);
+  await expect(reloadedForm.getByLabel("Nombre del producto")).toBeEnabled();
 
   const variantForm = await openVariantEditor(page);
   await variantForm.getByLabel("Color").fill("Azul");
   await variantForm.getByRole("button", { name: "Guardar variante" }).click();
   await expect(page.getByRole("button", { name: "Editar variante" })).toBeDisabled();
+  await openDetailTab(page, "Presentaciones");
   await expect(page.getByRole("button", { name: "Editar presentación" })).toBeDisabled();
   variantGate.resolve();
   await expect(variantRow(page, "Color: Azul")).toBeVisible();
+  await openDetailTab(page, "Variantes");
   await expect(page.getByRole("button", { name: "Editar variante" })).toBeEnabled();
 
   const presentationForm = await openPresentationEditor(page);
   await presentationForm.getByLabel("Unidades por presentación").fill("50");
   await presentationForm.getByRole("button", { name: "Guardar presentación" }).click();
   await expect(page.getByRole("button", { name: "Editar presentación" })).toBeDisabled();
+  await openDetailTab(page, "Variantes");
   await expect(page.getByRole("button", { name: "Editar variante" })).toBeDisabled();
+  await openDetailTab(page, "Presentaciones");
   presentationGate.resolve();
   await expect(page.getByText("Empaque cerrado · 50 unidades")).toBeVisible();
   await expect(page.getByRole("button", { name: "Editar presentación" })).toBeEnabled();
@@ -910,15 +937,19 @@ test("views detail read-only for sales without sending or showing costs", async 
   await page.goto("/catalogo/product-1");
 
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByLabel("Nombre del producto")).toBeDisabled();
+  await expect(page.getByLabel("Estado")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar producto" })).toHaveCount(0);
+  await openDetailTab(page, "Variantes");
+  await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archivar variante" })).toHaveCount(0);
+  await openDetailTab(page, "Presentaciones");
   await expect(page.getByText("Precio de venta: Q 5.00")).toBeVisible();
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Editar producto" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Archivar producto" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Archivar variante" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Archivar presentación" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Agregar presentación" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
 });
@@ -932,6 +963,7 @@ test("omits cost from price updates when the capability is not granted", async (
   });
 
   await page.goto("/catalogo/product-1");
+  await openDetailTab(page, "Presentaciones");
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
   await page.getByRole("button", { name: "Editar precios" }).click();
   await expect(page.getByLabel("Costo (Q)")).toHaveCount(0);
@@ -1028,6 +1060,7 @@ test("shows price update 403 and 409 feedback", async ({ page }) => {
   });
 
   await page.goto("/catalogo/product-1");
+  await openDetailTab(page, "Presentaciones");
   await page.getByRole("button", { name: "Editar precios" }).click();
   await page.getByLabel("Precio de venta (Q)").fill("6.00");
   await page.getByRole("button", { name: "Guardar precios" }).click();
@@ -1237,49 +1270,62 @@ for (const target of ["product", "variant", "presentation"] as const) {
     await page.goto("/catalogo/product-1");
     await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
 
-    await page.getByRole("button", { name: copy.archiveButton }).click();
+    await triggerArchive(page, target, "archive");
     await expect(page.getByText(copy.archiveQuestion)).toBeVisible();
     await page.getByRole("button", { name: "Cancelar" }).click();
-    await expect(page.getByRole("button", { name: copy.archiveButton })).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
     expect(ownArchivedAt(api.products, target)).toBeNull();
 
-    await page.getByRole("button", { name: copy.archiveButton }).click();
+    await triggerArchive(page, target, "archive");
     await page.getByRole("button", { name: "Confirmar archivo" }).click();
     await expect(page.getByText(copy.archiveMarker, { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole("button", { name: copy.unarchiveButton })).toBeVisible();
     expect(ownArchivedAt(api.products, target)).not.toBeNull();
 
     if (target === "product") {
-      await expect(page.getByRole("button", { name: "Editar producto" })).toHaveCount(0);
+      await expect(page.getByLabel("Estado")).toHaveValue("archived");
+      const form = page.getByRole("form", { name: "Datos del producto" });
+      await expect(form.getByLabel("Nombre del producto")).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+      await openDetailTab(page, "Variantes");
+      await expect(page.getByText("Variante archivada", { exact: true }).first()).toBeVisible();
       await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
-      await expect(
-        page.getByRole("button", { name: "Agregar presentación" }),
-      ).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Archivar variante" })).toHaveCount(0);
+      await openDetailTab(page, "Presentaciones");
+      await expect(page.getByText("Presentación archivada", { exact: true }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "Agregar presentación" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
     } else if (target === "variant") {
-      await expect(page.getByText("Presentación archivada", { exact: true })).toBeVisible();
+      await expect(page.getByText("Variante archivada", { exact: true }).first()).toBeVisible();
       await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
+      await openDetailTab(page, "Presentaciones");
+      await expect(page.getByText("Presentación archivada", { exact: true }).first()).toBeVisible();
       await expect(
         page.getByRole("button", { name: "Agregar presentación" }),
       ).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Editar producto" })).toBeVisible();
+      await openDetailTab(page, "General");
+      await expect(page.getByLabel("Nombre del producto")).toBeEnabled();
     } else {
       await expect(page.getByRole("button", { name: "Editar presentación" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Editar precios" })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Editar variante" })).toBeVisible();
       await expect(
         page.getByRole("button", { name: "Agregar presentación" }),
       ).toBeVisible();
+      await openDetailTab(page, "Variantes");
+      await expect(page.getByRole("button", { name: "Editar variante" })).toBeVisible();
     }
 
-    await page.getByRole("button", { name: copy.unarchiveButton }).click();
+    await triggerArchive(page, target, "unarchive");
     await expect(page.getByText(copy.unarchiveQuestion)).toBeVisible();
     await page.getByRole("button", { name: "Confirmar desarchivo" }).click();
-    await expect(page.getByRole("button", { name: copy.archiveButton })).toBeVisible();
+    if (target === "product") {
+      await expect(page.getByLabel("Estado")).toHaveValue("active");
+    } else {
+      await expect(page.getByRole("button", { name: copy.archiveButton })).toBeVisible();
+    }
     await expect(page.getByText(copy.archiveMarker, { exact: true })).toHaveCount(0);
     expect(ownArchivedAt(api.products, target)).toBeNull();
 
@@ -1316,7 +1362,7 @@ for (const target of ["product", "variant", "presentation"] as const) {
       });
 
       await page.goto("/catalogo/product-1");
-      await page.getByRole("button", { name: actionCopy.button }).click();
+      await triggerArchive(page, target, action);
       await page.getByRole("button", { name: actionCopy.confirm }).click();
       await expect(
         page.getByRole("alert").filter({ hasText: "Revisá los datos del catálogo." }),
@@ -1341,7 +1387,7 @@ for (const target of ["product", "variant", "presentation"] as const) {
         failures: archiveFailureOptions(action, [404]),
       });
       await page.goto("/catalogo/product-1");
-      await page.getByRole("button", { name: actionCopy.button }).click();
+      await triggerArchive(page, target, action);
       await page.getByRole("button", { name: actionCopy.confirm }).click();
       await expect(page.getByText("No encontramos el producto solicitado.")).toBeVisible();
       await expect(page.getByRole("heading", { name: "Globo metálico" })).toHaveCount(0);
@@ -1354,7 +1400,7 @@ for (const target of ["product", "variant", "presentation"] as const) {
         failures: archiveFailureOptions(action, [401]),
       });
       await page.goto("/catalogo/product-1");
-      await page.getByRole("button", { name: actionCopy.button }).click();
+      await triggerArchive(page, target, action);
       await page.getByRole("button", { name: actionCopy.confirm }).click();
       await expect(page).toHaveURL(/\/login$/);
       await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
@@ -1369,16 +1415,24 @@ for (const target of ["product", "variant", "presentation"] as const) {
       });
 
       await page.goto("/catalogo/product-1");
-      await page.getByRole("button", { name: actionCopy.button }).click();
+      await triggerArchive(page, target, action);
       await page.getByRole("button", { name: actionCopy.confirm }).click();
       await expect(page.getByRole("alert").filter({ hasText: actionCopy.uncertain })).toBeVisible();
       await page.getByRole("button", { name: "Reintentar" }).click();
 
       if (action === "archive") {
-        await expect(page.getByRole("button", { name: copy.unarchiveButton })).toBeVisible();
+        if (target === "product") {
+          await expect(page.getByLabel("Estado")).toHaveValue("archived");
+        } else {
+          await expect(page.getByRole("button", { name: copy.unarchiveButton })).toBeVisible();
+        }
         expect(ownArchivedAt(products, target)).not.toBeNull();
       } else {
-        await expect(page.getByRole("button", { name: copy.archiveButton })).toBeVisible();
+        if (target === "product") {
+          await expect(page.getByLabel("Estado")).toHaveValue("active");
+        } else {
+          await expect(page.getByRole("button", { name: copy.archiveButton })).toBeVisible();
+        }
         expect(ownArchivedAt(products, target)).toBeNull();
       }
       const log = await page.evaluate(() => window.__catalogFetchLog ?? []);
@@ -1412,24 +1466,29 @@ test("locks catalog archive actions while their reload is pending", async ({ pag
   await page.goto("/catalogo/product-1");
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Archivar producto" }).click();
+  const status = page.getByLabel("Estado");
+  await status.selectOption("archived");
   await page.getByRole("button", { name: "Confirmar archivo" }).click();
-  await expect(page.getByRole("button", { name: "Archivar producto" })).toBeDisabled();
+  await expect(status).toBeDisabled();
   productArchiveGate.resolve();
-  await expect(page.getByRole("button", { name: "Desarchivar producto" })).toBeEnabled();
+  await expect(status).toHaveValue("archived");
+  await expect(status).toBeEnabled();
 
-  await page.getByRole("button", { name: "Desarchivar producto" }).click();
+  await status.selectOption("active");
   await page.getByRole("button", { name: "Confirmar desarchivo" }).click();
-  await expect(page.getByRole("button", { name: "Desarchivar producto" })).toBeDisabled();
+  await expect(status).toBeDisabled();
   productUnarchiveGate.resolve();
-  await expect(page.getByRole("button", { name: "Archivar producto" })).toBeEnabled();
+  await expect(status).toHaveValue("active");
+  await expect(status).toBeEnabled();
 
+  await openDetailTab(page, "Presentaciones");
   await page.getByRole("button", { name: "Archivar presentación" }).click();
   await page.getByRole("button", { name: "Confirmar archivo" }).click();
   await expect(page.getByRole("button", { name: "Archivar presentación" })).toBeDisabled();
   presentationArchiveGate.resolve();
   await expect(page.getByRole("button", { name: "Desarchivar presentación" })).toBeEnabled();
 
+  await openDetailTab(page, "Variantes");
   await page.getByRole("button", { name: "Archivar variante" }).click();
   await page.getByRole("button", { name: "Confirmar archivo" }).click();
   await expect(page.getByRole("button", { name: "Archivar variante" })).toBeDisabled();
@@ -1451,7 +1510,7 @@ test("maps archived conflict copy across edit and price forms", async ({ page })
   await page.goto("/catalogo/product-1");
   const productForm = await openProductEditor(page);
   await productForm.getByLabel("Nombre del producto").fill("Globo nuevo");
-  await productForm.getByRole("button", { name: "Guardar nombre" }).click();
+  await productForm.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(
     productForm
       .getByRole("alert")
@@ -1869,6 +1928,7 @@ test("retries a failed catalog page with the same cursor", async ({ page }) => {
 test("opens detail edits in modals that keep the draft on outside clicks and restore focus", async ({ page }) => {
   const api = await openCatalogApi(page, { profile: ADMIN });
   await page.goto("/catalogo/product-1");
+  await openDetailTab(page, "Variantes");
   const trigger = page.getByRole("button", { name: "Agregar variante" });
   await expect(trigger).toBeVisible();
   await expect(page.getByRole("form")).toHaveCount(0);
@@ -1911,6 +1971,7 @@ test("keeps the product detail within a phone viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openCatalogApi(page, { profile: ADMIN });
   await page.goto("/catalogo/product-1");
+  await openDetailTab(page, "Presentaciones");
   await expect(seedPresentationItem(page)).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),

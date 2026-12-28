@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Archive, ArchiveRestore } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal, ModalTrigger } from "@/components/ui/modal";
@@ -85,6 +85,7 @@ export function CatalogArchiveAction({
   archived,
   disabled,
   iconOnly = false,
+  trigger,
   onChanged,
   onNotFound,
 }: {
@@ -93,6 +94,11 @@ export function CatalogArchiveAction({
   archived: boolean;
   disabled: boolean;
   iconOnly?: boolean;
+  trigger?: (controls: {
+    open: () => void;
+    disabled: boolean;
+    submitting: boolean;
+  }) => ReactNode;
   onChanged: () => void;
   onNotFound: () => void;
 }) {
@@ -173,19 +179,28 @@ export function CatalogArchiveAction({
     }
   }
 
+  function openConfirm() {
+    if (locked) {
+      return;
+    }
+    setError(null);
+    setUncertain(false);
+    setConfirming(true);
+  }
+
   return (
     <>
-      <ModalTrigger
-        label={triggerLabel}
-        icon={archived ? ArchiveRestore : Archive}
-        iconOnly={iconOnly && !archived}
-        disabled={disabled}
-        onClick={() => {
-          setError(null);
-          setUncertain(false);
-          setConfirming(true);
-        }}
-      />
+      {trigger === undefined ? (
+        <ModalTrigger
+          label={triggerLabel}
+          icon={archived ? ArchiveRestore : Archive}
+          iconOnly={iconOnly && !archived}
+          disabled={disabled}
+          onClick={openConfirm}
+        />
+      ) : (
+        trigger({ open: openConfirm, disabled: locked, submitting })
+      )}
       <ConfirmModal
         open={confirming}
         title={question}
