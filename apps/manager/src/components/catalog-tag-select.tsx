@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/field";
@@ -49,6 +49,8 @@ export function CatalogTagSelect({
   const [createdTags, setCreatedTags] = useState<CatalogTagRef[]>([]);
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
   const searchId = `${idPrefix}-tag-search`;
   const createId = `${idPrefix}-tag-new`;
   const words = searchWords(search);
@@ -104,8 +106,9 @@ export function CatalogTagSelect({
       setCreatedTags((current) =>
         current.some((tag) => tag.id === ref.id) ? current : [...current, ref],
       );
-      if (!selectedIds.some((id) => id === ref.id)) {
-        onChange([...selectedIds, ref.id]);
+      const latestIds = selectedIdsRef.current;
+      if (!latestIds.some((id) => id === ref.id)) {
+        onChange([...latestIds, ref.id]);
       }
       setNewName("");
     } catch (error) {
@@ -182,6 +185,11 @@ export function CatalogTagSelect({
           value={search}
           disabled={disabled}
           onChange={(event) => setSearch(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+            }
+          }}
           className={cn(FIELD_INPUT_CLASS, "h-9")}
         />
         {filtered.length === 0 ? (

@@ -159,6 +159,11 @@ export function CatalogCategorySelect({
         value={search}
         disabled={disabled}
         onChange={(event) => setSearch(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+          }
+        }}
         className={cn(FIELD_INPUT_CLASS, "h-9")}
       />
       <select

@@ -402,3 +402,72 @@ test("explains when classification filter options fail to load", async ({ page }
   await expect(page.getByLabel("Categoría", { exact: true })).toBeDisabled();
   await expect(page.getByLabel("Etiqueta", { exact: true })).toBeDisabled();
 });
+
+test("keeps product forms from submitting when Enter is pressed in classification searches", async ({
+  page,
+}) => {
+  const api = await openCatalogApi(page, {
+    profile: ADMIN,
+    categories: seedCategories(),
+    tags: seedTags(),
+    products: seedProducts(),
+  });
+  const patches = async () =>
+    (await api.fetchLog()).filter(
+      (entry) =>
+        entry.method === "PATCH" &&
+        entry.url.endsWith("/api/catalog/products/product-1"),
+    );
+
+  await page.goto("/catalogo/product-1");
+  await openDetailTab(page, "General");
+  const form = page.getByRole("form", { name: "Datos del producto" });
+  await form.getByLabel("Categoría", { exact: true }).selectOption("cat-fiesta");
+  const categorySearch = form.getByLabel("Buscar categoría");
+  await categorySearch.fill("fiesta");
+  await categorySearch.press("Enter");
+  await page.waitForTimeout(200);
+  expect(await patches()).toEqual([]);
+  await form.getByRole("checkbox", { name: "Boda" }).check();
+  const tagSearch = form.getByLabel("Buscar etiqueta");
+  await tagSearch.fill("boda");
+  await tagSearch.press("Enter");
+  await page.waitForTimeout(200);
+  expect(await patches()).toEqual([]);
+});
+
+test("keeps tag selections changed while a new tag is still being created", async ({
+  page,
+}) => {
+  const api = await openCatalogApi(page, {
+    profile: ADMIN,
+    categories: seedCategories(),
+    tags: seedTags(),
+    products: seedProducts(),
+  });
+  let releaseCreate = () => {};
+  const createGate = new Promise<void>((resolve) => {
+    releaseCreate = resolve;
+  });
+  await page.route("**/api/catalog/tags", async (route) => {
+    if (route.request().method() === "POST") {
+      await createGate;
+    }
+    await route.fallback();
+  });
+
+  await page.goto("/catalogo/product-1");
+  await openDetailTab(page, "General");
+  const form = page.getByRole("form", { name: "Datos del producto" });
+  await expect(form.getByRole("button", { name: "Quitar etiqueta Cumpleaños" })).toBeVisible();
+  await form.getByLabel("Nueva etiqueta").fill("Promo");
+  await form.getByRole("button", { name: "Crear etiqueta" }).click();
+  await expect(form.getByRole("button", { name: "Creando…" })).toBeVisible();
+  await form.getByRole("checkbox", { name: "Boda" }).check();
+  await form.getByRole("checkbox", { name: "Cumpleaños" }).uncheck();
+  releaseCreate();
+  await expect(form.getByRole("button", { name: "Quitar etiqueta Promo" })).toBeVisible();
+  await expect(form.getByRole("checkbox", { name: "Boda" })).toBeChecked();
+  await expect(form.getByRole("checkbox", { name: "Cumpleaños" })).not.toBeChecked();
+  expect(api.tags.some((tag) => tag.name === "Promo")).toBe(true);
+});
