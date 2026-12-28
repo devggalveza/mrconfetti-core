@@ -20,10 +20,13 @@ import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
+import { useMinimumLoading } from "@/hooks/use-minimum-loading";
 import { ListCatalogQuerySchema } from "@/lib/catalog-contracts";
 import { catalogListQueryOptions, catalogQueryFailure } from "@/lib/catalog-queries";
 
 const SEARCH_DEBOUNCE_MS = 300;
+const MINIMUM_LOADING_MS = 400;
+const DEFAULT_SKELETON_ROWS = 5;
 const FRAMED_LIST_CLASSES =
   "[&_[data-slot=framed-table]]:border-0 [&_[data-slot=framed-table]]:bg-transparent [&_[data-slot=framed-table]>div:first-child]:rounded-xl [&_[data-slot=framed-table]>div:first-child]:border [&_[data-slot=framed-table]>div:first-child]:bg-card [&_[data-slot=framed-table]_thead]:bg-muted/50 [&_[data-slot=framed-table]_thead_th]:font-semibold [&_[data-slot=framed-table]>div:last-child]:border-t-0 [&_[data-slot=framed-table]>div:last-child]:px-0 [&_[data-slot=framed-table]>div:last-child]:pt-4";
 
@@ -38,6 +41,8 @@ export function CatalogProductList() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const [pageSize, setPageSize] = useState<CatalogPageSize>(CATALOG_DEFAULT_PAGE_SIZE);
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
+  const [displayedRows, setDisplayedRows] = useState(DEFAULT_SKELETON_ROWS);
+  const [lastHasNext, setLastHasNext] = useState(false);
   const currentCursor = cursors[cursors.length - 1];
   const page = cursors.length;
 
@@ -75,24 +80,40 @@ export function CatalogProductList() {
     }
   }, [isUnauthenticated, navigate]);
 
-  const phase: ListPhase = !parsedQuery.success
+  const pendingSearch = queryInput.trim() !== query;
+  const isLoading =
+    pendingSearch ||
+    (parsedQuery.success &&
+      (isUnauthenticated ||
+        listQuery.isFetching ||
+        (listQuery.data === undefined && failure === null)));
+  const showLoading = useMinimumLoading(isLoading, MINIMUM_LOADING_MS);
+  const resolvedPhase: ListPhase = !parsedQuery.success
     ? "invalid"
     : isUnauthenticated
       ? "loading"
-      : listQuery.isFetching
-        ? "loading"
-        : failure?.kind === "forbidden"
-          ? "denied"
-          : failure?.kind === "invalid"
-            ? "invalid"
-            : failure !== null
-              ? "error"
-              : listQuery.data !== undefined
-                ? "ready"
-                : "loading";
+      : failure?.kind === "forbidden"
+        ? "denied"
+        : failure?.kind === "invalid"
+          ? "invalid"
+          : failure !== null
+            ? "error"
+            : listQuery.data !== undefined
+              ? "ready"
+              : "loading";
+  const tableLoading = showLoading || resolvedPhase === "loading";
   const products = listQuery.data ?? [];
   const pageProducts = products.slice(0, pageSize);
   const hasNext = products.length > pageSize;
+  const visualHasNext = tableLoading ? lastHasNext : hasNext;
+
+  useEffect(() => {
+    if (tableLoading || resolvedPhase !== "ready") {
+      return;
+    }
+    setDisplayedRows(Math.max(1, pageProducts.length));
+    setLastHasNext(hasNext);
+  }, [tableLoading, resolvedPhase, pageProducts.length, hasNext]);
 
   function handleIncludeArchivedChange(checked: boolean) {
     setIncludeArchived(checked);
@@ -117,7 +138,7 @@ export function CatalogProductList() {
   }
 
   function handleNextPage() {
-    if (phase !== "ready" || !hasNext) {
+    if (tableLoading || resolvedPhase !== "ready" || !hasNext) {
       return;
     }
     const lastProduct = pageProducts[pageProducts.length - 1];
@@ -134,11 +155,19 @@ export function CatalogProductList() {
   const filtered = query.length > 0 || includeArchived;
 
   const columns: DataTableColumn[] = [
-    { label: "Producto", className: "sm:w-1/2" },
-    { label: "Variantes", className: "text-center" },
-    { label: "Presentaciones", className: "text-center" },
-    { label: "Estado", className: "text-center" },
-    ...(canManage ? [{ label: "Acción", align: "end" as const }] : []),
+    { label: "Producto", className: "w-1/2" },
+    ...(canManage
+      ? [
+          { label: "Variantes", className: "w-[13%] text-center" },
+          { label: "Presentaciones", className: "w-[16%] text-center" },
+          { label: "Estado", className: "w-[11%] text-center" },
+          { label: "Acción", align: "end" as const, className: "w-[10%]" },
+        ]
+      : [
+          { label: "Variantes", className: "w-[16%] text-center" },
+          { label: "Presentaciones", className: "w-[20%] text-center" },
+          { label: "Estado", className: "w-[14%] text-center" },
+        ]),
   ];
 
   return (
@@ -172,35 +201,30 @@ export function CatalogProductList() {
           }
         />
 
-        {phase === "loading" ? <CatalogListSkeleton canManage={canManage} /> : null}
-
-        {phase === "denied" ? (
-          <CatalogDenied message="No tenés permiso para consultar el catálogo." />
+        {tableLoading ? (
+          <div
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+            aria-label="Cargando catálogo"
+            className="sr-only"
+          >
+            <span>Cargando catálogo…</span>
+          </div>
         ) : null}
 
-        {phase === "invalid" ? (
-          <CatalogFormAlert message="El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." />
-        ) : null}
-
-        {phase === "error" ? (
-          <CatalogRetry
-            message="No pudimos cargar el catálogo. Intentá nuevamente."
-            onRetry={handleRetry}
-          />
-        ) : null}
-
-        {phase === "ready" ? (
+        {tableLoading || resolvedPhase === "ready" ? (
           <div className={FRAMED_LIST_CLASSES}>
             <DataTable
               variant="framed"
               label="Productos del catálogo"
-              className="min-w-2xl"
+              className="min-w-2xl table-fixed"
               columns={columns}
               footer={
                 <CatalogListPagination
                   page={page}
                   hasPrevious={cursors.length > 1}
-                  hasNext={hasNext}
+                  hasNext={visualHasNext}
                   pageSize={pageSize}
                   onPrevious={handlePreviousPage}
                   onNext={handleNextPage}
@@ -208,7 +232,9 @@ export function CatalogProductList() {
                 />
               }
             >
-              {pageProducts.length === 0 ? (
+              {tableLoading ? (
+                <CatalogListSkeleton rows={displayedRows} canManage={canManage} />
+              ) : pageProducts.length === 0 ? (
                 <tr>
                   <td
                     colSpan={columns.length}
@@ -229,7 +255,7 @@ export function CatalogProductList() {
                       <Link
                         to="/catalogo/$productId"
                         params={{ productId: product.id }}
-                        className="underline-offset-4 hover:underline"
+                        className="min-w-0 break-words underline-offset-4 hover:underline"
                       >
                         {product.name}
                       </Link>
@@ -266,6 +292,21 @@ export function CatalogProductList() {
               )}
             </DataTable>
           </div>
+        ) : null}
+
+        {!tableLoading && resolvedPhase === "denied" ? (
+          <CatalogDenied message="No tenés permiso para consultar el catálogo." />
+        ) : null}
+
+        {!tableLoading && resolvedPhase === "invalid" ? (
+          <CatalogFormAlert message="El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." />
+        ) : null}
+
+        {!tableLoading && resolvedPhase === "error" ? (
+          <CatalogRetry
+            message="No pudimos cargar el catálogo. Intentá nuevamente."
+            onRetry={handleRetry}
+          />
         ) : null}
       </div>
     </section>
