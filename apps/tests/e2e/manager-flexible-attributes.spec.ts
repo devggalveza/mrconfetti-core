@@ -88,12 +88,8 @@ test("creates a product with custom variant options and generated variants atomi
   const options = page.getByRole("region", { name: "Opciones del producto" });
   await expect(options.getByText("Todavía no definiste opciones.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Nueva variante" }).click();
-  await expect(page.getByRole("dialog", { name: "Nueva variante" })).toBeVisible();
-  await expect(
-    page.getByText("Todavía no hay opciones definidas; la variante se guardará sin atributos."),
-  ).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByText("Variantes adicionales")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Nueva variante" })).toHaveCount(0);
 
   await addDraftOption(page, "Sabor", ["Chocolate", "Vainilla"]);
   await addDraftOption(page, "Tamaño", ["Grande"]);
@@ -108,7 +104,7 @@ test("creates a product with custom variant options and generated variants atomi
   ).toBeVisible();
 
   await continueCreate(page, 3);
-  await expect(page.getByRole("heading", { level: 2, name: "Revisar producto" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Revisar producto" })).toBeVisible();
   const preview = page.getByRole("region", { name: "Variantes del producto" });
   await expect(
     preview.getByRole("row").filter({ hasText: "Chocolate" }).filter({ hasText: "Grande" }),

@@ -73,6 +73,12 @@ async function openStepsToPreview(page: Page, name: string) {
   await openCreateStep(page, name, 5);
 }
 
+function draftPresentationTarget(page: Page, label: string) {
+  return page
+    .locator('[data-slot="draft-presentations"] [data-slot="draft-presentation-target"]')
+    .filter({ has: page.getByRole("heading", { name: label, exact: true }) });
+}
+
 test("renders a centered five-step form with a vertical name field and shared actions without a card", async ({
   page,
 }) => {
@@ -80,7 +86,15 @@ test("renders a centered five-step form with a vertical name field and shared ac
 
   await page.goto("/catalogo/nuevo");
 
-  await expect(page.getByRole("heading", { level: 1, name: "Nuevo producto" })).toHaveCount(1);
+  await expect(page).toHaveTitle("Nuevo producto · MrConfetti");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  const title = page.getByRole("heading", { level: 1, name: "Datos del producto" });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveAttribute("id", "new-product-title");
+  await expect(page.getByRole("heading", { level: 1, name: "Nuevo producto" })).toHaveCount(0);
+  await expect(
+    page.getByText("Cargá los datos y las variantes para sumarlo al catálogo."),
+  ).toHaveCount(0);
   await expect(
     page.getByText("Después de crearlo podrás cargar sus variantes y presentaciones."),
   ).toHaveCount(0);
@@ -95,10 +109,12 @@ test("renders a centered five-step form with a vertical name field and shared ac
   await expect(progress).toHaveAttribute("aria-valuenow", "1");
   await expect(progress).toHaveAttribute("aria-valuetext", "Paso 01/05");
   await expect(page.getByText("01/05")).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 2, name: "Datos del producto" })).toBeVisible();
-  await expect(
-    page.getByText("Ingresá el nombre con el que se identificará en el catálogo."),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Datos del producto" })).toHaveCount(0);
+  const stepDescription = "Ingresá el nombre con el que se identificará en el catálogo.";
+  await expect(page.getByText(stepDescription, { exact: true })).toHaveCount(1);
+  await expect(page.getByText(stepDescription, { exact: true })).toBeVisible();
+  await expect(progress).toHaveAttribute("aria-describedby", "stepper-1-description");
+  await expect(page.locator("#stepper-1-description")).toHaveText(stepDescription);
 
   const actionBar = page.locator('[data-slot="form-action-bar"]');
   await expect(actionBar).toContainText("El producto todavía no se guardó");
@@ -156,6 +172,9 @@ test("restyles the creation stepper as a full-width horizontal step bar with fiv
   await expect(progress).toHaveAttribute("aria-valuenow", "1");
   await expect(progress).toHaveAttribute("aria-valuetext", "Paso 01/05");
   await expect(page.getByText("01/05")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Datos del producto" }),
+  ).toHaveCount(1);
 
   const headerBox = (await header.boundingBox())!;
   const barBox = (await progress.boundingBox())!;
@@ -202,6 +221,10 @@ test("restyles the creation stepper as a full-width horizontal step bar with fiv
   await expect(
     page.getByText("Agregá las opciones que correspondan a este producto o continuá sin variantes."),
   ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Variantes del producto" }),
+  ).toHaveCount(1);
+  await expect(variantsProgress).toHaveAttribute("aria-describedby", "stepper-2-description");
   const completed = variantsProgress.locator('[data-slot="stepper-step"][data-state="complete"]');
   await expect(completed).toHaveCount(1);
   await expect(completed).toContainText("Datos del producto");
@@ -244,8 +267,13 @@ test("restyles the creation stepper as a full-width horizontal step bar with fiv
   await expect(
     reviewProgress.locator('[data-slot="stepper-step"][data-state="current"]'),
   ).toContainText("Revisión");
-  await expect(page.getByRole("heading", { level: 2, name: "Revisar producto" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Revisar producto" }),
+  ).toHaveCount(1);
   await expect(page.getByText("Revisá el producto antes de guardarlo.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Revisar producto" }),
+  ).toHaveCount(1);
 });
 
 test("stretches the stepper across the page container on wide desktops with the sidebar expanded and collapsed", async ({
@@ -327,7 +355,7 @@ test("keeps the current step visible without horizontal overflow on mobile", asy
   await assertContained("Revisión");
 });
 
-test("builds cartesian variants from options, excludes combinations, keeps a manual variant and saves the draft", async ({
+test("builds cartesian variants from options, excludes combinations and saves the draft", async ({
   page,
 }) => {
   const api = await openCatalogApi(page, { profile: ADMIN });
@@ -336,7 +364,9 @@ test("builds cartesian variants from options, excludes combinations, keeps a man
   const variantProgress = page.getByRole("progressbar", { name: "Variantes" });
   await expect(variantProgress).toHaveAttribute("aria-valuemax", "5");
   await expect(variantProgress).toHaveAttribute("aria-valuetext", "Paso 02/05");
-  await expect(page.getByRole("heading", { level: 2, name: "Variantes del producto" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Variantes del producto" }),
+  ).toHaveCount(1);
 
   const options = page.getByRole("region", { name: "Opciones del producto" });
   await expect(options.getByText("Todavía no definiste opciones.")).toBeVisible();
@@ -384,36 +414,8 @@ test("builds cartesian variants from options, excludes combinations, keeps a man
     generated.getByRole("row").filter({ hasText: "Violeta" }).filter({ hasText: "12 pulgadas" }),
   ).toHaveCount(0);
 
-  const manual = page.getByRole("region", { name: "Variantes adicionales" });
-  await expect(manual.getByText("Sin variantes adicionales")).toBeVisible();
-  await page.getByRole("button", { name: "Nueva variante" }).click();
-  const addVariant = page.getByRole("form", { name: "Agregar variante" });
-  await expectFieldGrid(addVariant, ["Color", "Tamaño"]);
-  await addVariant.getByLabel("Color").fill("Mixto");
-  await addVariant.getByRole("button", { name: "Agregar variante" }).click();
-  await expect(manual.getByRole("row").filter({ hasText: "Color: Mixto" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Nueva variante" }).click();
-  const secondManual = page.getByRole("form", { name: "Agregar variante" });
-  await secondManual.getByLabel("Color").fill("Especial");
-  await secondManual.getByLabel("Tamaño").fill("Grande");
-  await secondManual.getByRole("button", { name: "Agregar variante" }).click();
-  const secondRow = manual.getByRole("row").filter({ hasText: "Color: Especial" });
-  await expect(secondRow).toContainText("Tamaño: Grande");
-
-  await secondRow.getByRole("button", { name: "Editar" }).click();
-  const editVariant = page.getByRole("form", { name: "Editar variante" });
-  await expectFieldGrid(editVariant, ["Color", "Tamaño"]);
-  await editVariant.getByLabel("Tamaño").fill("Mediano");
-  await editVariant.getByRole("button", { name: "Guardar variante" }).click();
-  await expect(manual.getByRole("row").filter({ hasText: "Color: Especial" })).toContainText(
-    "Tamaño: Mediano",
-  );
-
-  const mixedRow = manual.getByRole("row").filter({ hasText: "Color: Mixto" });
-  await mixedRow.getByRole("button", { name: "Quitar" }).click();
-  await expect(manual.getByRole("row").filter({ hasText: "Color: Mixto" })).toHaveCount(0);
-  await expect(manual.getByRole("row").filter({ hasText: "Color: Especial" })).toBeVisible();
+  await expect(page.getByText("Variantes adicionales")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Nueva variante" })).toHaveCount(0);
   expect(createPosts(await api.fetchLog())).toHaveLength(0);
 
   await page.getByRole("button", { name: "Continuar" }).click();
@@ -421,7 +423,9 @@ test("builds cartesian variants from options, excludes combinations, keeps a man
     "aria-valuenow",
     "3",
   );
-  await expect(page.getByRole("heading", { level: 2, name: "Imágenes del producto" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Imágenes del producto" }),
+  ).toHaveCount(1);
   await expect(page.getByText("Vista previa temporal: las imágenes no se guardan.")).toBeVisible();
 
   await page.getByRole("button", { name: "Anterior" }).click();
@@ -429,9 +433,15 @@ test("builds cartesian variants from options, excludes combinations, keeps a man
     "aria-valuenow",
     "2",
   );
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Variantes del producto" }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByText("Agregá las opciones que correspondan a este producto o continuá sin variantes."),
+  ).toHaveCount(1);
   await expect(page.getByRole("group", { name: "Opción Color" }).getByLabel("Valores de Color")).toBeVisible();
   await expect(generated.locator("tbody tr")).toHaveCount(3);
-  await expect(manual.getByRole("row").filter({ hasText: "Color: Especial" })).toBeVisible();
+  await expect(page.getByText("Variantes adicionales")).toHaveCount(0);
 
   await continueCreate(page, 2);
   await expect(page.getByRole("progressbar", { name: "Presentaciones" })).toHaveAttribute(
@@ -443,15 +453,14 @@ test("builds cartesian variants from options, excludes combinations, keeps a man
       "Agregá las formas de venta de Globos de látex ahora o más tarde desde el catálogo.",
     ),
   ).toBeVisible();
+  const presentations = page.locator('[data-slot="draft-presentations"]');
+  await expect(presentations.locator('[data-slot="draft-presentation-target"]')).toHaveCount(3);
   for (const label of [
     "Violeta · 18 pulgadas",
     "Blanco · 12 pulgadas",
     "Blanco · 18 pulgadas",
-    "Color: Especial · Tamaño: Mediano",
   ]) {
-    await expect(
-      page.locator('[data-slot="draft-presentations"]').getByRole("button", { name: new RegExp(label) }),
-    ).toBeVisible();
+    await expect(draftPresentationTarget(page, label)).toBeVisible();
   }
   expect(createPosts(await api.fetchLog())).toHaveLength(0);
 
@@ -459,21 +468,21 @@ test("builds cartesian variants from options, excludes combinations, keeps a man
   const reviewProgress = page.getByRole("progressbar", { name: "Revisión" });
   await expect(reviewProgress).toHaveAttribute("aria-valuenow", "5");
   await expect(reviewProgress).toHaveAttribute("aria-valuetext", "Paso 05/05");
-  await expect(page.getByRole("heading", { level: 2, name: "Revisar producto" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Revisar producto" }),
+  ).toHaveCount(1);
   const review = page.locator('[data-slot="product-form"]');
   await expect(review.getByText("Globos de látex", { exact: true })).toBeVisible();
-  await expect(review.getByText("Variantes generadas (4)")).toBeVisible();
+  await expect(review.getByText("Variantes generadas (3)")).toBeVisible();
   const reviewVariants = page.getByRole("region", { name: "Variantes del producto" });
   await expect(reviewVariants.getByRole("columnheader", { name: "Color" })).toBeVisible();
   await expect(reviewVariants.getByRole("columnheader", { name: "Tamaño" })).toBeVisible();
   await expect(
     reviewVariants.getByRole("row").filter({ hasText: "Violeta" }).filter({ hasText: "18 pulgadas" }),
   ).toBeVisible();
-  await expect(
-    reviewVariants.getByRole("row").filter({ hasText: "Especial" }).filter({ hasText: "Mediano" }),
-  ).toBeVisible();
+  await expect(reviewVariants.getByRole("row").filter({ hasText: "Especial" })).toHaveCount(0);
   await expect(review.getByText("Sin imágenes")).toBeVisible();
-  await expect(review.getByText("Sin presentaciones en las 4 variantes.")).toBeVisible();
+  await expect(review.getByText("Sin presentaciones en las 3 variantes.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Anterior" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Guardar producto" })).toBeVisible();
   expect(createPosts(await api.fetchLog())).toHaveLength(0);
@@ -509,12 +518,6 @@ test("builds cartesian variants from options, excludes combinations, keeps a man
             { attributeName: "Tamaño", value: "18 pulgadas" },
           ],
         },
-        {
-          attributes: [
-            { attributeName: "Color", value: "Especial" },
-            { attributeName: "Tamaño", value: "Mediano" },
-          ],
-        },
       ],
     }),
   );
@@ -524,54 +527,55 @@ test("builds cartesian variants from options, excludes combinations, keeps a man
     ["Violeta", "18 pulgadas"],
     ["Blanco", "12 pulgadas"],
     ["Blanco", "18 pulgadas"],
-    ["Especial", "Mediano"],
   ]);
 });
 
-test("creates and edits manual draft variants in a modal that discards changes on cancel and Escape", async ({
+test("opens the presentation dialog per target, discards drafts and resets on reopen", async ({
   page,
 }) => {
   await openCatalogApi(page, { profile: ADMIN });
   await openCreateStep(page, "Inflador", 2);
-  await addDraftOption(page, "Color", ["Rojo", "Azul"]);
+  await addDraftOption(page, "Color", ["Rojo"]);
+  await continueCreate(page, 2);
 
-  const manual = page.getByRole("region", { name: "Variantes adicionales" });
-  const openNew = page.getByRole("button", { name: "Nueva variante" });
-  const addDialog = page.getByRole("dialog", { name: "Nueva variante" });
+  const target = draftPresentationTarget(page, "Rojo");
+  const trigger = target.getByRole("button", { name: "Agregar presentación" });
+  const dialog = page.getByRole("dialog", { name: "Agregar presentación para Rojo" });
+  await expect(target).toContainText("Sin presentaciones");
 
-  await openNew.click();
-  await expect(addDialog).toBeVisible();
-  await expect(addDialog.getByLabel("Color")).toBeFocused();
-  await addDialog.getByLabel("Color").fill("Verde");
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Empaque")).toBeFocused();
+  await dialog.getByLabel("Unidades por presentación").fill("25");
   await page.mouse.click(5, 5);
-  await expect(addDialog.getByLabel("Color")).toHaveValue("Verde");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Unidades por presentación")).toHaveValue("25");
   await page.keyboard.press("Escape");
-  await expect(addDialog).toHaveCount(0);
-  await expect(openNew).toBeFocused();
-  await expect(manual.getByText("Sin variantes adicionales")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(target).toContainText("Sin presentaciones");
 
-  await openNew.click();
-  await expect(addDialog.getByLabel("Color")).toHaveValue("");
-  await addDialog.getByLabel("Color").fill("Rojo");
-  await addDialog.getByRole("button", { name: "Agregar variante" }).click();
-  await expect(addDialog).toHaveCount(0);
-  const row = manual.getByRole("row").filter({ hasText: "Color: Rojo" });
-  await expect(row).toHaveCount(1);
+  await trigger.click();
+  await expect(dialog.getByLabel("Empaque")).toHaveValue("closed_packaging");
+  await expect(dialog.getByLabel("Unidades por presentación")).toHaveValue("10");
+  await expect(dialog.getByRole("checkbox", { name: "Se vende completo" })).not.toBeChecked();
+  await dialog.getByLabel("Unidades por presentación").fill("25");
+  await dialog.getByRole("button", { name: "Cancelar" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(target).toContainText("Sin presentaciones");
 
-  const editDialog = page.getByRole("dialog", { name: "Editar variante" });
-  await row.getByRole("button", { name: "Editar" }).click();
-  await editDialog.getByLabel("Color").fill("Turquesa");
-  await editDialog.getByRole("button", { name: "Cancelar" }).click();
-  await expect(editDialog).toHaveCount(0);
-  await expect(manual.getByText("Color: Turquesa")).toHaveCount(0);
+  await trigger.click();
+  await expect(dialog.getByLabel("Unidades por presentación")).toHaveValue("10");
+  await dialog.getByLabel("Unidades por presentación").fill("25");
+  await dialog.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(target).toContainText("1 presentación");
+  await expect(target.getByText("Empaque cerrado · 25 unidades")).toBeVisible();
+  await expect(target.getByText("Se vende completo: No")).toBeVisible();
 
-  await row.getByRole("button", { name: "Editar" }).click();
-  await expect(editDialog.getByLabel("Color")).toHaveValue("Rojo");
-  await editDialog.getByLabel("Color").fill("Azul");
-  await editDialog.getByRole("button", { name: "Guardar variante" }).click();
-  await expect(editDialog).toHaveCount(0);
-  await expect(manual.getByText("Color: Azul")).toBeVisible();
-  await expect(manual.locator("tbody tr")).toHaveCount(1);
+  await target.getByRole("button", { name: "Quitar presentación" }).click();
+  await expect(target).toContainText("Sin presentaciones");
+  await expect(target.getByText("Empaque cerrado · 25 unidades")).toHaveCount(0);
 });
 
 test("review Edit returns to the corresponding step while preserving local state", async ({ page }) => {
@@ -616,8 +620,36 @@ test("review Edit returns to the corresponding step while preserving local state
     "aria-valuenow",
     "4",
   );
-  await expect(page.getByRole("button", { name: /Rojo/ })).toBeVisible();
+  await expect(draftPresentationTarget(page, "Rojo")).toBeVisible();
   expect(createPosts(await api.fetchLog())).toHaveLength(0);
+});
+
+test("resets the creation draft between mounts without persisting it", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN });
+  await openCreateStep(page, "Borrador temporal", 2);
+  await addDraftOption(page, "Color", ["Rojo"]);
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page).toHaveURL(/\/catalogo$/);
+
+  await page.getByRole("link", { name: "Nuevo producto" }).click();
+  await expect(page).toHaveURL(/\/catalogo\/nuevo$/);
+  await expect(page.getByRole("progressbar", { name: "Datos del producto" })).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
+  await expect(page.getByLabel("Nombre del producto")).toHaveValue("");
+
+  await page.getByLabel("Nombre del producto").fill("Otro borrador");
+  await continueCreate(page, 1);
+  await expect(page.getByText("Todavía no definiste opciones.")).toBeVisible();
+  await expect(page.locator('[data-slot="draft-option"]')).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole("progressbar", { name: "Datos del producto" })).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
+  await expect(page.getByLabel("Nombre del producto")).toHaveValue("");
 });
 
 test("omits variants from the create request and review when the draft has none", async ({
@@ -671,7 +703,9 @@ test("keeps the review and draft when the final save is invalid or a duplicate v
     page.getByRole("alert").filter({ hasText: "Revisá el nombre del producto." }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/catalogo\/nuevo$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Nuevo producto" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Revisar producto" }),
+  ).toBeVisible();
   await expect(page.getByText("Rechazado", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Variantes del producto" }).getByText("Verde"),
@@ -755,7 +789,9 @@ test("previews product images with keyboard, file and drop input, rejects unsupp
   const api = await openCatalogApi(page, { profile: ADMIN });
   await openCreateStep(page, "Globos de látex", 3);
 
-  await expect(page.getByRole("heading", { level: 2, name: "Imágenes del producto" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Imágenes del producto" }),
+  ).toHaveCount(1);
   await expect(
     page.getByText("Agregá una o varias imágenes. La primera será la portada del producto."),
   ).toBeVisible();
@@ -843,7 +879,9 @@ test("adds local presentations per variant, reconciles stale links and confirms 
     "aria-valuenow",
     "4",
   );
-  await expect(page.getByRole("heading", { level: 2, name: "Presentaciones" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Presentaciones" }),
+  ).toHaveCount(1);
   await expect(
     page.getByText(
       "Agregá las formas de venta de Globos de látex ahora o más tarde desde el catálogo.",
@@ -851,47 +889,56 @@ test("adds local presentations per variant, reconciles stale links and confirms 
   ).toBeVisible();
 
   const presentations = page.locator('[data-slot="draft-presentations"]');
-  const redToggle = presentations.getByRole("button", { name: /Rojo/ });
-  const blueToggle = presentations.getByRole("button", { name: /Azul/ });
-  await expect(redToggle).toContainText("Sin presentaciones");
-  await expect(blueToggle).toContainText("Sin presentaciones");
-  await expect(presentations.getByRole("button", { name: "Agregar presentación" })).toBeVisible();
-  await expect(presentations.getByLabel("Empaque")).toHaveValue("closed_packaging");
-  await expect(presentations.getByLabel("Unidades por presentación")).toHaveValue("10");
-  await expect(
-    presentations.getByText("Stock inicial: 0. Las entradas se registran en Inventario."),
-  ).toBeVisible();
+  const redRow = draftPresentationTarget(page, "Rojo");
+  const blueRow = draftPresentationTarget(page, "Azul");
+  await expect(presentations.locator('[data-slot="draft-presentation-target"]')).toHaveCount(2);
+  await expect(redRow).toContainText("Sin presentaciones");
+  await expect(blueRow).toContainText("Sin presentaciones");
 
-  await presentations.getByLabel("Unidades por presentación").fill("0");
-  await presentations.getByRole("button", { name: "Agregar presentación" }).click();
+  await redRow.getByRole("button", { name: "Agregar presentación" }).click();
+  const redDialog = page.getByRole("dialog", { name: "Agregar presentación para Rojo" });
+  await expect(redDialog).toBeVisible();
+  await expect(redDialog.getByLabel("Empaque")).toHaveValue("closed_packaging");
+  await expect(redDialog.getByLabel("Unidades por presentación")).toHaveValue("10");
   await expect(
-    presentations.getByText("Ingresá una cantidad de unidades mayor a 0."),
+    redDialog.getByText("Stock inicial: 0. Las entradas se registran en Inventario."),
   ).toBeVisible();
-  await presentations.getByLabel("Unidades por presentación").fill("10");
-  await presentations.getByRole("checkbox", { name: "Se vende completo" }).check();
-  await presentations.getByRole("button", { name: "Agregar presentación" }).click();
-  await expect(presentations.getByText("Empaque cerrado · 10 unidades")).toBeVisible();
-  await expect(presentations.getByText("Se vende completo: Sí")).toBeVisible();
-  await expect(presentations.getByText("Stock inicial: 0", { exact: true })).toBeVisible();
-  await expect(redToggle).toContainText("1 presentación");
+  await redDialog.getByLabel("Unidades por presentación").fill("0");
+  await redDialog.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(
+    redDialog.getByText("Ingresá una cantidad de unidades mayor a 0."),
+  ).toBeVisible();
+  await redDialog.getByLabel("Unidades por presentación").fill("10");
+  await redDialog.getByRole("checkbox", { name: "Se vende completo" }).check();
+  await redDialog.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(redDialog).toHaveCount(0);
+  await expect(redRow.getByText("Empaque cerrado · 10 unidades")).toBeVisible();
+  await expect(redRow.getByText("Se vende completo: Sí")).toBeVisible();
+  await expect(redRow.getByText("Stock inicial: 0", { exact: true })).toBeVisible();
+  await expect(redRow).toContainText("1 presentación");
   expect(createPosts(await api.fetchLog())).toHaveLength(0);
 
-  await presentations.getByRole("button", { name: "Agregar presentación" }).click();
+  await redRow.getByRole("button", { name: "Agregar presentación" }).click();
+  const duplicateDialog = page.getByRole("dialog", { name: "Agregar presentación para Rojo" });
+  await duplicateDialog.getByRole("checkbox", { name: "Se vende completo" }).check();
+  await duplicateDialog.getByRole("button", { name: "Agregar presentación" }).click();
   await expect(
-    presentations.getByText(
+    duplicateDialog.getByText(
       "Ya existe una presentación con esa combinación para esta variante.",
     ),
   ).toBeVisible();
+  await duplicateDialog.getByRole("button", { name: "Cancelar" }).click();
+  await expect(duplicateDialog).toHaveCount(0);
 
-  await blueToggle.click();
-  const bluePanel = presentations.locator('[data-slot="draft-presentation-panel"]');
-  await expect(bluePanel).toBeVisible();
-  await bluePanel.getByLabel("Empaque").selectOption("loose_units");
-  await bluePanel.getByLabel("Unidades por presentación").fill("5");
-  await bluePanel.getByRole("button", { name: "Agregar presentación" }).click();
-  await expect(bluePanel.getByText("Unidades sueltas · 5 unidades")).toBeVisible();
-  await expect(bluePanel.getByText("Se vende completo: No")).toBeVisible();
-  await expect(blueToggle).toContainText("1 presentación");
+  await blueRow.getByRole("button", { name: "Agregar presentación" }).click();
+  const blueDialog = page.getByRole("dialog", { name: "Agregar presentación para Azul" });
+  await blueDialog.getByLabel("Empaque").selectOption("loose_units");
+  await blueDialog.getByLabel("Unidades por presentación").fill("5");
+  await blueDialog.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(blueDialog).toHaveCount(0);
+  await expect(blueRow.getByText("Unidades sueltas · 5 unidades")).toBeVisible();
+  await expect(blueRow.getByText("Se vende completo: No")).toBeVisible();
+  await expect(blueRow).toContainText("1 presentación");
 
   await page.getByRole("button", { name: "Anterior" }).click();
   await page.getByRole("button", { name: "Anterior" }).click();
@@ -903,13 +950,16 @@ test("adds local presentations per variant, reconciles stale links and confirms 
     name: "Quitar valor Azul de Color",
   }).click();
   await continueCreate(page, 2);
-  await expect(page.getByRole("button", { name: /Azul/ })).toHaveCount(0);
-  await expect(redToggle).toContainText("1 presentación");
-  await expect(presentations.getByText("Empaque cerrado · 10 unidades")).toBeVisible();
+  await expect(draftPresentationTarget(page, "Azul")).toHaveCount(0);
+  await expect(presentations.locator('[data-slot="draft-presentation-target"]')).toHaveCount(1);
+  await expect(redRow).toContainText("1 presentación");
+  await expect(redRow.getByText("Empaque cerrado · 10 unidades")).toBeVisible();
   await expect(presentations.getByText("Unidades sueltas · 5 unidades")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Continuar" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Revisar producto" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Revisar producto" }),
+  ).toHaveCount(1);
   const review = page.locator('[data-slot="product-form"]');
   await expect(review.getByRole("img", { name: "Vista previa de portada.png" })).toBeVisible();
   await expect(review.getByText(/Empaque cerrado · 10 unidades/)).toBeVisible();
@@ -960,12 +1010,16 @@ test("supports product-level local presentations and drops them when variants ap
   await openCreateStep(page, "Producto simple", 4);
 
   const presentations = page.locator('[data-slot="draft-presentations"]');
-  const productToggle = presentations.getByRole("button", { name: /Producto/ });
-  await expect(productToggle).toBeVisible();
-  await presentations.getByLabel("Unidades por presentación").fill("3");
-  await presentations.getByRole("button", { name: "Agregar presentación" }).click();
-  await expect(presentations.getByText("Empaque cerrado · 3 unidades")).toBeVisible();
-  await expect(productToggle).toContainText("1 presentación");
+  const productRow = draftPresentationTarget(page, "Producto");
+  await expect(productRow).toBeVisible();
+  await expect(productRow).toContainText("Sin presentaciones");
+  await productRow.getByRole("button", { name: "Agregar presentación" }).click();
+  const productDialog = page.getByRole("dialog", { name: "Agregar presentación para Producto" });
+  await productDialog.getByLabel("Unidades por presentación").fill("3");
+  await productDialog.getByRole("button", { name: "Agregar presentación" }).click();
+  await expect(productDialog).toHaveCount(0);
+  await expect(productRow.getByText("Empaque cerrado · 3 unidades")).toBeVisible();
+  await expect(productRow).toContainText("1 presentación");
 
   await page.getByRole("button", { name: "Anterior" }).click();
   await page.getByRole("button", { name: "Anterior" }).click();
@@ -975,10 +1029,58 @@ test("supports product-level local presentations and drops them when variants ap
   );
   await addDraftOption(page, "Color", ["Rojo"]);
   await continueCreate(page, 2);
-  await expect(productToggle).toHaveCount(0);
-  const variantToggle = presentations.getByRole("button", { name: /Rojo/ });
-  await expect(variantToggle).toContainText("Sin presentaciones");
+  await expect(draftPresentationTarget(page, "Producto")).toHaveCount(0);
+  const variantRow = draftPresentationTarget(page, "Rojo");
+  await expect(variantRow).toContainText("Sin presentaciones");
   await expect(presentations.getByText("Empaque cerrado · 3 unidades")).toHaveCount(0);
+});
+
+test("keeps presentation targets and the add dialog within mobile and desktop viewports", async ({
+  page,
+}) => {
+  await openCatalogApi(page, { profile: ADMIN });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCreateStep(page, "Responsive", 2);
+  await addDraftOption(page, "Color", ["Rojo"]);
+  await continueCreate(page, 2);
+
+  const target = draftPresentationTarget(page, "Rojo");
+  const trigger = target.getByRole("button", { name: "Agregar presentación" });
+  await expect(target).toBeVisible();
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+  const mobileTargetBox = (await target.boundingBox())!;
+  expect(mobileTargetBox.x).toBeGreaterThanOrEqual(-1);
+  expect(mobileTargetBox.x + mobileTargetBox.width).toBeLessThanOrEqual(391);
+
+  await trigger.click();
+  const mobileDialog = page.getByRole("dialog", { name: "Agregar presentación para Rojo" });
+  await expect(mobileDialog).toBeVisible();
+  const mobileDialogBox = (await mobileDialog.boundingBox())!;
+  expect(mobileDialogBox.x).toBeGreaterThanOrEqual(-1);
+  expect(mobileDialogBox.x + mobileDialogBox.width).toBeLessThanOrEqual(391);
+  await mobileDialog.getByRole("button", { name: "Cancelar" }).click();
+  await expect(mobileDialog).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(target).toBeVisible();
+  const desktopTargetBox = (await target.boundingBox())!;
+  expect(desktopTargetBox.width).toBeGreaterThan(600);
+  const labelBox = (await target.getByRole("heading", { name: "Rojo" }).boundingBox())!;
+  const triggerBox = (await trigger.boundingBox())!;
+  expect(triggerBox.x).toBeGreaterThan(labelBox.x + labelBox.width);
+  expect(Math.abs(triggerBox.y - labelBox.y)).toBeLessThan(12);
+
+  await trigger.click();
+  const desktopDialog = page.getByRole("dialog", { name: "Agregar presentación para Rojo" });
+  await expect(desktopDialog).toBeVisible();
+  const desktopDialogBox = (await desktopDialog.boundingBox())!;
+  expect(desktopDialogBox.x).toBeGreaterThanOrEqual(0);
+  expect(desktopDialogBox.x + desktopDialogBox.width).toBeLessThanOrEqual(1280);
+  await desktopDialog.getByRole("button", { name: "Cancelar" }).click();
 });
 
 test("keeps variants and presentations in cards with two-column modal forms and error recovery", async ({

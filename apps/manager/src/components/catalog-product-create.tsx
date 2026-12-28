@@ -1,7 +1,8 @@
+import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
 import { CatalogCreateActions } from "@/components/catalog-create-step-actions";
-import type { DraftVariantAttribute } from "@/components/catalog-draft-attributes";
+import { useCatalogDraftStore } from "@/components/catalog-draft-store-context";
 import {
   CatalogDraftOptionsEditor,
   CatalogDraftVariantsTable,
@@ -11,12 +12,6 @@ import {
   type CatalogDraftPresentationTarget,
 } from "@/components/catalog-draft-presentations";
 import {
-  DraftVariantEditor,
-  draftVariantBody,
-  draftVariantSummary,
-  type DraftVariantValues,
-} from "@/components/catalog-draft-variant-editor";
-import {
   CatalogProductImages,
   CatalogProductImagesPreview,
 } from "@/components/catalog-product-images";
@@ -25,50 +20,30 @@ import {
   CatalogFormAlert,
   CatalogUncertainResult,
 } from "@/components/catalog-states";
-import { DataTableCell, DataTable } from "@/components/data-table";
+import { DataTable } from "@/components/data-table";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS, FormSectionHeader } from "@/components/ui/field";
+import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/field";
 import { ConfirmModal } from "@/components/ui/modal";
 import { Stepper } from "@/components/ui/stepper";
 import {
   CATALOG_DUPLICATE_VARIANT_MESSAGE,
   CATALOG_NEUTRAL_CONFLICT_MESSAGE,
   CreateCatalogProductBodySchema,
-  CreateCatalogProductVariantBodySchema,
   catalogAttributeConflictCopy,
   createCatalogProduct,
+  type CreateCatalogProductBody,
 } from "@/lib/catalog-api";
-import { releaseCatalogDraftImages, type CatalogDraftImage } from "@/lib/catalog-draft-images";
+import { catalogDraftSelectors } from "@/lib/catalog-draft-store";
 import {
   catalogDraftCreateProductBody,
-  createCatalogDraftOptions,
-  excludeCatalogDraftVariant,
   generateCatalogDraftVariants,
   type CatalogDraftGeneratedVariant,
-  type CatalogDraftOptionsModel,
 } from "@/lib/catalog-draft-options";
-import {
-  catalogDraftPresentationLabel,
-  reconcileCatalogDraftPresentations,
-  type CatalogDraftPresentation,
-} from "@/lib/catalog-draft-presentations";
+import { catalogDraftPresentationLabel } from "@/lib/catalog-draft-presentations";
+import { catalogMutationKeys } from "@/lib/catalog-queries";
 import { API_BASE } from "@/lib/server-api";
-
-type Step = 1 | 2 | 3 | 4 | 5;
-
-type FormErrors = {
-  name?: string;
-  form?: string;
-};
-
-type DraftVariant = {
-  id: string;
-  values: DraftVariantValues;
-};
-
-type DraftEditorState = { mode: "add" } | { mode: "edit"; id: string };
 
 const STEPPER_PAGE_CONTAINER_STYLE =
   '[data-slot="page-container"]:has(> [data-slot="stepper"]) { max-width: none; }';
@@ -108,44 +83,93 @@ function preventInputEnter(event: KeyboardEvent<HTMLElement>) {
   }
 }
 
-function variantKeysFor(
-  model: CatalogDraftOptionsModel,
-  manualVariants: readonly DraftVariant[],
-): string[] {
-  const generation = generateCatalogDraftVariants(model);
-  const keys = generation.ok ? generation.variants.map((variant) => variant.combinationKey) : [];
-  return [...keys, ...manualVariants.map((variant) => `manual:${variant.id}`)];
-}
-
 export function CatalogProductCreate() {
   const navigate = useNavigate();
   const profile = useStaffProfile();
   const canManage = profile.capabilities.includes("catalog:manage");
-  const [step, setStep] = useState<Step>(1);
-  const [name, setName] = useState("");
-  const [optionsModel, setOptionsModel] = useState<CatalogDraftOptionsModel>(() =>
-    createCatalogDraftOptions(),
-  );
-  const [variants, setVariants] = useState<DraftVariant[]>([]);
-  const [images, setImages] = useState<CatalogDraftImage[]>([]);
-  const [presentations, setPresentations] = useState<CatalogDraftPresentation[]>([]);
-  const [editor, setEditor] = useState<DraftEditorState | null>(null);
-  const [errors, setErrors] = useState<FormErrors>({});
-  const [uncertain, setUncertain] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [confirmingExtras, setConfirmingExtras] = useState(false);
+  const step = useCatalogDraftStore(catalogDraftSelectors.step);
+  const name = useCatalogDraftStore(catalogDraftSelectors.name);
+  const optionsModel = useCatalogDraftStore(catalogDraftSelectors.optionsModel);
+  const images = useCatalogDraftStore(catalogDraftSelectors.images);
+  const presentations = useCatalogDraftStore(catalogDraftSelectors.presentations);
+  const errors = useCatalogDraftStore(catalogDraftSelectors.errors);
+  const uncertain = useCatalogDraftStore(catalogDraftSelectors.uncertain);
+  const confirmingExtras = useCatalogDraftStore(catalogDraftSelectors.confirmingExtras);
+  const setName = useCatalogDraftStore(catalogDraftSelectors.setName);
+  const setStep = useCatalogDraftStore(catalogDraftSelectors.setStep);
+  const goToStep = useCatalogDraftStore(catalogDraftSelectors.goToStep);
+  const setErrors = useCatalogDraftStore(catalogDraftSelectors.setErrors);
+  const clearErrors = useCatalogDraftStore(catalogDraftSelectors.clearErrors);
+  const setOptionsModel = useCatalogDraftStore(catalogDraftSelectors.setOptionsModel);
+  const excludeVariant = useCatalogDraftStore(catalogDraftSelectors.excludeVariant);
+  const setImages = useCatalogDraftStore(catalogDraftSelectors.setImages);
+  const addPresentation = useCatalogDraftStore(catalogDraftSelectors.addPresentation);
+  const removePresentation = useCatalogDraftStore(catalogDraftSelectors.removePresentation);
+  const setUncertain = useCatalogDraftStore(catalogDraftSelectors.setUncertain);
+  const setConfirmingExtras = useCatalogDraftStore(catalogDraftSelectors.setConfirmingExtras);
   const submittingRef = useRef(false);
-  const nextDraftIdRef = useRef(0);
-  const nextPresentationSequenceRef = useRef(0);
-  const imagesRef = useRef<CatalogDraftImage[]>(images);
-  imagesRef.current = images;
+  const headerRef = useRef<HTMLDivElement>(null);
+  const stepDescriptionId = `stepper-${step}-description`;
 
-  useEffect(
-    () => () => {
-      releaseCatalogDraftImages(imagesRef.current);
+  const createProduct = useMutation({
+    mutationKey: catalogMutationKeys.createProduct(),
+    mutationFn: (body: CreateCatalogProductBody) => {
+      if (!API_BASE) {
+        return Promise.resolve({
+          ok: false as const,
+          failure: { kind: "unavailable" as const },
+        });
+      }
+      return createCatalogProduct(API_BASE, body);
     },
-    [],
-  );
+    retry: false,
+    networkMode: "always",
+    gcTime: 0,
+    onSuccess: (result) => {
+      if (result.ok) {
+        void navigate({ to: "/catalogo/$productId", params: { productId: result.data.id } });
+        return;
+      }
+      if (result.failure.kind === "invalid") {
+        setErrors({ form: "Revisá el nombre del producto." });
+        return;
+      }
+      if (result.failure.kind === "unauthenticated") {
+        void navigate({ to: "/login", replace: true });
+        return;
+      }
+      if (result.failure.kind === "forbidden") {
+        setErrors({ form: "No tenés permiso para crear productos." });
+        return;
+      }
+      if (result.failure.kind === "conflict") {
+        setErrors({
+          form:
+            result.failure.message === CATALOG_DUPLICATE_VARIANT_MESSAGE
+              ? "Ya existe una variante con esa combinación para este producto."
+              : (catalogAttributeConflictCopy(result.failure.message) ??
+                CATALOG_NEUTRAL_CONFLICT_MESSAGE),
+        });
+        return;
+      }
+      setUncertain(true);
+    },
+    onError: () => {
+      setUncertain(true);
+    },
+    onSettled: () => {
+      submittingRef.current = false;
+    },
+  });
+  const submitting = createProduct.isPending;
+
+  useEffect(() => {
+    const heading = headerRef.current?.querySelector("h1");
+    const description = heading?.parentElement?.parentElement?.querySelector("p");
+    if (description) {
+      description.id = stepDescriptionId;
+    }
+  }, [stepDescriptionId]);
 
   const breadcrumb = [
     { label: "Inicio", to: "/" as const },
@@ -172,16 +196,6 @@ export function CatalogProductCreate() {
   const generationError = generation.ok
     ? null
     : `No se pueden generar más de ${generation.error.limit} variantes. Reducí la cantidad de valores.`;
-  const optionAttributes: DraftVariantAttribute[] = optionsModel.options.map((option) => ({
-    id: option.id,
-    name: option.name,
-  }));
-
-  function goToStep(next: Step) {
-    setErrors({});
-    setEditor(null);
-    setStep(next);
-  }
 
   function handleCancel() {
     void navigate({ to: "/catalogo" });
@@ -194,90 +208,7 @@ export function CatalogProductCreate() {
       return;
     }
     setName(parsed.data.name);
-    setErrors({});
-    setStep(2);
-  }
-
-  function handleOptionsChange(next: CatalogDraftOptionsModel) {
-    const optionIds = new Set(next.options.map((option) => option.id));
-    const nextVariants = variants.map((variant) => {
-      const entries = Object.entries(variant.values).filter(([optionId]) =>
-        optionIds.has(optionId),
-      );
-      if (entries.length === Object.keys(variant.values).length) {
-        return variant;
-      }
-      return { ...variant, values: Object.fromEntries(entries) };
-    });
-    setOptionsModel(next);
-    setVariants(nextVariants);
-    setPresentations((current) =>
-      reconcileCatalogDraftPresentations(current, variantKeysFor(next, nextVariants)),
-    );
-  }
-
-  function handleExcludeVariant(variant: CatalogDraftGeneratedVariant) {
-    const result = excludeCatalogDraftVariant(optionsModel, variant);
-    if (!result.ok) {
-      setErrors({ form: "Revisá las opciones del producto." });
-      return;
-    }
-    handleOptionsChange(result.model);
-  }
-
-  function openNewVariantEditor() {
-    setErrors({});
-    setEditor({ mode: "add" });
-  }
-
-  function openEditVariantEditor(id: string) {
-    setErrors({});
-    setEditor({ mode: "edit", id });
-  }
-
-  function handleAddVariant(values: DraftVariantValues) {
-    nextDraftIdRef.current += 1;
-    const nextVariants = [
-      ...variants,
-      { id: `draft-variant-${nextDraftIdRef.current}`, values },
-    ];
-    setVariants(nextVariants);
-    setEditor(null);
-    setPresentations((current) =>
-      reconcileCatalogDraftPresentations(current, variantKeysFor(optionsModel, nextVariants)),
-    );
-  }
-
-  function handleUpdateVariant(id: string, values: DraftVariantValues) {
-    const nextVariants = variants.map((variant) =>
-      variant.id === id ? { ...variant, values } : variant,
-    );
-    setVariants(nextVariants);
-    setEditor(null);
-    setPresentations((current) =>
-      reconcileCatalogDraftPresentations(current, variantKeysFor(optionsModel, nextVariants)),
-    );
-  }
-
-  function handleRemoveVariant(id: string) {
-    const nextVariants = variants.filter((variant) => variant.id !== id);
-    setVariants(nextVariants);
-    setEditor((current) => (current?.mode === "edit" && current.id === id ? null : current));
-    setPresentations((current) =>
-      reconcileCatalogDraftPresentations(current, variantKeysFor(optionsModel, nextVariants)),
-    );
-  }
-
-  function handleAddPresentation(input: Omit<CatalogDraftPresentation, "id">) {
-    nextPresentationSequenceRef.current += 1;
-    setPresentations((current) => [
-      ...current,
-      { id: `draft-presentation-${nextPresentationSequenceRef.current}`, ...input },
-    ]);
-  }
-
-  function handleRemovePresentation(id: string) {
-    setPresentations((current) => current.filter((presentation) => presentation.id !== id));
+    goToStep(2);
   }
 
   function handleSaveRequest() {
@@ -285,39 +216,28 @@ export function CatalogProductCreate() {
       return;
     }
     if (images.length > 0 || presentations.length > 0) {
-      setErrors({});
+      clearErrors();
       setConfirmingExtras(true);
       return;
     }
-    void handleSave();
+    handleSave();
   }
 
-  async function handleSave() {
+  function handleSave() {
     if (submittingRef.current) {
       return;
     }
     setUncertain(false);
-    setErrors({});
+    clearErrors();
     const parsedName = CreateCatalogProductBodySchema.safeParse({ name });
     if (!parsedName.success) {
       setStep(1);
       setErrors({ name: "Ingresá un nombre para el producto." });
       return;
     }
-    const extraVariants = variants.map((variant) =>
-      draftVariantBody(optionAttributes, variant.values),
-    );
-    for (const extraVariant of extraVariants) {
-      if (!CreateCatalogProductVariantBodySchema.safeParse(extraVariant).success) {
-        setStep(2);
-        setErrors({ form: "Revisá los datos de la variante." });
-        return;
-      }
-    }
     const bodyResult = catalogDraftCreateProductBody({
       name: parsedName.data.name,
       model: optionsModel,
-      extraVariants,
     });
     if (!bodyResult.ok) {
       setStep(2);
@@ -337,37 +257,7 @@ export function CatalogProductCreate() {
       return;
     }
     submittingRef.current = true;
-    setSubmitting(true);
-    const result = await createCatalogProduct(API_BASE, parsedBody.data);
-    if (result.ok) {
-      void navigate({ to: "/catalogo/$productId", params: { productId: result.data.id } });
-      return;
-    }
-    submittingRef.current = false;
-    setSubmitting(false);
-    if (result.failure.kind === "invalid") {
-      setErrors({ form: "Revisá el nombre del producto." });
-      return;
-    }
-    if (result.failure.kind === "unauthenticated") {
-      void navigate({ to: "/login", replace: true });
-      return;
-    }
-    if (result.failure.kind === "forbidden") {
-      setErrors({ form: "No tenés permiso para crear productos." });
-      return;
-    }
-    if (result.failure.kind === "conflict") {
-      setErrors({
-        form:
-          result.failure.message === CATALOG_DUPLICATE_VARIANT_MESSAGE
-            ? "Ya existe una variante con esa combinación para este producto."
-            : (catalogAttributeConflictCopy(result.failure.message) ??
-              CATALOG_NEUTRAL_CONFLICT_MESSAGE),
-      });
-      return;
-    }
-    setUncertain(true);
+    createProduct.mutate(parsedBody.data);
   }
 
   const stepMeta = STEPS[step - 1]!;
@@ -375,34 +265,21 @@ export function CatalogProductCreate() {
     step === 4
       ? `Agregá las formas de venta de ${name} ahora o más tarde desde el catálogo.`
       : stepMeta.description;
-  const stepDescriptionId = `stepper-${step}-description`;
-  const editingVariant =
-    editor?.mode === "edit" ? (variants.find((variant) => variant.id === editor.id) ?? null) : null;
-  const editorInitialValues: DraftVariantValues = editingVariant?.values ?? {};
-
-  const presentationTargets: CatalogDraftPresentationTarget[] = [
-    ...generatedVariants.map((variant) => ({
+  const presentationTargets: CatalogDraftPresentationTarget[] = generatedVariants.map(
+    (variant) => ({
       key: variant.combinationKey,
       label: variant.selections.map((selection) => selection.value).join(" · "),
-    })),
-    ...variants.map((variant) => ({
-      key: `manual:${variant.id}`,
-      label: draftVariantSummary(optionAttributes, variant.values),
-    })),
-  ];
+    }),
+  );
   if (presentationTargets.length === 0) {
     presentationTargets.push({ key: null, label: "Producto" });
   }
-  const reviewVariants = [
-    ...generatedVariants.map((variant) => ({
-      key: variant.combinationKey,
-      values: Object.fromEntries(variant.selections.map((selection) => [selection.optionId, selection.value])),
-    })),
-    ...variants.map((variant) => ({
-      key: `manual:${variant.id}`,
-      values: variant.values,
-    })),
-  ];
+  const reviewVariants = generatedVariants.map((variant) => ({
+    key: variant.combinationKey,
+    values: Object.fromEntries(
+      variant.selections.map((selection) => [selection.optionId, selection.value]),
+    ),
+  }));
   const reviewColumns =
     optionsModel.options.length > 0
       ? optionsModel.options.map((option) => ({ label: option.name }))
@@ -434,19 +311,15 @@ export function CatalogProductCreate() {
         aria-labelledby="new-product-title"
         className="mx-auto w-full max-w-[810px] space-y-8 pt-6 sm:pt-8"
       >
-        <PageHeader
-          title="Nuevo producto"
-          titleId="new-product-title"
-          description="Cargá los datos y las variantes para sumarlo al catálogo."
-          breadcrumb={breadcrumb}
-        />
+        <div ref={headerRef}>
+          <PageHeader
+            title={stepMeta.heading}
+            titleId="new-product-title"
+            description={stepDescription}
+            breadcrumb={breadcrumb}
+          />
+        </div>
         <div data-slot="product-form" className="space-y-8">
-          <div className="space-y-1.5">
-            <h2 className="text-2xl font-semibold tracking-tight">{stepMeta.heading}</h2>
-            <p id={stepDescriptionId} className="text-sm text-muted-foreground">
-              {stepDescription}
-            </p>
-          </div>
           <div className="space-y-8">
             {step === 1 ? (
               <>
@@ -470,12 +343,7 @@ export function CatalogProductCreate() {
                       disabled={submitting}
                       aria-invalid={errors.name ? "true" : undefined}
                       aria-describedby={errors.name ? "product-name-error" : undefined}
-                      onChange={(event) => {
-                        setName(event.target.value);
-                        if (errors.name) {
-                          setErrors({});
-                        }
-                      }}
+                      onChange={(event) => setName(event.target.value)}
                       placeholder="Ej.: Globo metálico"
                       className={FIELD_INPUT_CLASS}
                     />
@@ -502,105 +370,18 @@ export function CatalogProductCreate() {
                 <CatalogDraftOptionsEditor
                   model={optionsModel}
                   disabled={submitting}
-                  onChange={handleOptionsChange}
+                  onChange={setOptionsModel}
                 />
                 <CatalogDraftVariantsTable
                   model={optionsModel}
                   variants={generatedVariants}
                   disabled={submitting}
-                  onExclude={handleExcludeVariant}
+                  onExclude={excludeVariant}
                 />
-                <section data-slot="draft-extra-variants" className="space-y-4">
-                  <FormSectionHeader
-                    title="Variantes adicionales"
-                    description="Agregá variantes que no salen de las combinaciones o editá las tuyas."
-                    actions={
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="min-h-10"
-                        disabled={submitting}
-                        onClick={openNewVariantEditor}
-                      >
-                        Nueva variante
-                      </Button>
-                    }
-                  />
-                  {editor?.mode === "add" ? (
-                    <DraftVariantEditor
-                      key="draft-variant-add"
-                      mode="add"
-                      attributes={optionAttributes}
-                      initialValues={{}}
-                      onSave={handleAddVariant}
-                      onCancel={() => setEditor(null)}
-                    />
-                  ) : null}
-                  {editingVariant !== null ? (
-                    <DraftVariantEditor
-                      key={`draft-variant-edit-${editingVariant.id}`}
-                      mode="edit"
-                      attributes={optionAttributes}
-                      initialValues={editorInitialValues}
-                      onSave={(values) => handleUpdateVariant(editingVariant.id, values)}
-                      onCancel={() => setEditor(null)}
-                    />
-                  ) : null}
-                  <DataTable
-                    variant="framed"
-                    label="Variantes adicionales"
-                    className="min-w-xl"
-                    columns={[{ label: "Variante" }, { label: "Acciones", align: "end" }]}
-                  >
-                    {variants.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={2}
-                          className="px-3 py-6 text-left text-sm text-muted-foreground sm:text-center"
-                        >
-                          Sin variantes adicionales
-                        </td>
-                      </tr>
-                    ) : (
-                      variants.map((variant) => (
-                        <tr key={variant.id}>
-                          <th
-                            scope="row"
-                            className="px-3 py-3.5 text-left align-middle font-medium text-foreground"
-                          >
-                            {draftVariantSummary(optionAttributes, variant.values)}
-                          </th>
-                          <DataTableCell align="end" className="align-middle">
-                            <div className="inline-flex flex-wrap justify-end gap-2">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={submitting}
-                                onClick={() => openEditVariantEditor(variant.id)}
-                              >
-                                Editar
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={submitting}
-                                onClick={() => handleRemoveVariant(variant.id)}
-                              >
-                                Quitar
-                              </Button>
-                            </div>
-                          </DataTableCell>
-                        </tr>
-                      ))
-                    )}
-                  </DataTable>
-                </section>
                 <CatalogCreateActions
                   status={saveMessage}
                   submitting={submitting}
-                  continueDisabled={editor !== null || !generation.ok}
+                  continueDisabled={!generation.ok}
                   onCancel={handleCancel}
                   onPrevious={() => goToStep(1)}
                   onContinue={() => goToStep(3)}
@@ -631,8 +412,8 @@ export function CatalogProductCreate() {
                   targets={presentationTargets}
                   presentations={presentations}
                   disabled={submitting}
-                  onAdd={handleAddPresentation}
-                  onRemove={handleRemovePresentation}
+                  onAdd={addPresentation}
+                  onRemove={removePresentation}
                 />
                 <CatalogCreateActions
                   status={saveMessage}
@@ -702,20 +483,14 @@ export function CatalogProductCreate() {
                       ) : (
                         reviewVariants.map((variant) => (
                           <tr key={variant.key}>
-                            {optionsModel.options.length > 0 ? (
-                              optionsModel.options.map((option) => (
-                                <td
-                                  key={option.id}
-                                  className="px-3 py-3.5 text-foreground"
-                                >
-                                  {variant.values[option.id] ?? ""}
-                                </td>
-                              ))
-                            ) : (
-                              <td className="px-3 py-3.5 text-foreground">
-                                {draftVariantSummary(optionAttributes, variant.values)}
+                            {optionsModel.options.map((option) => (
+                              <td
+                                key={option.id}
+                                className="px-3 py-3.5 text-foreground"
+                              >
+                                {variant.values[option.id] ?? ""}
                               </td>
-                            )}
+                            ))}
                           </tr>
                         ))
                       )}
@@ -822,7 +597,7 @@ export function CatalogProductCreate() {
               disabled={submitting}
               onClick={() => {
                 setConfirmingExtras(false);
-                void handleSave();
+                handleSave();
               }}
             >
               Guardar de todos modos

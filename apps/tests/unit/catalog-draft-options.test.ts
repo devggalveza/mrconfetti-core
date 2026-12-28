@@ -295,11 +295,12 @@ describe("catalog draft options model", () => {
       excludeCatalogDraftVariant(model, variantByValues(initial.variants, ["Violeta", "12 pulgadas"])),
     );
 
-    const result = catalogDraftCreateProductBody({
+    const legacyInput = {
       name: "  Globo  ",
       model,
       extraVariants: [{ attributes: [{ attributeName: "Color", value: "Mixto" }] }],
-    });
+    };
+    const result = catalogDraftCreateProductBody(legacyInput);
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("Expected payload");
     expect(result.generatedVariants).toHaveLength(3);
@@ -325,7 +326,6 @@ describe("catalog draft options model", () => {
             { attributeName: "Tamaño", value: "18 pulgadas" },
           ],
         },
-        { attributes: [{ attributeName: "Color", value: "Mixto" }] },
       ],
     });
     expect(CreateCatalogProductBodySchema.parse(result.body)).toEqual(result.body);

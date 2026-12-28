@@ -385,7 +385,10 @@ test("creates a product and navigates to its detail", async ({ page }) => {
 
   await page.goto("/catalogo");
   await page.getByRole("link", { name: "Nuevo producto" }).click();
-  await expect(page.getByRole("heading", { name: "Nuevo producto" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Datos del producto" })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Ruta de navegación" }).locator('[aria-current="page"]'),
+  ).toHaveText("Nuevo producto");
   await page.getByLabel("Nombre del producto").fill("Inflador");
   for (let step = 1; step < 5; step += 1) {
     await page.getByRole("button", { name: "Continuar" }).click();
