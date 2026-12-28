@@ -233,13 +233,15 @@ describe("catalog persistence lifecycle", () => {
     await expect(getProductForAdministration(database.db, MISSING_ID)).resolves.toBeNull();
   });
 
-  it("keeps the legacy name-only createProduct return shape for direct database callers", async () => {
+  it("returns empty classification without variants for name-only database creates", async () => {
     const database = await openDatabase();
     const product = await createProduct(database.db, { name: "Globo", now: 1_000 });
     expect(product).toEqual({
       id: expect.any(String),
       name: "Globo",
       variantAttributes: [],
+      category: null,
+      tags: [],
       archivedAt: null,
       createdAt: 1_000,
       updatedAt: 1_000,

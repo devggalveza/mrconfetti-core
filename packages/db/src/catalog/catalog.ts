@@ -2,71 +2,42 @@ import { randomUUID } from "node:crypto";
 
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import { CentavosSchema, OpaqueIdSchema, UtcEpochMsSchema } from "../conventions";
-import {
-  databaseErrorText,
-  ensureLocalDatabase,
-  isDatabaseConcurrencyConflict,
-  withWriteTransaction,
-  type Database,
-  type DatabaseTransaction,
-} from "../database";
+import type { Database, DatabaseTransaction } from "../database";
 import { inventoryStockMovement } from "../inventory/schema";
 import { foldSearchText, matchesSearchWords, parseSearchWords } from "../search";
+import type { CatalogCategoryRefView, CatalogTagRefView } from "./classification";
 import {
+  CatalogError,
+  ensureReadable,
+  mapError,
+  parseInput,
+  withCatalogWriteTransaction,
+} from "./core";
+import {
+  catalogCategory,
   catalogPresentation,
   catalogProduct,
+  catalogProductTag,
+  catalogTag,
   catalogVariant,
   catalogVariantAttribute,
   catalogVariantAttributeValue,
 } from "./schema";
 
+export {
+  CATALOG_ERROR_CODES,
+  CatalogError,
+  isCatalogError,
+} from "./core";
+export type { CatalogErrorCode } from "./core";
+
 export const CATALOG_PACKAGING_TYPES = ["closed_packaging", "loose_units"] as const;
 export type CatalogPackagingType = (typeof CATALOG_PACKAGING_TYPES)[number];
 export type CatalogProjection = "sales" | "administration";
-
-export const CATALOG_ERROR_CODES = [
-  "INVALID_INPUT", "INVALID_DATABASE_PATH", "PRODUCT_NOT_FOUND", "VARIANT_NOT_FOUND",
-  "PRESENTATION_NOT_FOUND", "ATTRIBUTE_NOT_FOUND", "DUPLICATE_VARIANT",
-  "DUPLICATE_PRESENTATION", "DUPLICATE_ATTRIBUTE", "PRESENTATION_HAS_STOCK_MOVEMENTS",
-  "ATTRIBUTE_HAS_VALUES", "PRODUCT_ARCHIVED", "VARIANT_ARCHIVED", "PRESENTATION_ARCHIVED",
-  "FOREIGN_KEYS_DISABLED", "CONCURRENCY_CONFLICT", "PERSISTENCE_FAILED",
-] as const;
-export type CatalogErrorCode = (typeof CATALOG_ERROR_CODES)[number];
-
-const ERROR_MESSAGES: Record<CatalogErrorCode, string> = {
-  INVALID_INPUT: "Invalid catalog operation input",
-  INVALID_DATABASE_PATH: "Database path must be an existing local SQLite file",
-  PRODUCT_NOT_FOUND: "Catalog product not found",
-  VARIANT_NOT_FOUND: "Catalog variant not found",
-  PRESENTATION_NOT_FOUND: "Catalog presentation not found",
-  ATTRIBUTE_NOT_FOUND: "Catalog variant attribute not found",
-  DUPLICATE_VARIANT: "Catalog variant combination already exists for product",
-  DUPLICATE_PRESENTATION: "Catalog presentation combination already exists for variant",
-  DUPLICATE_ATTRIBUTE: "Catalog variant attribute name already exists for product",
-  PRESENTATION_HAS_STOCK_MOVEMENTS:
-    "Catalog presentation with stock movements cannot change packaging or units",
-  ATTRIBUTE_HAS_VALUES: "Catalog variant attribute with values cannot be deleted",
-  PRODUCT_ARCHIVED: "Catalog product is archived",
-  VARIANT_ARCHIVED: "Catalog variant is archived",
-  PRESENTATION_ARCHIVED: "Catalog presentation is archived",
-  FOREIGN_KEYS_DISABLED: "Foreign key enforcement is disabled",
-  CONCURRENCY_CONFLICT: "Catalog operation conflicted with a concurrent write",
-  PERSISTENCE_FAILED: "Catalog persistence failed",
-};
-
-export class CatalogError extends Error {
-  readonly code: CatalogErrorCode;
-  constructor(code: CatalogErrorCode) {
-    super(ERROR_MESSAGES[code]);
-    this.name = "CatalogError";
-    this.code = code;
-  }
-}
-
-export const isCatalogError = (error: unknown): error is CatalogError => error instanceof CatalogError;
 
 const NonNegativeCentavosSchema = CentavosSchema.min(0);
 const TimestampSchema = UtcEpochMsSchema.min(0);
@@ -80,10 +51,13 @@ const CreateProductVariantAttributeSchema = z.object({
 const CreateProductVariantSchema = z.object({
   attributes: z.array(CreateProductVariantAttributeSchema).optional(),
 });
+const uniqueIds = (items: readonly string[]): boolean => new Set(items).size === items.length;
 const CreateProductSchema = z.object({
   name: z.string().trim().min(1),
   variantAttributes: z.array(CreateProductAttributeSchema).optional(),
   variants: z.array(CreateProductVariantSchema).optional(),
+  categoryId: OpaqueIdSchema.nullable().optional(),
+  tagIds: z.array(OpaqueIdSchema).refine(uniqueIds).optional(),
   now: TimestampSchema.optional(),
 });
 const uniqueAttributeIds = (items: ReadonlyArray<{ attributeId: string }>): boolean =>
@@ -121,9 +95,20 @@ const UpdatePresentationPricesSchema = z.object({
   presentationId: OpaqueIdSchema, sellingPriceCentavos: NonNegativeCentavosSchema.optional(),
   costCentavos: NonNegativeCentavosSchema.optional(), now: TimestampSchema.optional(),
 }).refine((value) => value.sellingPriceCentavos !== undefined || value.costCentavos !== undefined);
-const UpdateProductSchema = z.object({
-  productId: OpaqueIdSchema, name: z.string().trim().min(1), now: TimestampSchema.optional(),
-});
+const UpdateProductSchema = z
+  .object({
+    productId: OpaqueIdSchema,
+    name: z.string().trim().min(1).optional(),
+    categoryId: OpaqueIdSchema.nullable().optional(),
+    tagIds: z.array(OpaqueIdSchema).refine(uniqueIds).optional(),
+    now: TimestampSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.name !== undefined ||
+      value.categoryId !== undefined ||
+      value.tagIds !== undefined,
+  );
 const UpdateVariantSchema = z.object({
   variantId: OpaqueIdSchema,
   attributes: z
@@ -160,6 +145,9 @@ const ListCatalogSchema = z
   .object({
     query: z.string().trim().max(100).optional(),
     includeArchived: z.boolean().optional(),
+    categoryId: OpaqueIdSchema.optional(),
+    tagId: OpaqueIdSchema.optional(),
+    uncategorized: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
     after: OpaqueIdSchema.optional(),
   })
@@ -196,6 +184,8 @@ export interface ProductView {
   id: string;
   name: string;
   variantAttributes: VariantAttributeView[];
+  category: CatalogCategoryRefView | null;
+  tags: CatalogTagRefView[];
   archivedAt: number | null;
   createdAt: number;
   updatedAt: number;
@@ -272,59 +262,6 @@ const administrationPresentationSelection = {
   archivedAt: catalogPresentation.archivedAt,
 };
 
-const parseInput = <S extends z.ZodType>(schema: S, input: unknown): z.infer<S> => {
-  const result = schema.safeParse(input);
-  if (!result.success) throw new CatalogError("INVALID_INPUT");
-  return result.data;
-};
-
-const mapError = (error: unknown): CatalogError => {
-  if (isCatalogError(error)) return error;
-  if (isDatabaseConcurrencyConflict(error)) return new CatalogError("CONCURRENCY_CONFLICT");
-  const text = databaseErrorText(error);
-  if (
-    text.includes("catalog_variant_attribute_product_name_idx") ||
-    text.includes("unique constraint failed: catalog_variant_attribute.")
-  ) {
-    return new CatalogError("DUPLICATE_ATTRIBUTE");
-  }
-  if (
-    text.includes("catalog_variant_combination_idx") ||
-    text.includes("unique constraint failed: catalog_variant.")
-  ) {
-    return new CatalogError("DUPLICATE_VARIANT");
-  }
-  if (
-    text.includes("catalog_presentation_combination_idx") ||
-    text.includes("unique constraint failed: catalog_presentation.")
-  ) {
-    return new CatalogError("DUPLICATE_PRESENTATION");
-  }
-  return new CatalogError("PERSISTENCE_FAILED");
-};
-
-const withCatalogWriteTransaction = <
-  TSchema extends Record<string, unknown>,
-  TResult,
->(
-  db: Database<TSchema>,
-  work: (transaction: DatabaseTransaction<TSchema>) => Promise<TResult>,
-): Promise<TResult> =>
-  withWriteTransaction(
-    db,
-    {
-      createError: (code) => new CatalogError(code),
-      mapError,
-    },
-    work,
-  );
-
-const ensureReadable = <TSchema extends Record<string, unknown>>(
-  db: Database<TSchema>,
-): void => {
-  ensureLocalDatabase(db, (code) => new CatalogError(code));
-};
-
 const normalizeAttributeName = (name: string): string => foldSearchText(name.trim());
 
 const combinationKeyFor = (
@@ -345,10 +282,14 @@ const combinationKeyFor = (
 const readProduct = (
   row: ProductRow,
   variantAttributes: VariantAttributeView[],
+  category: CatalogCategoryRefView | null,
+  tags: CatalogTagRefView[],
 ): ProductView => ({
   id: row.id,
   name: row.name,
   variantAttributes,
+  category,
+  tags,
   archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
   createdAt: row.createdAt.getTime(),
   updatedAt: row.updatedAt.getTime(),
@@ -372,11 +313,174 @@ const loadProductAttributes = async <TSchema extends Record<string, unknown>>(
     .where(eq(catalogVariantAttribute.productId, productId))
     .orderBy(asc(catalogVariantAttribute.position), asc(catalogVariantAttribute.id));
 
+const parentCategory = alias(catalogCategory, "parent_category");
+
+const categoryRefSelection = {
+  productId: catalogProduct.id,
+  categoryId: catalogCategory.id,
+  categoryName: catalogCategory.name,
+  categoryArchivedAt: catalogCategory.archivedAt,
+  parentId: parentCategory.id,
+  parentName: parentCategory.name,
+  parentArchivedAt: parentCategory.archivedAt,
+};
+
+interface CategoryRefRow {
+  productId: string;
+  categoryId: string;
+  categoryName: string;
+  categoryArchivedAt: Date | null;
+  parentId: string | null;
+  parentName: string | null;
+  parentArchivedAt: Date | null;
+}
+
+interface TagRefRow {
+  productId: string;
+  id: string;
+  name: string;
+  archivedAt: Date | null;
+}
+
+const toCategoryRef = (row: CategoryRefRow): CatalogCategoryRefView => ({
+  id: row.categoryId,
+  name: row.categoryName,
+  archivedAt: row.categoryArchivedAt === null ? null : row.categoryArchivedAt.getTime(),
+  parent:
+    row.parentId === null || row.parentName === null
+      ? null
+      : {
+          id: row.parentId,
+          name: row.parentName,
+          archivedAt:
+            row.parentArchivedAt === null ? null : row.parentArchivedAt.getTime(),
+        },
+});
+
+const toTagRef = (row: Pick<TagRefRow, "id" | "name" | "archivedAt">): CatalogTagRefView => ({
+  id: row.id,
+  name: row.name,
+  archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
+});
+
+const tagRefSelection = {
+  id: catalogTag.id,
+  name: catalogTag.name,
+  archivedAt: catalogTag.archivedAt,
+};
+
+const loadProductCategoryRef = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  productId: string,
+): Promise<CatalogCategoryRefView | null> => {
+  const [row] = await transaction
+    .select(categoryRefSelection)
+    .from(catalogProduct)
+    .innerJoin(catalogCategory, eq(catalogCategory.id, catalogProduct.categoryId))
+    .leftJoin(parentCategory, eq(parentCategory.id, catalogCategory.parentId))
+    .where(eq(catalogProduct.id, productId));
+  return row === undefined ? null : toCategoryRef(row);
+};
+
+const loadProductTagRefs = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  productId: string,
+): Promise<CatalogTagRefView[]> => {
+  const rows = await transaction
+    .select(tagRefSelection)
+    .from(catalogProductTag)
+    .innerJoin(catalogTag, eq(catalogTag.id, catalogProductTag.tagId))
+    .where(eq(catalogProductTag.productId, productId))
+    .orderBy(asc(catalogTag.normalizedName), asc(catalogTag.id));
+  return rows.map(toTagRef);
+};
+
 const readProductWithAttributes = async <TSchema extends Record<string, unknown>>(
   transaction: DatabaseTransaction<TSchema>,
   row: ProductRow,
 ): Promise<ProductView> =>
-  readProduct(row, await loadProductAttributes(transaction, row.id));
+  readProduct(
+    row,
+    await loadProductAttributes(transaction, row.id),
+    await loadProductCategoryRef(transaction, row.id),
+    await loadProductTagRefs(transaction, row.id),
+  );
+
+const resolveCategoryForProduct = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  categoryId: string,
+): Promise<CatalogCategoryRefView> => {
+  const [row] = await transaction
+    .select({
+      id: catalogCategory.id,
+      name: catalogCategory.name,
+      parentId: catalogCategory.parentId,
+      archivedAt: catalogCategory.archivedAt,
+    })
+    .from(catalogCategory)
+    .where(eq(catalogCategory.id, categoryId));
+  if (row === undefined) throw new CatalogError("CATEGORY_NOT_FOUND");
+  if (row.archivedAt !== null) throw new CatalogError("CATEGORY_ARCHIVED");
+  let parent: CatalogTagRefView | null = null;
+  if (row.parentId !== null) {
+    const [parentRow] = await transaction
+      .select({
+        id: catalogCategory.id,
+        name: catalogCategory.name,
+        archivedAt: catalogCategory.archivedAt,
+      })
+      .from(catalogCategory)
+      .where(eq(catalogCategory.id, row.parentId));
+    if (parentRow !== undefined) {
+      parent = {
+        id: parentRow.id,
+        name: parentRow.name,
+        archivedAt: parentRow.archivedAt === null ? null : parentRow.archivedAt.getTime(),
+      };
+    }
+  }
+  return { id: row.id, name: row.name, archivedAt: null, parent };
+};
+
+const resolveTagsForProduct = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  tagIds: readonly string[],
+  existingTagIds: ReadonlySet<string> = new Set(),
+): Promise<CatalogTagRefView[]> => {
+  if (tagIds.length === 0) return [];
+  const rows = await transaction
+    .select({
+      id: catalogTag.id,
+      name: catalogTag.name,
+      normalizedName: catalogTag.normalizedName,
+      archivedAt: catalogTag.archivedAt,
+    })
+    .from(catalogTag)
+    .where(inArray(catalogTag.id, [...tagIds]));
+  if (rows.length !== tagIds.length) throw new CatalogError("TAG_NOT_FOUND");
+  for (const row of rows) {
+    if (row.archivedAt !== null && !existingTagIds.has(row.id)) {
+      throw new CatalogError("TAG_ARCHIVED");
+    }
+  }
+  return [...rows]
+    .sort((first, second) =>
+      first.normalizedName < second.normalizedName
+        ? -1
+        : first.normalizedName > second.normalizedName
+          ? 1
+          : first.id < second.id
+            ? -1
+            : first.id > second.id
+              ? 1
+              : 0,
+    )
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      archivedAt: row.archivedAt === null ? null : row.archivedAt.getTime(),
+    }));
+};
 
 const readVariantWithAttributes = async <TSchema extends Record<string, unknown>>(
   transaction: DatabaseTransaction<TSchema>,
@@ -484,8 +588,20 @@ const assembleCatalog = <P extends CatalogProjection>(
     position: number;
   }>,
   valueRows: Array<{ variantId: string; attributeId: string; value: string }>,
+  categoryRows: CategoryRefRow[],
+  tagRows: TagRefRow[],
   projection: P,
 ): ProductFor<P>[] => {
+  const categoriesByProduct = new Map<string, CatalogCategoryRefView>();
+  for (const row of categoryRows) {
+    categoriesByProduct.set(row.productId, toCategoryRef(row));
+  }
+  const tagsByProduct = new Map<string, CatalogTagRefView[]>();
+  for (const row of tagRows) {
+    const list = tagsByProduct.get(row.productId) ?? [];
+    list.push(toTagRef(row));
+    tagsByProduct.set(row.productId, list);
+  }
   const presentationsByVariant = new Map<string, SalesPresentationView[]>();
   for (const row of presentationRows) {
     const presentation = projection === "administration"
@@ -524,7 +640,12 @@ const assembleCatalog = <P extends CatalogProjection>(
     variantsByProduct.set(variant.productId, list);
   }
   const products = productRows.map((row) => {
-    const product = readProduct(row, attributesByProduct.get(row.id) ?? []);
+    const product = readProduct(
+      row,
+      attributesByProduct.get(row.id) ?? [],
+      categoriesByProduct.get(row.id) ?? null,
+      tagsByProduct.get(row.id) ?? [],
+    );
     return {
       ...product,
       variants: (variantsByProduct.get(product.id) ?? []).map((variant) => ({
@@ -582,18 +703,34 @@ const loadCatalogDetail = async <
         asc(catalogVariantAttributeValue.variantId),
         asc(catalogVariantAttributeValue.attributeId),
       );
+    const categoryQuery = db
+      .select(categoryRefSelection)
+      .from(catalogProduct)
+      .innerJoin(catalogCategory, eq(catalogCategory.id, catalogProduct.categoryId))
+      .leftJoin(parentCategory, eq(parentCategory.id, catalogCategory.parentId))
+      .where(eq(catalogProduct.id, productId));
+    const tagQuery = db
+      .select({ productId: catalogProductTag.productId, ...tagRefSelection })
+      .from(catalogProductTag)
+      .innerJoin(catalogTag, eq(catalogTag.id, catalogProductTag.tagId))
+      .where(eq(catalogProductTag.productId, productId))
+      .orderBy(asc(catalogTag.normalizedName), asc(catalogTag.id));
     const [
       productRows,
       variantRows,
       presentationRows,
       attributeRows,
       valueRows,
+      categoryRows,
+      tagRows,
     ] = await db.batch([
       productQuery,
       variantQuery,
       presentationQuery,
       attributeQuery,
       valueQuery,
+      categoryQuery,
+      tagQuery,
     ]);
     return assembleCatalog(
       productRows,
@@ -601,6 +738,8 @@ const loadCatalogDetail = async <
       presentationRows,
       attributeRows,
       valueRows,
+      categoryRows,
+      tagRows,
       projection,
     );
   } catch (error) {
@@ -690,6 +829,20 @@ const readListingPage = async <
       asc(catalogVariantAttributeValue.variantId),
       asc(catalogVariantAttributeValue.attributeId),
     );
+  const categoryQuery = db
+    .select(categoryRefSelection)
+    .from(catalogProduct)
+    .innerJoin(catalogCategory, eq(catalogCategory.id, catalogProduct.categoryId))
+    .leftJoin(parentCategory, eq(parentCategory.id, catalogCategory.parentId))
+    .where(inArray(catalogProduct.id, buildPageSelection(db, conditions, limit)));
+  const tagQuery = db
+    .select({ productId: catalogProductTag.productId, ...tagRefSelection })
+    .from(catalogProductTag)
+    .innerJoin(catalogTag, eq(catalogTag.id, catalogProductTag.tagId))
+    .where(
+      inArray(catalogProductTag.productId, buildPageSelection(db, conditions, limit)),
+    )
+    .orderBy(asc(catalogTag.normalizedName), asc(catalogTag.id));
 
   const [
     productRows,
@@ -697,12 +850,16 @@ const readListingPage = async <
     presentationRows,
     attributeRows,
     valueRows,
+    categoryRows,
+    tagRows,
   ] = await db.batch([
     productQuery,
     variantQuery,
     presentationQuery,
     attributeQuery,
     valueQuery,
+    categoryQuery,
+    tagQuery,
   ]);
   return assembleCatalog(
     productRows,
@@ -710,6 +867,8 @@ const readListingPage = async <
     presentationRows,
     attributeRows,
     valueRows,
+    categoryRows,
+    tagRows,
     projection,
   );
 };
@@ -727,6 +886,9 @@ const loadCatalogListing = async <
   const includeArchived = data?.includeArchived ?? false;
   const limit = data?.limit;
   const after = data?.after;
+  const categoryId = data?.categoryId;
+  const tagId = data?.tagId;
+  const uncategorized = data?.uncategorized === true;
   ensureReadable(db);
   try {
     let anchor: { createdAt: number; id: string } | null = null;
@@ -740,6 +902,17 @@ const loadCatalogListing = async <
     }
     const conditions: SQL[] = [];
     if (!includeArchived) conditions.push(isNull(catalogProduct.archivedAt));
+    if (categoryId !== undefined) {
+      conditions.push(
+        sql`${catalogProduct.categoryId} in (select "id" from "catalog_category" where "id" = ${categoryId} or "parent_id" = ${categoryId})`,
+      );
+    }
+    if (tagId !== undefined) {
+      conditions.push(
+        sql`exists (select 1 from "catalog_product_tag" where "product_id" = ${catalogProduct.id} and "tag_id" = ${tagId})`,
+      );
+    }
+    if (uncategorized) conditions.push(isNull(catalogProduct.categoryId));
     if (anchor !== null) {
       const anchorDate = new Date(anchor.createdAt);
       const anchorCondition = or(
@@ -817,7 +990,7 @@ const loadCatalogListing = async <
       ];
       const pageIds = limit === undefined ? matchingIds : matchingIds.slice(0, limit);
       if (pageIds.length === 0) {
-        return assembleCatalog([], [], [], [], [], projection);
+        return assembleCatalog([], [], [], [], [], [], [], projection);
       }
       const pageConditions: SQL[] = [
         sql`${catalogProduct.id} in (select value from json_each(${JSON.stringify(pageIds)}))`,
@@ -885,10 +1058,17 @@ export const createProduct = async <TSchema extends Record<string, unknown>>(
       id: definition.id,
       name: definition.name,
     }));
+    const category =
+      data.categoryId === undefined || data.categoryId === null
+        ? null
+        : await resolveCategoryForProduct(transaction, data.categoryId);
+    const tags = await resolveTagsForProduct(transaction, data.tagIds ?? []);
     const product: ProductView = {
       id,
       name: data.name,
       variantAttributes,
+      category,
+      tags,
       archivedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -896,6 +1076,7 @@ export const createProduct = async <TSchema extends Record<string, unknown>>(
     await transaction.insert(catalogProduct).values({
       id: product.id,
       name: product.name,
+      categoryId: category === null ? null : category.id,
       archivedAt: null,
       createdAt: new Date(now),
       updatedAt: new Date(now),
@@ -908,6 +1089,16 @@ export const createProduct = async <TSchema extends Record<string, unknown>>(
           name: definition.name,
           normalizedName: definition.normalizedName,
           position: definition.position,
+          createdAt: new Date(now),
+          updatedAt: new Date(now),
+        })),
+      );
+    }
+    if (data.tagIds !== undefined && data.tagIds.length > 0) {
+      await transaction.insert(catalogProductTag).values(
+        data.tagIds.map((tagId) => ({
+          productId: id,
+          tagId,
           createdAt: new Date(now),
           updatedAt: new Date(now),
         })),
@@ -1214,13 +1405,57 @@ export const updateProduct = async <TSchema extends Record<string, unknown>>(
     if (!row) throw new CatalogError("PRODUCT_NOT_FOUND");
     const existing = await readProductWithAttributes(transaction, row);
     if (existing.archivedAt !== null) throw new CatalogError("PRODUCT_ARCHIVED");
+    const name = data.name ?? existing.name;
+    let categoryId = row.categoryId;
+    let category = existing.category;
+    if (data.categoryId === null) {
+      categoryId = null;
+      category = null;
+    } else if (data.categoryId !== undefined && data.categoryId !== row.categoryId) {
+      category = await resolveCategoryForProduct(transaction, data.categoryId);
+      categoryId = category.id;
+    }
+    const existingTagRows = await transaction
+      .select({ tagId: catalogProductTag.tagId })
+      .from(catalogProductTag)
+      .where(eq(catalogProductTag.productId, data.productId));
+    const existingTagIds = new Set(existingTagRows.map((entry) => entry.tagId));
+    let tags = existing.tags;
+    let requestedTagIds: string[] | null = null;
+    if (data.tagIds !== undefined) {
+      tags = await resolveTagsForProduct(transaction, data.tagIds, existingTagIds);
+      requestedTagIds = data.tagIds;
+    }
     const updatedAt = Math.max(requestedNow, existing.updatedAt + 1);
     const update = await transaction
       .update(catalogProduct)
-      .set({ name: data.name, updatedAt: new Date(updatedAt) })
+      .set({ name, categoryId, updatedAt: new Date(updatedAt) })
       .where(eq(catalogProduct.id, data.productId));
     if (update.rowsAffected !== 1) throw new CatalogError("PERSISTENCE_FAILED");
-    return { ...existing, name: data.name, updatedAt };
+    if (requestedTagIds !== null) {
+      const nextTagIds = new Set(requestedTagIds);
+      for (const tagId of existingTagIds) {
+        if (nextTagIds.has(tagId)) continue;
+        await transaction
+          .delete(catalogProductTag)
+          .where(
+            and(
+              eq(catalogProductTag.productId, data.productId),
+              eq(catalogProductTag.tagId, tagId),
+            ),
+          );
+      }
+      for (const tagId of requestedTagIds) {
+        if (existingTagIds.has(tagId)) continue;
+        await transaction.insert(catalogProductTag).values({
+          productId: data.productId,
+          tagId,
+          createdAt: new Date(updatedAt),
+          updatedAt: new Date(updatedAt),
+        });
+      }
+    }
+    return { ...existing, name, category, tags, updatedAt };
   });
 };
 

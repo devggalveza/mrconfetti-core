@@ -144,6 +144,8 @@ function expectedAdministrationProduct(
       { id: seeded.attributes.Diseño, name: "Diseño" },
       { id: seeded.attributes.Material, name: "Material" },
     ],
+    category: null,
+    tags: [],
     archivedAt: null,
     createdAt: 1_000,
     updatedAt: 1_000,
