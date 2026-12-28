@@ -10,9 +10,14 @@ import {
   archiveCatalogPresentationRoute,
   archiveCatalogProductRoute,
   archiveCatalogVariantRoute,
+  archiveCategoryRoute,
+  archiveTagRoute,
   CatalogAdministrationPresentationSchema,
   CatalogAdministrationProductSchema,
   CatalogAdministrationVariantSchema,
+  CatalogCategoryListResponseSchema,
+  CatalogCategoryRefSchema,
+  CatalogCategorySchema,
   CatalogErrorResponseSchema,
   CatalogPresentationResponseSchema,
   CatalogProductListResponseSchema,
@@ -20,19 +25,32 @@ import {
   CatalogSalesPresentationSchema,
   CatalogSalesProductSchema,
   CatalogSalesVariantSchema,
+  CatalogTagBodySchema,
+  CatalogTagListResponseSchema,
+  CatalogTagRefSchema,
+  CatalogTagSchema,
   CatalogVariantAttributeSchema,
   CatalogVariantAttributeValueSchema,
   CatalogVariantResponseSchema,
+  CreateCatalogCategoryBodySchema,
   CreateCatalogProductBodySchema,
   createCatalogProductRoute,
+  createCategoryRoute,
+  createTagRoute,
   deleteCatalogVariantAttributeRoute,
   getCatalogProductRoute,
+  getCategoryRoute,
   listCatalogRoute,
+  listCategoriesRoute,
+  listTagsRoute,
   RenameCatalogVariantAttributeBodySchema,
   renameCatalogVariantAttributeRoute,
   unarchiveCatalogPresentationRoute,
   unarchiveCatalogProductRoute,
   unarchiveCatalogVariantRoute,
+  unarchiveCategoryRoute,
+  unarchiveTagRoute,
+  UpdateCatalogCategoryBodySchema,
   UpdateCatalogPresentationBodySchema,
   UpdateCatalogPresentationPricesBodySchema,
   UpdateCatalogProductBodySchema,
@@ -41,6 +59,8 @@ import {
   updateCatalogPresentationRoute,
   updateCatalogProductRoute,
   updateCatalogVariantRoute,
+  updateCategoryRoute,
+  updateTagRoute,
 } from "./contracts/catalog";
 import {
   AddCustomerAddressBodySchema,
@@ -139,6 +159,15 @@ const componentSchemas = {
   CatalogProductResponse: CatalogProductResponseSchema,
   CatalogProductListResponse: CatalogProductListResponseSchema,
   CatalogErrorResponse: CatalogErrorResponseSchema,
+  CatalogTagRef: CatalogTagRefSchema,
+  CatalogCategoryRef: CatalogCategoryRefSchema,
+  CatalogTag: CatalogTagSchema,
+  CatalogCategory: CatalogCategorySchema,
+  CatalogTagListResponse: CatalogTagListResponseSchema,
+  CatalogCategoryListResponse: CatalogCategoryListResponseSchema,
+  CatalogTagRequest: CatalogTagBodySchema,
+  CreateCatalogCategoryRequest: CreateCatalogCategoryBodySchema,
+  UpdateCatalogCategoryRequest: UpdateCatalogCategoryBodySchema,
   CreateCatalogProductRequest: CreateCatalogProductBodySchema,
   AddCatalogVariantRequest: AddCatalogVariantBodySchema,
   AddCatalogVariantAttributeRequest: AddCatalogVariantAttributeBodySchema,
@@ -538,6 +567,22 @@ function createComponents() {
     type: "string",
     enum: ["closed_packaging", "loose_units"],
   };
+  const catalogTagRefRef = { $ref: "#/components/schemas/CatalogTagRef" };
+  const catalogCategoryRefRef = { $ref: "#/components/schemas/CatalogCategoryRef" };
+  const catalogTagRefProperties = {
+    id: catalogId,
+    name: { type: "string", minLength: 1 },
+    archivedAt: catalogNullableTimestamp,
+  };
+  const catalogTagRefRequired = ["id", "name", "archivedAt"];
+  const catalogTagCountProperties = {
+    productCount: { type: "integer", minimum: 0 },
+  };
+  const catalogCategoryCountProperties = {
+    parentId: { type: ["string", "null"], minLength: 1 },
+    sortOrder: { type: "integer", minimum: 0 },
+    productCount: { type: "integer", minimum: 0 },
+  };
   const salesPresentationProperties = {
     id: catalogId,
     variantId: catalogId,
@@ -590,6 +635,13 @@ function createComponents() {
     variantAttributes: {
       type: "array",
       items: { $ref: "#/components/schemas/CatalogVariantAttribute" },
+    },
+    category: {
+      anyOf: [catalogCategoryRefRef, { type: "null" }],
+    },
+    tags: {
+      type: "array",
+      items: catalogTagRefRef,
     },
     archivedAt: catalogNullableTimestamp,
     createdAt: catalogTimestamp,
@@ -1106,6 +1158,70 @@ function createComponents() {
           message: { type: "string" },
         },
       },
+      CatalogTagRef: {
+        type: "object",
+        required: catalogTagRefRequired,
+        properties: catalogTagRefProperties,
+      },
+      CatalogCategoryRef: {
+        type: "object",
+        required: [...catalogTagRefRequired, "parent"],
+        properties: {
+          ...catalogTagRefProperties,
+          parent: {
+            anyOf: [catalogTagRefRef, { type: "null" }],
+          },
+        },
+      },
+      CatalogTag: {
+        type: "object",
+        required: [...catalogTagRefRequired, "productCount"],
+        properties: {
+          ...catalogTagRefProperties,
+          ...catalogTagCountProperties,
+        },
+      },
+      CatalogCategory: {
+        type: "object",
+        required: [...catalogTagRefRequired, "parentId", "sortOrder", "productCount"],
+        properties: {
+          ...catalogTagRefProperties,
+          ...catalogCategoryCountProperties,
+        },
+      },
+      CatalogTagListResponse: {
+        type: "array",
+        items: { $ref: "#/components/schemas/CatalogTag" },
+      },
+      CatalogCategoryListResponse: {
+        type: "array",
+        items: { $ref: "#/components/schemas/CatalogCategory" },
+      },
+      CatalogTagRequest: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string", minLength: 1 },
+        },
+      },
+      CreateCatalogCategoryRequest: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string", minLength: 1 },
+          parentId: { type: ["string", "null"], minLength: 1 },
+          sortOrder: { type: "integer", minimum: 0 },
+        },
+      },
+      UpdateCatalogCategoryRequest: {
+        type: "object",
+        minProperties: 1,
+        properties: {
+          name: { type: "string", minLength: 1 },
+          parentId: { type: ["string", "null"], minLength: 1 },
+          sortOrder: { type: "integer", minimum: 0 },
+        },
+      },
       CreateCatalogProductRequest: {
         type: "object",
         required: ["name"],
@@ -1124,6 +1240,11 @@ function createComponents() {
           variants: {
             type: "array",
             items: { $ref: "#/components/schemas/CreateCatalogProductVariantRequest" },
+          },
+          categoryId: { type: ["string", "null"], minLength: 1 },
+          tagIds: {
+            type: "array",
+            items: catalogId,
           },
         },
       },
@@ -1192,9 +1313,14 @@ function createComponents() {
       },
       UpdateCatalogProductRequest: {
         type: "object",
-        required: ["name"],
+        minProperties: 1,
         properties: {
           name: { type: "string", minLength: 1 },
+          categoryId: { type: ["string", "null"], minLength: 1 },
+          tagIds: {
+            type: "array",
+            items: catalogId,
+          },
         },
       },
       UpdateCatalogVariantRequest: {
@@ -1520,6 +1646,21 @@ export function createOpenApiDocument() {
             schema: { type: "string", minLength: 1 },
             description: "Return products after this product id in listing order",
           },
+          {
+            name: "categoryId",
+            schema: { type: "string", minLength: 1 },
+            description: "Filter products by category, including descendant categories",
+          },
+          {
+            name: "tagId",
+            schema: { type: "string", minLength: 1 },
+            description: "Filter products by tag",
+          },
+          {
+            name: "uncategorized",
+            schema: { type: "boolean" },
+            description: "Filter products without a category",
+          },
         ]),
         [createCatalogProductRoute.method]: createContractOperation(createCatalogProductRoute),
       },
@@ -1606,6 +1747,59 @@ export function createOpenApiDocument() {
           unarchiveCatalogPresentationRoute,
           ["presentationId"],
         ),
+      },
+      [listCategoriesRoute.path]: {
+        [listCategoriesRoute.method]: createContractOperation(listCategoriesRoute, [], [
+          {
+            name: "query",
+            schema: { type: "string", maxLength: 100 },
+            description: "Case-insensitive match on the classification name",
+          },
+          {
+            name: "includeArchived",
+            schema: { type: "boolean" },
+            description: "Include archived records",
+          },
+        ]),
+        [createCategoryRoute.method]: createContractOperation(createCategoryRoute),
+      },
+      [getCategoryRoute.path]: {
+        [getCategoryRoute.method]: createContractOperation(getCategoryRoute, ["categoryId"]),
+        [updateCategoryRoute.method]: createContractOperation(updateCategoryRoute, ["categoryId"]),
+      },
+      [archiveCategoryRoute.path]: {
+        [archiveCategoryRoute.method]: createContractOperation(archiveCategoryRoute, [
+          "categoryId",
+        ]),
+      },
+      [unarchiveCategoryRoute.path]: {
+        [unarchiveCategoryRoute.method]: createContractOperation(unarchiveCategoryRoute, [
+          "categoryId",
+        ]),
+      },
+      [listTagsRoute.path]: {
+        [listTagsRoute.method]: createContractOperation(listTagsRoute, [], [
+          {
+            name: "query",
+            schema: { type: "string", maxLength: 100 },
+            description: "Case-insensitive match on the classification name",
+          },
+          {
+            name: "includeArchived",
+            schema: { type: "boolean" },
+            description: "Include archived records",
+          },
+        ]),
+        [createTagRoute.method]: createContractOperation(createTagRoute),
+      },
+      [updateTagRoute.path]: {
+        [updateTagRoute.method]: createContractOperation(updateTagRoute, ["tagId"]),
+      },
+      [archiveTagRoute.path]: {
+        [archiveTagRoute.method]: createContractOperation(archiveTagRoute, ["tagId"]),
+      },
+      [unarchiveTagRoute.path]: {
+        [unarchiveTagRoute.method]: createContractOperation(unarchiveTagRoute, ["tagId"]),
       },
       [listInventoryStockRoute.path]: {
         [listInventoryStockRoute.method]: createContractOperation(listInventoryStockRoute, [], [

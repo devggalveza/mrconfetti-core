@@ -504,6 +504,27 @@ describe("catalog route contracts", () => {
         schema: { type: "string", minLength: 1 },
         description: "Return products after this product id in listing order",
       },
+      {
+        name: "categoryId",
+        in: "query",
+        required: false,
+        schema: { type: "string", minLength: 1 },
+        description: "Filter products by category, including descendant categories",
+      },
+      {
+        name: "tagId",
+        in: "query",
+        required: false,
+        schema: { type: "string", minLength: 1 },
+        description: "Filter products by tag",
+      },
+      {
+        name: "uncategorized",
+        in: "query",
+        required: false,
+        schema: { type: "boolean" },
+        description: "Filter products without a category",
+      },
     ]);
     expect(document.components.schemas.StaffProfileResponse.properties.capabilities.items.enum).toEqual(
       expect.arrayContaining(["catalog:manage", "stock:manage"]),
@@ -605,9 +626,14 @@ describe("catalog route contracts", () => {
     });
     expect(schemas.UpdateCatalogProductRequest).toEqual({
       type: "object",
-      required: ["name"],
+      minProperties: 1,
       properties: {
         name: { type: "string", minLength: 1 },
+        categoryId: { type: ["string", "null"], minLength: 1 },
+        tagIds: {
+          type: "array",
+          items: { type: "string", minLength: 1 },
+        },
       },
     });
     expect(schemas.CreateCatalogProductRequest).toEqual({
@@ -628,6 +654,11 @@ describe("catalog route contracts", () => {
         variants: {
           type: "array",
           items: { $ref: "#/components/schemas/CreateCatalogProductVariantRequest" },
+        },
+        categoryId: { type: ["string", "null"], minLength: 1 },
+        tagIds: {
+          type: "array",
+          items: { type: "string", minLength: 1 },
         },
       },
     });
