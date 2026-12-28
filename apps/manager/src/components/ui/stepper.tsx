@@ -1,4 +1,11 @@
+import { Check, ChevronRight } from "lucide-react";
+import { Fragment } from "react";
 import { cn } from "@/lib/utils";
+
+export type StepperStep = {
+  title: string;
+  description?: string;
+};
 
 function formatStep(value: number) {
   return String(value).padStart(2, "0");
@@ -6,67 +13,100 @@ function formatStep(value: number) {
 
 export function Stepper({
   step,
-  totalSteps,
-  title,
-  description,
-  titleId,
-  inset = false,
+  steps,
+  descriptionId,
   className,
 }: {
   step: number;
-  totalSteps: number;
-  title: string;
-  description: string;
-  titleId?: string;
-  inset?: boolean;
+  steps: readonly StepperStep[];
+  descriptionId?: string;
   className?: string;
 }) {
+  const totalSteps = steps.length;
   const current = Math.min(Math.max(step, 1), totalSteps);
-  const headingId = titleId ?? `stepper-${current}-title`;
-  const descriptionId = `${headingId}-description`;
+  const currentStep = steps[current - 1];
   const count = `${formatStep(current)}/${formatStep(totalSteps)}`;
-  const percent = totalSteps > 0 ? Math.round((current / totalSteps) * 100) : 0;
+
+  if (currentStep === undefined) {
+    return null;
+  }
 
   return (
-    <section
-      aria-label={`Paso ${count}`}
+    <div
+      data-slot="stepper"
+      role="progressbar"
+      aria-label={currentStep.title}
+      aria-valuemin={1}
+      aria-valuemax={totalSteps}
+      aria-valuenow={current}
+      aria-valuetext={`Paso ${count}`}
+      aria-describedby={descriptionId}
       className={cn(
-        "space-y-3 text-card-foreground",
-        inset ? null : "rounded-xl border bg-card p-4",
+        "flex h-[50px] min-w-0 items-center border-b border-border bg-background px-3 text-card-foreground sm:px-4",
         className,
       )}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4">
-        <div className="min-w-0 space-y-1">
-          <h2 id={headingId} className="font-semibold text-foreground">
-            {title}
-          </h2>
-          <p id={descriptionId} className="text-sm text-muted-foreground">
-            {description}
-          </p>
-        </div>
-        <span
-          aria-hidden="true"
-          className="shrink-0 text-sm font-medium tabular-nums text-muted-foreground"
-        >
-          {count}
-        </span>
-      </div>
-      <div
-        role="progressbar"
-        aria-valuemin={1}
-        aria-valuemax={totalSteps}
-        aria-valuenow={current}
-        aria-valuetext={`Paso ${count}`}
-        aria-labelledby={headingId}
-        aria-describedby={descriptionId}
-        className="h-2 w-full overflow-hidden rounded-full bg-muted"
-      >
-        <div
-          className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-    </section>
+      <ol className="flex min-w-0 items-center overflow-hidden">
+        {steps.map((item, index) => {
+          const number = index + 1;
+          const state =
+            number < current ? "complete" : number === current ? "current" : "upcoming";
+          return (
+            <Fragment key={item.title}>
+              {index > 0 ? (
+                <li
+                  role="presentation"
+                  aria-hidden="true"
+                  data-slot="stepper-separator"
+                  className="hidden shrink-0 items-center text-muted-foreground sm:flex"
+                >
+                  <ChevronRight className="size-3.5" />
+                </li>
+              ) : null}
+              <li
+                data-slot="stepper-step"
+                data-state={state}
+                aria-current={state === "current" ? "step" : undefined}
+                className={cn(
+                  "min-w-0 shrink-0 items-center",
+                  state === "current" ? "flex max-w-full" : "hidden sm:flex",
+                  index > 0 ? "sm:pl-[11px]" : null,
+                  index < steps.length - 1 ? "sm:pr-[11px]" : null,
+                )}
+              >
+                {state === "current" ? (
+                  <span
+                    data-slot="stepper-pill"
+                    className="flex h-8 min-w-0 items-center gap-[9px] rounded-full border border-border bg-background pr-[13px] pl-1 text-foreground shadow-xs"
+                  >
+                    <span
+                      data-slot="stepper-circle"
+                      aria-hidden="true"
+                      className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-primary text-[11px] leading-none font-semibold text-primary-foreground"
+                    >
+                      {number}
+                    </span>
+                    <span className="truncate text-[13px] font-semibold">{item.title}</span>
+                  </span>
+                ) : state === "complete" ? (
+                  <span className="flex min-w-0 items-center gap-[9px]">
+                    <span
+                      data-slot="stepper-circle"
+                      aria-hidden="true"
+                      className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-success-solid text-white"
+                    >
+                      <Check className="size-[13px]" strokeWidth={3} />
+                    </span>
+                    <span className="truncate text-[13px] text-muted-foreground">{item.title}</span>
+                  </span>
+                ) : (
+                  <span className="truncate text-[13px] text-muted-foreground">{item.title}</span>
+                )}
+              </li>
+            </Fragment>
+          );
+        })}
+      </ol>
+    </div>
   );
 }

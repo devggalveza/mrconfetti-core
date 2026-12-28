@@ -96,7 +96,9 @@ test("shows linked breadcrumb ancestors and single headers on catalog pages", as
   await expect(
     page.getByText("Después de crearlo podrás cargar sus variantes y presentaciones."),
   ).toHaveCount(0);
-  await expect(page.getByText("Información principal del producto")).toBeVisible();
+  await expect(
+    page.getByText("Ingresá el nombre con el que se identificará en el catálogo."),
+  ).toBeVisible();
   breadcrumb = page.getByRole("navigation", BREADCRUMB);
   await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("Nuevo producto");
   await expect(breadcrumb.getByRole("link", { name: "Inicio" })).toHaveAttribute("href", "/");
@@ -377,7 +379,7 @@ test("centers the catalog forms in a readable column", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openCatalogApi(page, { profile: ADMIN, products: createSeedCatalog() });
   for (const [path, title, width] of [
-    ["/catalogo/nuevo", "Nuevo producto", 672],
+    ["/catalogo/nuevo", "Nuevo producto", 810],
     ["/catalogo/product-1", "Globo metálico", 896],
   ] as const) {
     await page.goto(path);
