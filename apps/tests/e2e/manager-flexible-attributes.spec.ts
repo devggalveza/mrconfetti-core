@@ -4,6 +4,7 @@ import {
   continueCreate,
   openCreateStep,
 } from "./helpers/catalog-create-helpers";
+import { openDetailTab } from "./helpers/catalog-detail";
 import {
   openCatalogApi,
   type MockProduct,
@@ -119,6 +120,7 @@ test("creates a product with custom variant options and generated variants atomi
   await page.getByRole("button", { name: "Guardar producto" }).click();
   await expect(page).toHaveURL(/\/catalogo\/product-\d+$/);
   await expect(page.getByRole("heading", { level: 1, name: "Combo cumpleaños" })).toBeVisible();
+  await openDetailTab(page, "Variantes");
 
   const posts = (await api.fetchLog()).filter(
     (entry) => entry.method === "POST" && entry.url.endsWith("/api/catalog/products"),
@@ -179,6 +181,7 @@ test("manages product attributes, resolves delete conflicts and edits dynamic va
 
   await page.goto("/catalogo/product-a");
   await expect(page.getByRole("heading", { level: 1, name: "Torta personalizada" })).toBeVisible();
+  await openDetailTab(page, "Variantes");
   const attributes = page.getByRole("region", { name: "Atributos de variante" });
   await expect(attributes.getByText("Se completan en cada variante en este orden.")).toBeVisible();
   expect(await attributeNames(page)).toEqual(["Ocasión"]);
@@ -316,6 +319,7 @@ test("manages product attributes, resolves delete conflicts and edits dynamic va
 
   await page.goto("/catalogo/product-b");
   await expect(page.getByRole("heading", { level: 1, name: "Ramo de flores" })).toBeVisible();
+  await openDetailTab(page, "Variantes");
   expect(await attributeNames(page)).toEqual(["Flor", "Tamaño"]);
   await expect(page.getByText(/Ocasión|Relleno/)).toHaveCount(0);
   const otherVariants = page.getByRole("region", { name: "Variantes del producto" });
@@ -368,6 +372,7 @@ test("maps attribute mutation failures and reloads after an uncertain delete", a
   });
 
   await page.goto("/catalogo/product-a");
+  await openDetailTab(page, "Variantes");
   const attributes = page.getByRole("region", { name: "Atributos de variante" });
   await attributes.getByRole("button", { name: "Agregar atributo" }).click();
   const addForm = page.getByRole("form", { name: "Agregar atributo" });
@@ -394,6 +399,7 @@ test("maps attribute mutation failures and reloads after an uncertain delete", a
 
   await page.goto("/catalogo/product-c");
   await expect(page.getByRole("heading", { level: 1, name: "Producto libre" })).toBeVisible();
+  await openDetailTab(page, "Variantes");
   const variants = page.getByRole("region", { name: "Variantes del producto" });
   await expect(
     variants.getByRole("article").filter({ hasText: "Variante sin atributos" }),
@@ -444,6 +450,7 @@ test("keeps attribute management hidden for read-only sales access", async ({ pa
   await openCatalogApi(page, { profile: SALES, products: [productA] });
 
   await page.goto("/catalogo/product-a");
+  await openDetailTab(page, "Variantes");
   const attributes = page.getByRole("region", { name: "Atributos de variante" });
   await expect(attributes.getByText("Ocasión", { exact: true })).toBeVisible();
   await expect(attributes.getByRole("button", { name: "Agregar atributo" })).toHaveCount(0);
