@@ -268,6 +268,42 @@ async function catalogListRequests(page: Page) {
   });
 }
 
+type CatalogGeometry = {
+  headers: { label: string; x: number; width: number }[];
+  tableHeight: number;
+  navY: number;
+};
+
+async function catalogGeometry(page: Page): Promise<CatalogGeometry> {
+  return page.evaluate(() => {
+    const frame = document.querySelector('[data-slot="framed-table"]');
+    const table = frame?.querySelector("table");
+    const nav = frame?.querySelector('nav[aria-label="Paginación del catálogo"]');
+    const headers = [...(frame?.querySelectorAll("thead th") ?? [])].map((header) => {
+      const rect = header.getBoundingClientRect();
+      return { label: header.textContent?.trim() ?? "", x: rect.x, width: rect.width };
+    });
+    return {
+      headers,
+      tableHeight: table?.getBoundingClientRect().height ?? 0,
+      navY: nav?.getBoundingClientRect().y ?? 0,
+    };
+  });
+}
+
+function expectCatalogGeometryToStayStable(before: CatalogGeometry, after: CatalogGeometry) {
+  expect(after.headers.map(({ label }) => label)).toEqual(before.headers.map(({ label }) => label));
+  expect(after.headers).toHaveLength(before.headers.length);
+  for (let index = 0; index < before.headers.length; index += 1) {
+    const beforeHeader = before.headers[index]!;
+    const afterHeader = after.headers[index]!;
+    expect(Math.abs(afterHeader.x - beforeHeader.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(afterHeader.width - beforeHeader.width)).toBeLessThanOrEqual(1);
+  }
+  expect(Math.abs(after.tableHeight - before.tableHeight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.navY - before.navY)).toBeLessThanOrEqual(1);
+}
+
 async function patchBodies(page: Page): Promise<unknown[]> {
   const log = await page.evaluate(() => window.__catalogFetchLog ?? []);
   return log
@@ -1867,13 +1903,25 @@ test("shows an accessible skeleton while the catalog list loads", async ({ page 
   const status = page.getByRole("status", { name: "Cargando catálogo" });
   await expect(status).toBeVisible();
   await expect(status).toHaveAttribute("aria-busy", "true");
-  await expect(status.locator("[aria-hidden=\"true\"]")).not.toHaveCount(0);
-  const skeletonHeaderBackground = await status
-    .locator("[aria-hidden=\"true\"] > div")
-    .first()
-    .evaluate((element) => getComputedStyle(element).backgroundColor);
-  expect(skeletonHeaderBackground).not.toBe("rgba(0, 0, 0, 0)");
-  expect(skeletonHeaderBackground).not.toBe("rgb(255, 255, 255)");
+  const region = page.getByRole("region", { name: "Productos del catálogo" });
+  const table = region.getByRole("table");
+  await expect(table.locator("tbody tr[aria-hidden=\"true\"]")).not.toHaveCount(0);
+  const skeletonBlock = table.locator("[data-slot=\"skeleton\"]").first();
+  await expect(skeletonBlock).toBeVisible();
+  const skeleton = await skeletonBlock.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return {
+      height: rect.height,
+      width: rect.width,
+      background: getComputedStyle(element).backgroundColor,
+    };
+  });
+  expect(skeleton.width).toBeGreaterThan(0);
+  expect(skeleton.height).toBeGreaterThan(0);
+  expect(skeleton.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(skeleton.background).not.toBe("rgb(255, 255, 255)");
+  const regionBackground = await region.evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(skeleton.background).not.toBe(regionBackground);
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
 
   gate.resolve();
@@ -1900,6 +1948,85 @@ test("shows the skeleton while a debounced search is loading", async ({ page }) 
   await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
   await expect(status).toHaveCount(0);
 });
+
+test("keeps the table frame mounted while typing loads the skeleton and settles reverted text", async ({
+  page,
+}) => {
+  await openCatalogApi(page, { profile: SALES, products: listingSeed() });
+  await page.goto("/catalogo");
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+
+  const status = page.getByRole("status", { name: "Cargando catálogo" });
+  const header = page.getByRole("columnheader", { name: "Producto" });
+  const nav = page.getByRole("navigation", { name: "Paginación del catálogo" });
+  const search = page.getByLabel("Buscar producto o atributo");
+  const response = page.waitForResponse((candidate) => {
+    const url = new URL(candidate.url());
+    return url.pathname === "/api/catalog/products" && url.searchParams.get("query") === "serp";
+  });
+
+  await search.fill("serp");
+  await expect(status).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
+  await expect(header).toBeVisible();
+  await expect(nav).toBeVisible();
+  await response;
+  await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
+  await expect(status).toHaveCount(0);
+  await expect(header).toBeVisible();
+  await expect(nav).toBeVisible();
+
+  await search.fill("glob");
+  await expect(status).toBeVisible();
+  await search.fill("");
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
+  await expect(status).toHaveCount(0);
+});
+
+for (const [profileName, profile] of [
+  ["sales", SALES],
+  ["administration", ADMIN],
+] as const) {
+  test(`keeps header footer focus and geometry while a page change holds the skeleton (${profileName})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 2400 });
+    await openCatalogApi(page, { profile, products: manyProducts(45) });
+    await page.goto("/catalogo");
+    await expect(page.getByRole("link", { name: "Producto 20", exact: true })).toBeVisible();
+
+    const status = page.getByRole("status", { name: "Cargando catálogo" });
+    const header = page.getByRole("columnheader", { name: "Producto" });
+    const nav = page.getByRole("navigation", { name: "Paginación del catálogo" });
+    const next = nav.getByRole("button", { name: "Siguiente" });
+    const loadedGeometry = await catalogGeometry(page);
+    const response = page.waitForResponse((candidate) => {
+      const url = new URL(candidate.url());
+      return url.pathname === "/api/catalog/products" && url.searchParams.get("after") === "product-20";
+    });
+
+    await next.click();
+    await expect(status).toBeVisible();
+    const loadingGeometry = await catalogGeometry(page);
+    expectCatalogGeometryToStayStable(loadedGeometry, loadingGeometry);
+    await expect(page.getByRole("link", { name: "Producto 1", exact: true })).toHaveCount(0);
+    await expect(header).toBeVisible();
+    await expect(nav).toBeVisible();
+    await expect(nav.getByText("Página 2", { exact: true })).toBeVisible();
+    await expect(next).toBeEnabled();
+    await expect(next).toBeFocused();
+    await response;
+    await page.waitForTimeout(150);
+    await expect(status).toBeVisible();
+    await expect(header).toBeVisible();
+    await expect(nav).toBeVisible();
+    await expect(page.getByRole("link", { name: "Producto 21", exact: true })).toBeVisible();
+    await expect(status).toHaveCount(0);
+    await expect(header).toBeVisible();
+    await expect(nav).toBeVisible();
+  });
+}
 
 test("paginates with a cursor stack using lookahead rows and Anterior and Siguiente", async ({ page }) => {
   await openCatalogApi(page, { profile: SALES, products: manyProducts(45) });
