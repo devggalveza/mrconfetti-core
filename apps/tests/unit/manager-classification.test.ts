@@ -13,6 +13,7 @@ import {
   buildCategoryForest,
   categoryParentOptions,
   classificationConflictCopy,
+  paginateClassification,
 } from "../../../apps/manager/src/lib/catalog-classification-model";
 
 const categories = [
@@ -110,6 +111,37 @@ describe("classification admin model", () => {
       "cat-4",
       "cat-1",
     ]);
+  });
+
+  it("paginates classification items locally and clamps stale pages", () => {
+    const items = ["a", "b", "c", "d", "e"];
+
+    expect(paginateClassification(items, 1, 2)).toEqual({
+      items: ["a", "b"],
+      page: 1,
+      pageSize: 2,
+      totalItems: 5,
+      totalPages: 3,
+      hasPrevious: false,
+      hasNext: true,
+    });
+    expect(paginateClassification(items, 2, 2).items).toEqual(["c", "d"]);
+    expect(paginateClassification(items, 99, 2)).toMatchObject({
+      items: ["e"],
+      page: 3,
+      hasPrevious: true,
+      hasNext: false,
+    });
+    expect(paginateClassification(items, 0, 2).page).toBe(1);
+    expect(paginateClassification([], 4, 20)).toEqual({
+      items: [],
+      page: 1,
+      pageSize: 20,
+      totalItems: 0,
+      totalPages: 1,
+      hasPrevious: false,
+      hasNext: false,
+    });
   });
 
   it("maps classification conflicts to actionable Spanish copy", () => {
