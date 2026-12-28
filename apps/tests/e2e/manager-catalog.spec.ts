@@ -336,6 +336,134 @@ test("lists products for administration and shows the create action", async ({ p
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
 });
 
+test("aligns catalog list header, filters, columns and pagination with the reference layout", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN, products: listingSeed() });
+
+  await page.goto("/catalogo");
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+
+  const section = page.locator('section[aria-labelledby="catalog-title"]');
+  const header = section.locator(":scope > div").first();
+  await expect(header).toHaveCSS("border-bottom-width", "0px");
+
+  const searchBox = (await page.getByLabel("Buscar producto o atributo").boundingBox())!;
+  const createBox = (await page.getByRole("link", { name: "Nuevo producto" }).boundingBox())!;
+  expect(
+    Math.abs(searchBox.y + searchBox.height / 2 - (createBox.y + createBox.height / 2)),
+  ).toBeLessThanOrEqual(2);
+
+  const framed = page.locator('[data-slot="framed-table"]');
+  const region = page.getByRole("region", { name: "Productos del catálogo" });
+  const regionBox = (await region.boundingBox())!;
+  expect(createBox.x + createBox.width).toBeCloseTo(regionBox.x + regionBox.width, 0);
+
+  await expect(framed).toHaveCSS("border-top-width", "0px");
+  await expect(region).toHaveCSS("border-top-width", "1px");
+  await expect(page.getByRole("columnheader", { name: "Variantes" })).toHaveCSS(
+    "text-align",
+    "center",
+  );
+  await expect(page.getByRole("columnheader", { name: "Presentaciones" })).toHaveCSS(
+    "text-align",
+    "center",
+  );
+  await expect(page.getByRole("columnheader", { name: "Estado" })).toHaveCSS(
+    "text-align",
+    "center",
+  );
+
+  const tableHeader = framed.locator("thead");
+  const headerStyle = await tableHeader.evaluate((element) => {
+    const header = getComputedStyle(element);
+    const label = element.querySelector("th");
+    return {
+      background: header.backgroundColor,
+      weight: label === null ? "0" : getComputedStyle(label).fontWeight,
+    };
+  });
+  expect(headerStyle.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(headerStyle.background).not.toBe("rgb(255, 255, 255)");
+  expect(Number(headerStyle.weight)).toBeGreaterThanOrEqual(600);
+
+  const columnWidths = await page.getByRole("table").evaluate((table) => {
+    const headers = [...table.querySelectorAll("thead th")];
+    return {
+      product: headers[0]?.getBoundingClientRect().width ?? 0,
+      total: table.getBoundingClientRect().width,
+    };
+  });
+  expect(columnWidths.product / columnWidths.total).toBeGreaterThan(0.45);
+  expect(columnWidths.product / columnWidths.total).toBeLessThan(0.55);
+
+  const row = page.getByRole("row").filter({ hasText: "Globo metálico" });
+  await expect(row.locator("td").nth(0)).toHaveCSS("text-align", "center");
+  await expect(row.locator("td").nth(1)).toHaveCSS("text-align", "center");
+  await expect(row.locator("td").nth(2)).toHaveCSS("text-align", "center");
+
+  const nav = page.getByRole("navigation", { name: "Paginación del catálogo" });
+  const previous = nav.getByRole("button", { name: "Anterior" });
+  const next = nav.getByRole("button", { name: "Siguiente" });
+  await expect(previous.locator("svg")).toBeVisible();
+  await expect(next.locator("svg")).toBeVisible();
+  expect((await previous.textContent())?.trim()).toBe("");
+  expect((await next.textContent())?.trim()).toBe("");
+
+  const frameFooter = framed.locator(":scope > div").last();
+  await expect(frameFooter).toHaveCSS("border-top-width", "0px");
+  const navBox = (await nav.boundingBox())!;
+  const sizeSelect = page.getByLabel("Productos por página");
+  const sizeBox = (await sizeSelect.boundingBox())!;
+  expect(navBox.y).toBeGreaterThanOrEqual(regionBox.y + regionBox.height);
+  expect(Math.abs(navBox.y + navBox.height / 2 - (sizeBox.y + sizeBox.height / 2))).toBeLessThanOrEqual(2);
+  expect(sizeBox.x + sizeBox.width).toBeCloseTo(regionBox.x + regionBox.width, 0);
+  expect(navBox.x).toBeCloseTo(regionBox.x, 0);
+});
+
+test("renders the empty catalog inside the framed table", async ({ page }) => {
+  await openCatalogApi(page, { profile: SALES, products: [] });
+
+  await page.goto("/catalogo");
+
+  const framed = page.locator('[data-slot="framed-table"]');
+  await expect(framed).toBeVisible();
+  const table = framed.getByRole("table");
+  await expect(table).toBeVisible();
+  await expect(table.getByText("Todavía no hay productos en el catálogo.")).toBeVisible();
+  const emptyRow = table
+    .getByRole("row")
+    .filter({ hasText: "Todavía no hay productos en el catálogo." });
+  await expect(emptyRow.locator("td")).toHaveAttribute("colspan", "4");
+  await expect(page.getByLabel("Productos por página")).toHaveValue("20");
+});
+
+test("keeps catalog list filters and pagination usable on a phone viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCatalogApi(page, { profile: ADMIN, products: listingSeed() });
+
+  await page.goto("/catalogo");
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+
+  const fits = await page.evaluate(() => {
+    const inside = (element: Element | null) => {
+      if (element === null) {
+        return false;
+      }
+      const rect = element.getBoundingClientRect();
+      return rect.left >= -1 && rect.right <= window.innerWidth + 1;
+    };
+    const create = [...document.querySelectorAll("a")].find(
+      (link) => link.textContent?.includes("Nuevo producto") ?? false,
+    );
+    return {
+      search: inside(document.getElementById("catalog-search")),
+      create: inside(create ?? null),
+      size: inside(document.querySelector('select[name="pageSize"]')),
+      overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+    };
+  });
+  expect(fits).toEqual({ search: true, create: true, size: true, overflow: true });
+});
+
 test("matches the Nuevo producto action size to the create flow primary actions", async ({ page }) => {
   await openCatalogApi(page, { profile: ADMIN });
 
@@ -1740,6 +1868,12 @@ test("shows an accessible skeleton while the catalog list loads", async ({ page 
   await expect(status).toBeVisible();
   await expect(status).toHaveAttribute("aria-busy", "true");
   await expect(status.locator("[aria-hidden=\"true\"]")).not.toHaveCount(0);
+  const skeletonHeaderBackground = await status
+    .locator("[aria-hidden=\"true\"] > div")
+    .first()
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(skeletonHeaderBackground).not.toBe("rgba(0, 0, 0, 0)");
+  expect(skeletonHeaderBackground).not.toBe("rgb(255, 255, 255)");
   await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
 
   gate.resolve();
@@ -1926,6 +2060,45 @@ test("retries a failed catalog page with the same cursor", async ({ page }) => {
   expect(new URL(requests[1]?.url ?? "").searchParams.get("after")).toBe("product-20");
   expect(new URL(requests[2]?.url ?? "").searchParams.get("after")).toBe("product-20");
   expect(new URL(requests[2]?.url ?? "").searchParams.get("limit")).toBe("21");
+});
+
+test("refetches catalog records after back and profile navigation without reusing stale cache", async ({
+  page,
+}) => {
+  const api = await openCatalogApi(page, { profile: SALES, products: listingSeed() });
+  const product = api.products[0];
+  if (product === undefined) {
+    throw new Error("Expected seed product");
+  }
+
+  await page.goto("/catalogo");
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  const initialRequests = await catalogListRequests(page);
+  expect(initialRequests).toHaveLength(1);
+
+  await page.getByRole("link", { name: "Globo metálico" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Globo metálico" })).toBeVisible();
+  product.name = "Globo actualizado";
+
+  await page.goBack();
+  await expect(page.getByRole("link", { name: "Globo actualizado" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico" })).toHaveCount(0);
+  const afterBack = await catalogListRequests(page);
+  expect(afterBack).toHaveLength(initialRequests.length + 1);
+
+  await page.getByRole("button", { name: "Opciones de cuenta: Mi perfil" }).click();
+  await page.getByRole("link", { name: "Mi perfil" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Mi perfil" })).toBeVisible();
+  product.name = "Globo desde perfil";
+
+  await page
+    .getByRole("navigation", { name: "Navegación principal" })
+    .getByRole("link", { name: "Catálogo" })
+    .click();
+  await expect(page.getByRole("link", { name: "Globo desde perfil" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo actualizado" })).toHaveCount(0);
+  const afterProfile = await catalogListRequests(page);
+  expect(afterProfile).toHaveLength(afterBack.length + 1);
 });
 
 test("opens detail edits in modals that keep the draft on outside clicks and restore focus", async ({ page }) => {
