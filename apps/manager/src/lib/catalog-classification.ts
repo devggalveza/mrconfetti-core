@@ -388,6 +388,24 @@ export function classificationCategoriesQueryOptions(
   });
 }
 
+export function classificationCategoryQueryOptions(categoryId: string, client?: QueryClient) {
+  const queryKey = ["catalog", "classification", "category", categoryId] as const;
+  return queryOptions({
+    queryKey,
+    queryFn: () =>
+      shareInFlight(client, queryKey, async (): Promise<CatalogCategory> => {
+        if (!API_BASE) {
+          throw new ClassificationQueryError({ kind: "unavailable" });
+        }
+        const result = await getClassificationCategory(API_BASE, categoryId);
+        if (!result.ok) {
+          throw new ClassificationQueryError(result.failure);
+        }
+        return result.data;
+      }),
+  });
+}
+
 export function classificationTagsQueryOptions(
   filters: ClassificationFilters = {},
   client?: QueryClient,
