@@ -224,7 +224,7 @@ La aplicación usa una barra lateral fija de 240px desde 1024px de ancho. Por de
 
 El contenido se centra con un ancho máximo de 1280px. Los márgenes laterales son de 16px, y de 24px desde 640px. Las pantallas separan sus bloques con 24px; dentro de una tarjeta se usan 16px, y entre etiqueta y campo, 8px.
 
-Los listados siguen un orden constante: título, resumen si corresponde, filtros, tabla y «Cargar más». Los formularios usan una columna en teléfono y dos desde 640px. Los de catálogo se centran en una columna de 672px (alta) u 896px (detalle), sin tarjeta, con secciones de título y descripción separadas por líneas. Las tablas conservan sus columnas y se desplazan horizontalmente dentro de una región enfocable; la de inventario tiene un ancho mínimo de 896px.
+Los listados siguen el orden título, resumen si corresponde, filtros, tabla y navegación. Para Productos, Categorías y Etiquetas rige la [guía de interfaz de Catálogo](./CATALOG_UI.md): paginación en el pie, no «Cargar más». En otros módulos se conserva el patrón de cada listado. Las tablas conservan sus columnas y se desplazan horizontalmente dentro de una región enfocable; la de inventario tiene un ancho mínimo de 896px. Los formularios usan una columna en teléfono y dos desde 640px cuando corresponda. El alta de producto y las páginas de alta y edición de categorías y etiquetas se centran sin tarjeta, con ancho máximo de 810px.
 
 ## Elevation & Depth
 
@@ -266,7 +266,7 @@ Compactos y directos, con un verbo que nombra la acción.
 
 Sobrios y siempre identificados.
 
-- **Forma:** superficie blanca, borde de 1px, esquinas de 10px y 40px de alto; 36px en la búsqueda de listados.
+- **Forma:** superficie de campo, borde de 1px, esquinas de 10px y 40px de alto; la búsqueda mide 44px en los listados de Catálogo y 36px en el patrón general.
 - **Etiqueta:** visible sobre el campo. En la búsqueda se reemplaza por texto de ayuda e ícono, y conserva una etiqueta para lectores de pantalla. La búsqueda de catálogo e inventario usa el texto de ayuda «Buscar producto o atributo».
 - **Foco:** borde violeta y anillo de 3px.
 - **Error:** borde rojo y mensaje junto al campo que explica cómo corregirlo.
@@ -289,7 +289,7 @@ Planas, con borde de 1px y esquinas de 14px.
 
 La pieza central para comparar productos, clientes y cantidades.
 
-- **Enmarcada (catálogo):** borde de 1px con esquinas de 14px, encabezado blanco con texto secundario de 12px, hover gris por fila y paginación dentro del marco.
+- **Enmarcada (catálogo):** borde de 1px con esquinas de 14px en la región de datos, encabezado `bg-muted/50` con texto seminegrita de 12px y pie de paginación fuera del borde.
 - **Simple (inventario y clientes):** encabezado en franja gris con esquinas de 10px y texto de 12px.
 - **Filas:** separadas por líneas finas, sin bandas alternas. Empiezan con un ícono, el nombre enlazado y sus metadatos.
 - **Énfasis:** el nombre y la cantidad disponible usan tinta plena; el resto, tinta secundaria.
@@ -322,7 +322,7 @@ Los mensajes aparecen donde ocurrió el problema y ofrecen una salida.
 
 ### Modals
 
-En el detalle de catálogo la pantalla se lee y los cambios se hacen en modales.
+Los registros principales de Catálogo se crean y editan en páginas propias. Los modales se reservan para confirmaciones y operaciones subordinadas, como las del detalle de producto.
 
 - **Forma:** 512px como máximo, esquinas de 18px, título, descripción con el elemento que se edita y acciones a la derecha.
 - **Cierre:** con «Cancelar», la equis o Escape; el foco vuelve al botón de origen. Un clic fuera no descarta lo escrito y durante el envío no se puede cerrar.
@@ -338,7 +338,7 @@ En el detalle de catálogo la pantalla se lee y los cambios se hacen en modales.
 - **Do** reservar el violeta (#5a2bd6; oscuro #7350e8) para acción, selección, foco y marca.
 - **Do** destacar «Disponible» por encima de existencia y reservado cuando aparezcan juntos.
 - **Do** definir cada color nuevo en `:root` y `.dark`, y comprobar contraste AA en ambos temas y en hover.
-- **Do** usar `DataTable`, `ListFilters` y `StatusBadge` en los listados.
+- **Do** usar `DataTable` y `StatusBadge`. Para filtros, usar `CatalogListFilters` en Productos, `ClassificationListFilters` en Categorías y Etiquetas y `ListFilters` en el patrón general.
 - **Do** usar al menos 40px de alto en las acciones principales de formularios.
 - **Do** escribir el estado y el resultado con palabras, además del color.
 

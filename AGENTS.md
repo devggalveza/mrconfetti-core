@@ -21,6 +21,7 @@ Monorepo Bun: `apps/server` (Hono), `apps/manager` y `apps/web` (TanStack Start)
 - Base de datos: `docs/planificacion/09-persistencia.md`
 - Personal y permisos: `docs/planificacion/10-acceso-interno.md`
 - Diseño: `apps/manager/DESIGN.md`, `apps/web/DESIGN_SYSTEM.md`
+- UI de Catálogo en Manager: antes de cambiar Productos, Categorías o Etiquetas, leé `apps/manager/CATALOG_UI.md`.
 - Dónde va cada cambio y reglas de capas: `docs/guias/arquitectura.md`
 
 ## Validar
