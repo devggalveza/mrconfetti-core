@@ -5,6 +5,7 @@ import {
   Boxes,
   ClipboardList,
   FileText,
+  FolderTree,
   Menu,
   PackageSearch,
   PanelLeftClose,
@@ -12,6 +13,7 @@ import {
   Settings,
   ShoppingCart,
   Tag,
+  Tags,
   Truck,
   UserCog,
   Users,
@@ -29,6 +31,8 @@ import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { label: "Catálogo", href: "/catalogo", capability: "catalog:read", icon: Tag, group: "Productos" },
+  { label: "Categorías", href: "/catalogo/categorias", capability: "catalog:read", icon: FolderTree, group: "Productos" },
+  { label: "Etiquetas", href: "/catalogo/etiquetas", capability: "catalog:read", icon: Tags, group: "Productos" },
   { label: "Inventario", href: "/inventario", capability: "stock:read", icon: Boxes, group: "Productos" },
   { label: "Clientes", href: "/clientes", capability: "customers:manage", icon: Users, group: "Comercial" },
 ] as const;
@@ -88,12 +92,16 @@ function SidebarContent({
   const profile = useStaffProfile();
   const pathname = useLocation({ select: (location) => location.pathname });
   const visibleItems = NAV_ITEMS.filter((item) => profile.capabilities.includes(item.capability));
+  const activeHref = visibleItems
+    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
+    .map((item) => item.href)
+    .sort((first, second) => second.length - first.length)[0];
   const profileActive = pathname === "/perfil";
   const roleSummary = profile.roles.map((role) => ROLE_LABELS[role]).join(" · ");
   const profileLabel = roleSummary ? `Mi perfil, ${roleSummary}` : "Mi perfil";
 
   function renderLink({ href, label, icon: Icon }: (typeof NAV_ITEMS)[number]) {
-    const active = pathname === href || pathname.startsWith(`${href}/`);
+    const active = href === activeHref;
     return (
       <Link
         key={href}
