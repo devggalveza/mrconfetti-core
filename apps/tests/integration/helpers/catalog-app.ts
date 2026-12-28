@@ -25,6 +25,17 @@ import {
   updateProduct,
   updateVariant,
 } from "../../../../packages/db/src/catalog/catalog";
+import {
+  createCategory,
+  createTag,
+  getCategory,
+  listCategories,
+  listTags,
+  setCategoryArchived,
+  setTagArchived,
+  updateCategory,
+  updateTag,
+} from "../../../../packages/db/src/catalog/classification";
 
 export const sessionFor = (userId: string | null): SessionLookup => async () =>
   userId === null ? null : { user: { id: userId, email: `${userId}@example.test`, name: "Person" } };
@@ -71,5 +82,16 @@ export function createCatalogApp(
     unarchiveVariant: (input) => unarchiveVariant(db, input),
     archivePresentation: (input) => archivePresentation(db, input),
     unarchivePresentation: (input) => unarchivePresentation(db, input),
+    listCategories: (input) => listCategories(db, input),
+    getCategory: (categoryId) => getCategory(db, categoryId),
+    createCategory: (input) => createCategory(db, input),
+    updateCategory: (categoryId, input) => updateCategory(db, categoryId, input),
+    archiveCategory: (categoryId) => setCategoryArchived(db, categoryId, true),
+    unarchiveCategory: (categoryId) => setCategoryArchived(db, categoryId, false),
+    listTags: (input) => listTags(db, input),
+    createTag: (input) => createTag(db, input),
+    updateTag: (tagId, input) => updateTag(db, tagId, input),
+    archiveTag: (tagId) => setTagArchived(db, tagId, true),
+    unarchiveTag: (tagId) => setTagArchived(db, tagId, false),
   });
 }
