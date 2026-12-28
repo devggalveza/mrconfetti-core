@@ -69,11 +69,14 @@ import {
   InventoryMovementHistoryEntrySchema,
   InventoryMovementHistoryResponseSchema,
   InventoryMovementResponseSchema,
+  InventoryPackageOpeningResponseSchema,
   InventoryStockListResponseSchema,
   InventoryStockResponseSchema,
   InventoryVariantAttributeSchema,
   listInventoryMovementsRoute,
   listInventoryStockRoute,
+  OpenInventoryPackageBodySchema,
+  openInventoryPackageRoute,
   RecordInventoryMovementBodySchema,
   recordInventoryMovementRoute,
 } from "./contracts/inventory";
@@ -163,7 +166,9 @@ const componentSchemas = {
   InventoryMovementResponse: InventoryMovementResponseSchema,
   InventoryMovementHistoryEntry: InventoryMovementHistoryEntrySchema,
   InventoryMovementHistoryResponse: InventoryMovementHistoryResponseSchema,
+  InventoryPackageOpeningResponse: InventoryPackageOpeningResponseSchema,
   InventoryRecordMovementRequest: RecordInventoryMovementBodySchema,
+  InventoryOpenPackageRequest: OpenInventoryPackageBodySchema,
   InventoryErrorResponse: InventoryErrorResponseSchema,
   OrderCustomerResponse: OrderCustomerResponseSchema,
   OrderLineResponse: OrderLineResponseSchema,
@@ -1309,6 +1314,7 @@ function createComponents() {
           "direction",
           "quantity",
           "reason",
+          "openingId",
           "createdAt",
         ],
         properties: {
@@ -1321,12 +1327,40 @@ function createComponents() {
           direction: { type: ["string", "null"], enum: ["increase", "decrease", null] },
           quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
           reason: { type: ["string", "null"] },
+          openingId: { type: ["string", "null"], minLength: 1 },
           createdAt: { type: "integer", minimum: 0 },
         },
       },
       InventoryMovementHistoryResponse: {
         type: "array",
         items: { $ref: "#/components/schemas/InventoryMovementHistoryEntry" },
+      },
+      InventoryPackageOpeningResponse: {
+        type: "object",
+        required: [
+          "id",
+          "sourcePresentationId",
+          "targetPresentationId",
+          "packagesOpened",
+          "unitsAdded",
+          "createdAt",
+        ],
+        properties: {
+          id: { type: "string", minLength: 1 },
+          sourcePresentationId: { type: "string", minLength: 1 },
+          targetPresentationId: { type: "string", minLength: 1 },
+          packagesOpened: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+          unitsAdded: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+          createdAt: { type: "integer", minimum: 0 },
+        },
+      },
+      InventoryOpenPackageRequest: {
+        type: "object",
+        required: ["targetPresentationId", "quantity"],
+        properties: {
+          targetPresentationId: { type: "string", minLength: 1 },
+          quantity: { type: "integer", minimum: 1, maximum: maxSafeInteger },
+        },
       },
       InventoryRecordMovementRequest: {
         oneOf: [
@@ -1656,6 +1690,14 @@ export function createOpenApiDocument() {
         ),
         [recordInventoryMovementRoute.method]: createContractOperation(
           recordInventoryMovementRoute,
+          ["presentationId"],
+          [],
+          [{ name: "Idempotency-Key", schema: { type: "string", format: "uuid" } }],
+        ),
+      },
+      [openInventoryPackageRoute.path]: {
+        [openInventoryPackageRoute.method]: createContractOperation(
+          openInventoryPackageRoute,
           ["presentationId"],
           [],
           [{ name: "Idempotency-Key", schema: { type: "string", format: "uuid" } }],

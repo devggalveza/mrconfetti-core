@@ -62,6 +62,7 @@ export type MockMovement = {
   quantity: number;
   reason: string | null;
   actorId?: string | null;
+  openingId?: string | null;
   createdAt: number;
 };
 
@@ -948,6 +949,7 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
             direction: movement.direction,
             quantity: movement.quantity,
             reason: movement.reason,
+            openingId: movement.openingId ?? null,
             createdAt: movement.createdAt,
           }));
         const gate = movementHistoryGates.shift();

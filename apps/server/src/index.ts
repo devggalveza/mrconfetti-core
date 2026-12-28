@@ -27,6 +27,7 @@ import {
   getInventoryStock as readInventoryStock,
   listInventoryMovements as readInventoryMovements,
   listInventoryStock as listInventoryStockRows,
+  openInventoryPackage as openInventoryPackageDomain,
   recordStockMovement as recordInventoryMovement,
 } from "@mrconfetti-core/db/inventory/inventory";
 import {
@@ -100,6 +101,7 @@ const app = createApp({
   listInventoryMovements: (presentationId, input) =>
     readInventoryMovements(db, presentationId, input),
   recordStockMovement: (input) => recordInventoryMovement(db, input),
+  openInventoryPackage: (input) => openInventoryPackageDomain(db, input),
   listCustomers: (input) => listCustomers(db, input),
   getCustomer: (customerId) => getCustomer(db, customerId),
   createCustomer: (input) => createCustomer(db, input),
