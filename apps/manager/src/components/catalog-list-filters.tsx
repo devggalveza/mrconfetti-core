@@ -1,4 +1,5 @@
 import { Search } from "lucide-react";
+import type { ReactNode } from "react";
 
 export const CATALOG_PAGE_SIZES = [10, 20, 50] as const;
 export type CatalogPageSize = (typeof CATALOG_PAGE_SIZES)[number];
@@ -12,47 +13,45 @@ export function parseCatalogPageSize(value: string): CatalogPageSize | null {
 export function CatalogListFilters({
   query,
   includeArchived,
-  pageSize,
+  action,
   onQueryChange,
   onIncludeArchivedChange,
-  onPageSizeChange,
 }: {
   query: string;
   includeArchived: boolean;
-  pageSize: CatalogPageSize;
+  action?: ReactNode;
   onQueryChange: (value: string) => void;
   onIncludeArchivedChange: (value: boolean) => void;
-  onPageSizeChange: (value: CatalogPageSize) => void;
 }) {
   return (
     <form
       aria-label="Filtrar catálogo"
-      className="flex flex-wrap items-center justify-between gap-3"
+      className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
       onSubmit={(event) => event.preventDefault()}
     >
-      <div className="relative w-full sm:w-72">
-        <label htmlFor="catalog-search" className="sr-only">
-          Buscar producto o atributo
-        </label>
-        <input
-          id="catalog-search"
-          name="query"
-          type="search"
-          autoComplete="off"
-          placeholder="Buscar producto o atributo"
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-          className="h-9 w-full rounded-lg border border-input bg-card pr-3 pl-9 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        />
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="relative w-full sm:w-80">
+          <label htmlFor="catalog-search" className="sr-only">
+            Buscar producto o atributo
+          </label>
+          <input
+            id="catalog-search"
+            name="query"
+            type="search"
+            autoComplete="off"
+            placeholder="Buscar producto o atributo"
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            className="h-11 w-full rounded-lg border border-input bg-card pr-3 pl-9 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          />
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+        </div>
         <label
           htmlFor="catalog-include-archived"
-          className="flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium"
+          className="flex items-center gap-2 text-sm text-muted-foreground"
         >
           <input
             id="catalog-include-archived"
@@ -60,34 +59,12 @@ export function CatalogListFilters({
             type="checkbox"
             checked={includeArchived}
             onChange={(event) => onIncludeArchivedChange(event.target.checked)}
-            className="size-4 accent-primary"
+            className="size-4 rounded accent-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           />
           Mostrar archivados
         </label>
-        <div className="flex items-center gap-2">
-          <label htmlFor="catalog-page-size" className="text-sm font-medium text-muted-foreground">
-            Productos por página
-          </label>
-          <select
-            id="catalog-page-size"
-            name="pageSize"
-            value={String(pageSize)}
-            onChange={(event) => {
-              const next = parseCatalogPageSize(event.target.value);
-              if (next !== null) {
-                onPageSizeChange(next);
-              }
-            }}
-            className="h-9 rounded-lg border border-input bg-card px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            {CATALOG_PAGE_SIZES.map((size) => (
-              <option key={size} value={String(size)}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </div>
       </div>
+      {action ? <div className="flex shrink-0 sm:justify-end">{action}</div> : null}
     </form>
   );
 }

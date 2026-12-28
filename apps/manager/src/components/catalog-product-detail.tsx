@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
@@ -10,22 +11,14 @@ import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
 import { FormSectionHeader } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getCatalogProduct, type CatalogProductResponse } from "@/lib/catalog-api";
 import { releaseCatalogDraftImages, type CatalogDraftImage } from "@/lib/catalog-draft-images";
-import { API_BASE } from "@/lib/server-api";
+import { catalogProductQueryOptions, catalogQueryFailure } from "@/lib/catalog-queries";
 
-type DetailState =
-  | { phase: "loading" }
-  | { phase: "denied" }
-  | { phase: "not-found" }
-  | { phase: "error" }
-  | { phase: "ready"; product: CatalogProductResponse };
+type DetailPhase = "loading" | "denied" | "not-found" | "error" | "ready";
 
 function countLabel(count: number, singular: string, plural: string) {
   return `${count} ${count === 1 ? singular : plural}`;
 }
-
-type RefreshState = "idle" | "pending" | "failed";
 
 function ProductPanelHeader({ title }: { title: string }) {
   return (
@@ -47,13 +40,9 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
   const profile = useStaffProfile();
   const canReadCosts = profile.capabilities.includes("costs:read");
   const canManage = profile.capabilities.includes("catalog:manage");
-  const [state, setState] = useState<DetailState>({ phase: "loading" });
-  const [refreshState, setRefreshState] = useState<RefreshState>("idle");
-  const [attempt, setAttempt] = useState(0);
+  const [notFound, setNotFound] = useState(false);
   const [tab, setTab] = useState<CatalogProductTab>("general");
   const [images, setImages] = useState<CatalogDraftImage[]>([]);
-  const startedRef = useRef<string | null>(null);
-  const requestIdRef = useRef(0);
   const imagesRef = useRef(images);
   imagesRef.current = images;
 
@@ -64,90 +53,52 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
     [],
   );
 
+  const queryClient = useQueryClient();
+  const productQuery = useQuery(catalogProductQueryOptions(productId, queryClient));
+  const failure = productQuery.isError ? catalogQueryFailure(productQuery.error) : null;
+  const failureKind = failure?.kind ?? null;
+  const isUnauthenticated = failureKind === "unauthenticated";
+
   useEffect(() => {
-    const loadKey = `${productId}:${attempt}`;
-    if (startedRef.current === loadKey) {
-      return;
+    if (isUnauthenticated) {
+      void navigate({ to: "/login", replace: true });
     }
-    startedRef.current = loadKey;
-    setRefreshState("idle");
-    if (!API_BASE) {
-      setState({ phase: "error" });
-      return;
-    }
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
-    void getCatalogProduct(API_BASE, productId).then((result) => {
-      if (requestIdRef.current !== requestId) {
-        return;
-      }
-      if (result.ok) {
-        setState({ phase: "ready", product: result.data });
-        return;
-      }
-      if (result.failure.kind === "unauthenticated") {
-        void navigate({ to: "/login", replace: true });
-        return;
-      }
-      if (result.failure.kind === "forbidden") {
-        setState({ phase: "denied" });
-        return;
-      }
-      if (result.failure.kind === "not-found") {
-        setState({ phase: "not-found" });
-        return;
-      }
-      setState({ phase: "error" });
-    });
-  }, [attempt, productId, navigate]);
+  }, [isUnauthenticated, navigate]);
+
+  const product = productQuery.data ?? null;
+  const phase: DetailPhase = isUnauthenticated
+    ? "loading"
+    : failureKind === "forbidden"
+      ? "denied"
+      : failureKind === "not-found" || notFound
+        ? "not-found"
+        : product !== null
+          ? "ready"
+          : productQuery.isFetching
+            ? "loading"
+            : failure !== null
+              ? "error"
+              : "loading";
+  const readyProduct = phase === "ready" ? product : null;
+  const refreshing = readyProduct !== null && productQuery.isFetching;
+  const refreshFailed =
+    readyProduct !== null &&
+    !productQuery.isFetching &&
+    failure !== null &&
+    failureKind !== "forbidden" &&
+    failureKind !== "not-found" &&
+    failureKind !== "unauthenticated";
+  const detailLocked = refreshing || refreshFailed;
 
   function reloadProduct() {
-    if (!API_BASE) {
-      setRefreshState("failed");
-      return;
-    }
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
-    setRefreshState("pending");
-    void getCatalogProduct(API_BASE, productId).then((result) => {
-      if (requestIdRef.current !== requestId) {
-        return;
-      }
-      if (result.ok) {
-        setState({ phase: "ready", product: result.data });
-        setRefreshState("idle");
-        return;
-      }
-      if (result.failure.kind === "unauthenticated") {
-        void navigate({ to: "/login", replace: true });
-        return;
-      }
-      if (result.failure.kind === "forbidden") {
-        setState({ phase: "denied" });
-        setRefreshState("idle");
-        return;
-      }
-      if (result.failure.kind === "not-found") {
-        setState({ phase: "not-found" });
-        setRefreshState("idle");
-        return;
-      }
-      setRefreshState("failed");
-    });
-  }
-
-  function handleRetry() {
-    setState({ phase: "loading" });
-    setAttempt((value) => value + 1);
+    void productQuery.refetch();
   }
 
   function handleNotFound() {
-    setState({ phase: "not-found" });
-    setRefreshState("idle");
+    setNotFound(true);
   }
 
-  const title = state.phase === "ready" ? state.product.name : "Producto";
-  const readyProduct = state.phase === "ready" ? state.product : null;
+  const title = readyProduct === null ? "Producto" : readyProduct.name;
   const productBanner =
     readyProduct === null ? undefined : (
       <>
@@ -159,12 +110,12 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
             Este producto está archivado y es de solo lectura.
           </p>
         ) : null}
-        {refreshState === "pending" ? (
+        {refreshing ? (
           <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
             Actualizando el producto…
           </p>
         ) : null}
-        {refreshState === "failed" ? (
+        {refreshFailed ? (
           <CatalogRetry
             message="El cambio se guardó, pero no pudimos actualizar los datos. Intentá nuevamente."
             onRetry={reloadProduct}
@@ -175,10 +126,10 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
 
   return (
     <section aria-labelledby="product-title" className="w-full">
-      {state.phase !== "ready" ? (
+      {readyProduct === null ? (
         <div className="mx-auto w-full max-w-4xl space-y-8 sm:py-4">
           <ProductPanelHeader title={title} />
-          {state.phase === "loading" ? (
+          {phase === "loading" ? (
             <div role="status" aria-live="polite" aria-busy="true" className="space-y-4">
               <span className="sr-only">Cargando producto…</span>
               <Skeleton className="h-6 w-32" />
@@ -186,10 +137,10 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
               <Skeleton className="h-32 w-full rounded-xl" />
             </div>
           ) : null}
-          {state.phase === "denied" ? (
+          {phase === "denied" ? (
             <CatalogDenied message="No tenés permiso para consultar este producto." />
           ) : null}
-          {state.phase === "not-found" ? (
+          {phase === "not-found" ? (
             <p
               role="status"
               className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground"
@@ -197,10 +148,10 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
               No encontramos el producto solicitado.
             </p>
           ) : null}
-          {state.phase === "error" ? (
+          {phase === "error" ? (
             <CatalogRetry
               message="No pudimos cargar el producto. Intentá nuevamente."
-              onRetry={handleRetry}
+              onRetry={reloadProduct}
             />
           ) : null}
         </div>
@@ -209,21 +160,19 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
           value={tab}
           onValueChange={setTab}
           banner={
-            state.product.archivedAt !== null || refreshState !== "idle"
-              ? productBanner
-              : undefined
+            readyProduct.archivedAt !== null || detailLocked ? productBanner : undefined
           }
           general={
             <div
               data-slot="product-general"
               className="mx-auto w-full max-w-[810px] space-y-8 pt-6 sm:pt-8"
             >
-              <ProductPanelHeader title={state.product.name} />
+              <ProductPanelHeader title={readyProduct.name} />
               <CatalogProductGeneral
-                key={state.product.id}
-                product={state.product}
+                key={readyProduct.id}
+                product={readyProduct}
                 canManage={canManage}
-                disabled={refreshState !== "idle"}
+                disabled={detailLocked}
                 onChanged={reloadProduct}
                 onNotFound={handleNotFound}
               />
@@ -234,21 +183,21 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
               data-slot="product-variants"
               className="mx-auto w-full max-w-4xl space-y-8 pt-6 sm:pt-8"
             >
-              <ProductPanelHeader title={state.product.name} />
+              <ProductPanelHeader title={readyProduct.name} />
               <ProductVariantAttributesSection
-                productId={state.product.id}
-                attributes={state.product.variantAttributes}
+                productId={readyProduct.id}
+                attributes={readyProduct.variantAttributes}
                 canManage={canManage}
-                archived={state.product.archivedAt !== null}
-                disabled={refreshState !== "idle"}
+                archived={readyProduct.archivedAt !== null}
+                disabled={detailLocked}
                 onChanged={reloadProduct}
                 onNotFound={handleNotFound}
               />
               <section aria-label="Variantes del producto" className="space-y-5 border-t pt-8">
                 <FormSectionHeader
                   title="Variantes"
-                  description={`${countLabel(state.product.variants.length, "variante", "variantes")} · ${countLabel(
-                    state.product.variants.reduce(
+                  description={`${countLabel(readyProduct.variants.length, "variante", "variantes")} · ${countLabel(
+                    readyProduct.variants.reduce(
                       (total, variant) => total + variant.presentations.length,
                       0,
                     ),
@@ -256,31 +205,31 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
                     "presentaciones",
                   )}`}
                   actions={
-                    canManage && state.product.archivedAt === null ? (
+                    canManage && readyProduct.archivedAt === null ? (
                       <AddCatalogVariantForm
-                        productId={state.product.id}
-                        variantAttributes={state.product.variantAttributes}
+                        productId={readyProduct.id}
+                        variantAttributes={readyProduct.variantAttributes}
                         onChanged={reloadProduct}
                         onNotFound={handleNotFound}
                       />
                     ) : undefined
                   }
                 />
-                {state.product.variants.length === 0 ? (
+                {readyProduct.variants.length === 0 ? (
                   <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
                     Este producto todavía no tiene variantes.
                   </p>
                 ) : (
                   <div className="space-y-4">
-                    {state.product.variants.map((variant) => (
+                    {readyProduct.variants.map((variant) => (
                       <CatalogVariantCard
                         key={variant.id}
                         variant={variant}
-                        variantAttributes={state.product.variantAttributes}
-                        productArchived={state.product.archivedAt !== null}
+                        variantAttributes={readyProduct.variantAttributes}
+                        productArchived={readyProduct.archivedAt !== null}
                         canManage={canManage}
                         canReadCosts={canReadCosts}
-                        disabled={refreshState !== "idle"}
+                        disabled={detailLocked}
                         mode="variants"
                         onChanged={reloadProduct}
                         onNotFound={handleNotFound}
@@ -296,7 +245,7 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
               data-slot="product-images"
               className="mx-auto w-full max-w-[810px] space-y-8 pt-6 sm:pt-8"
             >
-              <ProductPanelHeader title={state.product.name} />
+              <ProductPanelHeader title={readyProduct.name} />
               <section aria-label="Imágenes del producto" className="space-y-4">
                 <FormSectionHeader
                   title="Imágenes del producto"
@@ -304,7 +253,7 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
                 />
                 <CatalogProductImages
                   images={images}
-                  disabled={refreshState !== "idle"}
+                  disabled={detailLocked}
                   onChange={setImages}
                 />
               </section>
@@ -315,12 +264,12 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
               data-slot="product-presentations"
               className="mx-auto w-full max-w-4xl space-y-8 pt-6 sm:pt-8"
             >
-              <ProductPanelHeader title={state.product.name} />
+              <ProductPanelHeader title={readyProduct.name} />
               <section aria-label="Presentaciones del producto" className="space-y-5">
                 <FormSectionHeader
                   title="Presentaciones"
-                  description={`${countLabel(state.product.variants.length, "variante", "variantes")} · ${countLabel(
-                    state.product.variants.reduce(
+                  description={`${countLabel(readyProduct.variants.length, "variante", "variantes")} · ${countLabel(
+                    readyProduct.variants.reduce(
                       (total, variant) => total + variant.presentations.length,
                       0,
                     ),
@@ -328,21 +277,21 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
                     "presentaciones",
                   )}`}
                 />
-                {state.product.variants.length === 0 ? (
+                {readyProduct.variants.length === 0 ? (
                   <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
                     Este producto todavía no tiene variantes.
                   </p>
                 ) : (
                   <div className="space-y-4">
-                    {state.product.variants.map((variant) => (
+                    {readyProduct.variants.map((variant) => (
                       <CatalogVariantCard
                         key={variant.id}
                         variant={variant}
-                        variantAttributes={state.product.variantAttributes}
-                        productArchived={state.product.archivedAt !== null}
+                        variantAttributes={readyProduct.variantAttributes}
+                        productArchived={readyProduct.archivedAt !== null}
                         canManage={canManage}
                         canReadCosts={canReadCosts}
-                        disabled={refreshState !== "idle"}
+                        disabled={detailLocked}
                         mode="presentations"
                         onChanged={reloadProduct}
                         onNotFound={handleNotFound}

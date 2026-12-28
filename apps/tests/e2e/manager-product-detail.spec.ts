@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { imageFile } from "./helpers/catalog-create-helpers";
 import { openDetailTab, detailArticle } from "./helpers/catalog-detail";
-import { openCatalogApi, type MockProfile } from "./helpers/catalog-mock";
+import { createSeedCatalog, openCatalogApi, type MockProfile } from "./helpers/catalog-mock";
 
 const ADMIN: MockProfile = {
   roles: ["administration"],
@@ -26,6 +26,52 @@ const SALES: MockProfile = {
   roles: ["sales"],
   capabilities: ["catalog:read", "stock:read", "customers:manage", "orders:manage"],
 };
+
+function deferred() {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+test("shows a fresh product without leaking the previous one while it loads", async ({ page }) => {
+  const products = createSeedCatalog();
+  products.push({
+    id: "product-2",
+    name: "Serpentina verde",
+    variantAttributes: [],
+    archivedAt: null,
+    createdAt: 2000,
+    updatedAt: 2000,
+    variants: [],
+  });
+  const productGate = deferred();
+  await openCatalogApi(page, {
+    profile: ADMIN,
+    products,
+    productGetGates: [undefined, productGate.promise],
+  });
+
+  await page.goto("/catalogo");
+  await page.getByRole("link", { name: "Globo metálico" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Globo metálico" })).toBeVisible();
+
+  await page
+    .getByRole("navigation", { name: "Ruta de navegación" })
+    .getByRole("link", { name: "Catálogo" })
+    .click();
+  await expect(page.getByRole("link", { name: "Serpentina verde" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Serpentina verde" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Cargando producto…" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Producto" })).toBeVisible();
+  await expect(page.getByText("Globo metálico")).toHaveCount(0);
+  await expect(page.getByText("Serpentina verde")).toHaveCount(0);
+
+  productGate.resolve();
+  await expect(page.getByRole("heading", { level: 1, name: "Serpentina verde" })).toBeVisible();
+});
 
 test("opens a saved product with full-width tabs, a centered general form and real name editing", async ({
   page,
