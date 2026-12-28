@@ -1,10 +1,11 @@
 import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, type KeyboardEvent } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { DataTableCell, DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS, FormSectionHeader } from "@/components/ui/field";
 import { TagInput } from "@/components/ui/tag-input";
+import { useCatalogFormStore, useCatalogFormValue } from "@/hooks/use-catalog-form-store";
 import {
   addCatalogDraftOption,
   addCatalogDraftOptionValue,
@@ -49,31 +50,32 @@ function DraftOptionNameInput({
   onChange: (model: CatalogDraftOptionsModel) => void;
   onError: (message: string | null) => void;
 }) {
-  const [draft, setDraft] = useState(option.name);
+  const form = useCatalogFormStore<{ draft: string }>(() => ({ draft: option.name }));
+  const draft = useCatalogFormValue(form, (state) => state.draft);
 
   useEffect(() => {
-    setDraft(option.name);
-  }, [option.id]);
+    form.getState().reset({ draft: option.name });
+  }, [form, option.id, option.name]);
 
   function commit() {
     const trimmed = draft.trim();
     if (trimmed.length === 0) {
       onError(optionErrorCopy({ code: "empty-option-name" }));
-      setDraft(option.name);
+      form.getState().setField("draft", option.name);
       return;
     }
     if (trimmed === option.name) {
-      setDraft(option.name);
+      form.getState().setField("draft", option.name);
       return;
     }
     const result = renameCatalogDraftOption(model, option.id, draft);
     if (!result.ok) {
       onError(optionErrorCopy(result.error));
-      setDraft(option.name);
+      form.getState().setField("draft", option.name);
       return;
     }
     onError(null);
-    setDraft(trimmed);
+    form.getState().setField("draft", trimmed);
     onChange(result.model);
   }
 
@@ -96,7 +98,7 @@ function DraftOptionNameInput({
         autoComplete="off"
         value={draft}
         disabled={disabled}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => form.getState().setField("draft", event.target.value)}
         onBlur={commit}
         onKeyDown={handleKeyDown}
         className={FIELD_INPUT_CLASS}
@@ -114,7 +116,12 @@ export function CatalogDraftOptionsEditor({
   disabled?: boolean;
   onChange: (model: CatalogDraftOptionsModel) => void;
 }) {
-  const [error, setError] = useState<string | null>(null);
+  const form = useCatalogFormStore<{ error: string | null }>(() => ({ error: null }));
+  const error = useCatalogFormValue(form, (state) => state.error);
+
+  function setError(message: string | null) {
+    form.getState().setField("error", message);
+  }
 
   function handleAddOption() {
     let sequence = model.nextOptionSequence;

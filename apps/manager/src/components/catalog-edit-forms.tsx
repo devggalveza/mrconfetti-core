@@ -9,6 +9,12 @@ import {
   SwitchField,
 } from "@/components/ui/field";
 import { FormModal, FormModalActions, ModalTrigger } from "@/components/ui/modal";
+import { useCatalogFormStore, useCatalogFormValue } from "@/hooks/use-catalog-form-store";
+import {
+  useUpdateCatalogPresentation,
+  useUpdateCatalogProduct,
+  useUpdateCatalogVariant,
+} from "@/hooks/use-catalog-mutations";
 import {
   CATALOG_ATTRIBUTE_NOT_FOUND_COPY,
   CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE,
@@ -21,21 +27,36 @@ import {
   UpdateCatalogVariantBodySchema,
   catalogArchivedConflictCopy,
   catalogConflictCopy,
-  updateCatalogPresentation,
-  updateCatalogProduct,
-  updateCatalogVariant,
   type CatalogPackagingType,
   type CatalogPresentationResponse,
   type CatalogProductResponse,
   type CatalogVariantAttribute,
   type CatalogVariantResponse,
 } from "@/lib/catalog-api";
+import { catalogMutationFailure } from "@/lib/catalog-mutations";
 import { API_BASE } from "@/lib/server-api";
 
 const PRESENTATION_STOCK_MOVEMENTS_COPY =
   "La presentación ya tiene movimientos de stock; para cambiar el empaque o las unidades creá una nueva presentación.";
 
 type VariantValues = Record<string, string>;
+
+type ProductNameFields = {
+  name: string;
+  errors: { name?: string; form?: string };
+};
+
+type VariantAttributesFields = {
+  values: VariantValues;
+  formError: string | null;
+};
+
+type PresentationEditFields = {
+  packagingType: CatalogPackagingType;
+  units: string;
+  soldOnlyComplete: boolean;
+  errors: { units?: string; form?: string };
+};
 
 function variantValues(variant: CatalogVariantResponse): VariantValues {
   return Object.fromEntries(
@@ -55,21 +76,25 @@ export function ProductNameForm({
   onNotFound: () => void;
 }) {
   const navigate = useNavigate();
+  const form = useCatalogFormStore<ProductNameFields>(() => ({
+    name: product.name,
+    errors: {},
+  }));
+  const name = useCatalogFormValue(form, (state) => state.name);
+  const errors = useCatalogFormValue(form, (state) => state.errors);
+  const updateProduct = useUpdateCatalogProduct();
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(product.name);
-  const [errors, setErrors] = useState<{ name?: string; form?: string }>({});
-  const [submitting, setSubmitting] = useState(false);
+  const submitting = updateProduct.isPending;
   const locked = submitting || disabled;
   const inputId = `edit-product-${product.id}-name`;
 
   function closeEditor() {
     setEditing(false);
-    setErrors({});
+    form.getState().setFields({ errors: {} });
   }
 
   function openEditor() {
-    setName(product.name);
-    setErrors({});
+    form.getState().reset({ name: product.name });
     setEditing(true);
   }
 
@@ -80,43 +105,46 @@ export function ProductNameForm({
     }
     const parsed = UpdateCatalogProductBodySchema.safeParse({ name });
     if (!parsed.success) {
-      setErrors({ name: "Ingresá un nombre para el producto." });
+      form.getState().setFields({ errors: { name: "Ingresá un nombre para el producto." } });
       return;
     }
     if (!API_BASE) {
-      setErrors({ form: "No pudimos guardar el nombre del producto. Intentá nuevamente." });
+      form.getState().setFields({
+        errors: { form: "No pudimos guardar el nombre del producto. Intentá nuevamente." },
+      });
       return;
     }
-    setErrors({});
-    setSubmitting(true);
-    const result = await updateCatalogProduct(API_BASE, product.id, parsed.data);
-    setSubmitting(false);
-    if (result.ok) {
+    form.getState().setFields({ errors: {} });
+    try {
+      await updateProduct.mutateAsync({ productId: product.id, body: parsed.data });
       setEditing(false);
       onChanged();
-      return;
+    } catch (error) {
+      const failure = catalogMutationFailure(error);
+      if (failure.kind === "unauthenticated") {
+        void navigate({ to: "/login", replace: true });
+        return;
+      }
+      if (failure.kind === "forbidden") {
+        form.getState().setFields({ errors: { form: "No tenés permiso para editar productos." } });
+        return;
+      }
+      if (failure.kind === "not-found") {
+        onNotFound();
+        return;
+      }
+      if (failure.kind === "invalid") {
+        form.getState().setFields({ errors: { form: "Revisá el nombre del producto." } });
+        return;
+      }
+      if (failure.kind === "conflict") {
+        form.getState().setFields({ errors: { form: catalogConflictCopy(failure.message) } });
+        return;
+      }
+      form.getState().setFields({
+        errors: { form: "No pudimos guardar el nombre del producto. Intentá nuevamente." },
+      });
     }
-    if (result.failure.kind === "unauthenticated") {
-      void navigate({ to: "/login", replace: true });
-      return;
-    }
-    if (result.failure.kind === "forbidden") {
-      setErrors({ form: "No tenés permiso para editar productos." });
-      return;
-    }
-    if (result.failure.kind === "not-found") {
-      onNotFound();
-      return;
-    }
-    if (result.failure.kind === "invalid") {
-      setErrors({ form: "Revisá el nombre del producto." });
-      return;
-    }
-    if (result.failure.kind === "conflict") {
-      setErrors({ form: catalogConflictCopy(result.failure.message) });
-      return;
-    }
-    setErrors({ form: "No pudimos guardar el nombre del producto. Intentá nuevamente." });
   }
 
   return (
@@ -150,8 +178,7 @@ export function ProductNameForm({
               aria-invalid={errors.name ? "true" : undefined}
               aria-describedby={errors.name ? `${inputId}-error` : undefined}
               onChange={(event) => {
-                setName(event.target.value);
-                setErrors({});
+                form.getState().setFields({ name: event.target.value, errors: {} });
               }}
               className={FIELD_INPUT_CLASS}
             />
@@ -188,26 +215,32 @@ export function VariantAttributesForm({
   onNotFound: () => void;
 }) {
   const navigate = useNavigate();
+  const form = useCatalogFormStore<VariantAttributesFields>(() => ({
+    values: variantValues(variant),
+    formError: null,
+  }));
+  const values = useCatalogFormValue(form, (state) => state.values);
+  const formError = useCatalogFormValue(form, (state) => state.formError);
+  const updateVariant = useUpdateCatalogVariant();
   const [editing, setEditing] = useState(false);
-  const [values, setValues] = useState<VariantValues>(() => variantValues(variant));
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const submitting = updateVariant.isPending;
   const locked = submitting || disabled;
 
   function closeEditor() {
     setEditing(false);
-    setFormError(null);
+    form.getState().setFields({ formError: null });
   }
 
   function openEditor() {
-    setValues(variantValues(variant));
-    setFormError(null);
+    form.getState().reset({ values: variantValues(variant) });
     setEditing(true);
   }
 
   function updateField(attributeId: string, value: string) {
-    setValues((current) => ({ ...current, [attributeId]: value }));
-    setFormError(null);
+    form.getState().setFields({
+      values: { ...form.getState().values, [attributeId]: value },
+      formError: null,
+    });
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -222,53 +255,53 @@ export function VariantAttributesForm({
       })),
     });
     if (!parsed.success) {
-      setFormError("Revisá los datos de la variante.");
+      form.getState().setFields({ formError: "Revisá los datos de la variante." });
       return;
     }
     if (!API_BASE) {
-      setFormError("No pudimos guardar la variante. Intentá nuevamente.");
+      form.getState().setFields({ formError: "No pudimos guardar la variante. Intentá nuevamente." });
       return;
     }
-    setFormError(null);
-    setSubmitting(true);
-    const result = await updateCatalogVariant(API_BASE, variant.id, parsed.data);
-    setSubmitting(false);
-    if (result.ok) {
+    form.getState().setFields({ formError: null });
+    try {
+      await updateVariant.mutateAsync({ variantId: variant.id, body: parsed.data });
       setEditing(false);
       onChanged();
-      return;
-    }
-    if (result.failure.kind === "unauthenticated") {
-      void navigate({ to: "/login", replace: true });
-      return;
-    }
-    if (result.failure.kind === "forbidden") {
-      setFormError("No tenés permiso para editar variantes.");
-      return;
-    }
-    if (result.failure.kind === "not-found") {
-      if (result.failure.message === CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE) {
-        setFormError(CATALOG_ATTRIBUTE_NOT_FOUND_COPY);
+    } catch (error) {
+      const failure = catalogMutationFailure(error);
+      if (failure.kind === "unauthenticated") {
+        void navigate({ to: "/login", replace: true });
         return;
       }
-      onNotFound();
-      return;
+      if (failure.kind === "forbidden") {
+        form.getState().setFields({ formError: "No tenés permiso para editar variantes." });
+        return;
+      }
+      if (failure.kind === "not-found") {
+        if (failure.message === CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE) {
+          form.getState().setFields({ formError: CATALOG_ATTRIBUTE_NOT_FOUND_COPY });
+          return;
+        }
+        onNotFound();
+        return;
+      }
+      if (failure.kind === "invalid") {
+        form.getState().setFields({ formError: "Revisá los datos de la variante." });
+        return;
+      }
+      if (failure.kind === "conflict") {
+        const archivedCopy = catalogArchivedConflictCopy(failure.message);
+        form.getState().setFields({
+          formError:
+            archivedCopy ??
+            (failure.message === CATALOG_DUPLICATE_VARIANT_MESSAGE
+              ? "Ya existe una variante con esa combinación para este producto."
+              : CATALOG_NEUTRAL_CONFLICT_MESSAGE),
+        });
+        return;
+      }
+      form.getState().setFields({ formError: "No pudimos guardar la variante. Intentá nuevamente." });
     }
-    if (result.failure.kind === "invalid") {
-      setFormError("Revisá los datos de la variante.");
-      return;
-    }
-    if (result.failure.kind === "conflict") {
-      const archivedCopy = catalogArchivedConflictCopy(result.failure.message);
-      setFormError(
-        archivedCopy ??
-          (result.failure.message === CATALOG_DUPLICATE_VARIANT_MESSAGE
-            ? "Ya existe una variante con esa combinación para este producto."
-            : CATALOG_NEUTRAL_CONFLICT_MESSAGE),
-      );
-      return;
-    }
-    setFormError("No pudimos guardar la variante. Intentá nuevamente.");
   }
 
   return (
@@ -342,14 +375,19 @@ export function PresentationEditForm({
   onNotFound: () => void;
 }) {
   const navigate = useNavigate();
+  const form = useCatalogFormStore<PresentationEditFields>(() => ({
+    packagingType: presentation.packagingType,
+    units: String(presentation.unitsPerPresentation),
+    soldOnlyComplete: presentation.soldOnlyComplete,
+    errors: {},
+  }));
+  const packagingType = useCatalogFormValue(form, (state) => state.packagingType);
+  const units = useCatalogFormValue(form, (state) => state.units);
+  const soldOnlyComplete = useCatalogFormValue(form, (state) => state.soldOnlyComplete);
+  const errors = useCatalogFormValue(form, (state) => state.errors);
+  const updatePresentation = useUpdateCatalogPresentation();
   const [editing, setEditing] = useState(false);
-  const [packagingType, setPackagingType] = useState<CatalogPackagingType>(
-    presentation.packagingType,
-  );
-  const [units, setUnits] = useState(String(presentation.unitsPerPresentation));
-  const [soldOnlyComplete, setSoldOnlyComplete] = useState(presentation.soldOnlyComplete);
-  const [errors, setErrors] = useState<{ units?: string; form?: string }>({});
-  const [submitting, setSubmitting] = useState(false);
+  const submitting = updatePresentation.isPending;
   const locked = submitting || disabled;
   const packagingId = `edit-presentation-${presentation.id}-packaging`;
   const unitsId = `edit-presentation-${presentation.id}-units`;
@@ -357,14 +395,15 @@ export function PresentationEditForm({
 
   function closeEditor() {
     setEditing(false);
-    setErrors({});
+    form.getState().setFields({ errors: {} });
   }
 
   function openEditor() {
-    setPackagingType(presentation.packagingType);
-    setUnits(String(presentation.unitsPerPresentation));
-    setSoldOnlyComplete(presentation.soldOnlyComplete);
-    setErrors({});
+    form.getState().reset({
+      packagingType: presentation.packagingType,
+      units: String(presentation.unitsPerPresentation),
+      soldOnlyComplete: presentation.soldOnlyComplete,
+    });
     setEditing(true);
   }
 
@@ -381,52 +420,64 @@ export function PresentationEditForm({
       soldOnlyComplete,
     });
     if (!parsed.success) {
-      setErrors({ units: "Ingresá una cantidad de unidades mayor a 0." });
+      form.getState().setFields({ errors: { units: "Ingresá una cantidad de unidades mayor a 0." } });
       return;
     }
     if (!API_BASE) {
-      setErrors({ form: "No pudimos guardar la presentación. Intentá nuevamente." });
-      return;
-    }
-    setErrors({});
-    setSubmitting(true);
-    const result = await updateCatalogPresentation(API_BASE, presentation.id, parsed.data);
-    setSubmitting(false);
-    if (result.ok) {
-      setEditing(false);
-      onChanged();
-      return;
-    }
-    if (result.failure.kind === "unauthenticated") {
-      void navigate({ to: "/login", replace: true });
-      return;
-    }
-    if (result.failure.kind === "forbidden") {
-      setErrors({ form: "No tenés permiso para editar presentaciones." });
-      return;
-    }
-    if (result.failure.kind === "not-found") {
-      onNotFound();
-      return;
-    }
-    if (result.failure.kind === "invalid") {
-      setErrors({ form: "Revisá los datos de la presentación." });
-      return;
-    }
-    if (result.failure.kind === "conflict") {
-      const archivedCopy = catalogArchivedConflictCopy(result.failure.message);
-      setErrors({
-        form:
-          archivedCopy ??
-          (result.failure.message === CATALOG_PRESENTATION_STOCK_MOVEMENTS_MESSAGE
-            ? PRESENTATION_STOCK_MOVEMENTS_COPY
-            : result.failure.message === CATALOG_DUPLICATE_PRESENTATION_MESSAGE
-              ? "Ya existe una presentación con esa combinación para esta variante."
-              : CATALOG_NEUTRAL_CONFLICT_MESSAGE),
+      form.getState().setFields({
+        errors: { form: "No pudimos guardar la presentación. Intentá nuevamente." },
       });
       return;
     }
-    setErrors({ form: "No pudimos guardar la presentación. Intentá nuevamente." });
+    form.getState().setFields({ errors: {} });
+    try {
+      await updatePresentation.mutateAsync({
+        presentationId: presentation.id,
+        body: parsed.data,
+      });
+      setEditing(false);
+      onChanged();
+    } catch (error) {
+      const failure = catalogMutationFailure(error);
+      if (failure.kind === "unauthenticated") {
+        void navigate({ to: "/login", replace: true });
+        return;
+      }
+      if (failure.kind === "forbidden") {
+        form.getState().setFields({
+          errors: { form: "No tenés permiso para editar presentaciones." },
+        });
+        return;
+      }
+      if (failure.kind === "not-found") {
+        onNotFound();
+        return;
+      }
+      if (failure.kind === "invalid") {
+        form.getState().setFields({
+          errors: { form: "Revisá los datos de la presentación." },
+        });
+        return;
+      }
+      if (failure.kind === "conflict") {
+        const archivedCopy = catalogArchivedConflictCopy(failure.message);
+        form.getState().setFields({
+          errors: {
+            form:
+              archivedCopy ??
+              (failure.message === CATALOG_PRESENTATION_STOCK_MOVEMENTS_MESSAGE
+                ? PRESENTATION_STOCK_MOVEMENTS_COPY
+                : failure.message === CATALOG_DUPLICATE_PRESENTATION_MESSAGE
+                  ? "Ya existe una presentación con esa combinación para esta variante."
+                  : CATALOG_NEUTRAL_CONFLICT_MESSAGE),
+          },
+        });
+        return;
+      }
+      form.getState().setFields({
+        errors: { form: "No pudimos guardar la presentación. Intentá nuevamente." },
+      });
+    }
   }
 
   return (
@@ -463,8 +514,10 @@ export function PresentationEditForm({
                 value={packagingType}
                 disabled={locked}
                 onChange={(event) => {
-                  setPackagingType(event.target.value as CatalogPackagingType);
-                  setErrors({});
+                  form.getState().setFields({
+                    packagingType: event.target.value as CatalogPackagingType,
+                    errors: {},
+                  });
                 }}
                 className={FIELD_INPUT_CLASS}
               >
@@ -487,8 +540,7 @@ export function PresentationEditForm({
                 aria-invalid={errors.units ? "true" : undefined}
                 aria-describedby={errors.units ? `${unitsId}-error` : undefined}
                 onChange={(event) => {
-                  setUnits(event.target.value);
-                  setErrors({});
+                  form.getState().setFields({ units: event.target.value, errors: {} });
                 }}
                 className={FIELD_INPUT_CLASS}
               />
@@ -507,8 +559,7 @@ export function PresentationEditForm({
             checked={soldOnlyComplete}
             disabled={locked}
             onChange={(event) => {
-              setSoldOnlyComplete(event.target.checked);
-              setErrors({});
+              form.getState().setFields({ soldOnlyComplete: event.target.checked, errors: {} });
             }}
           />
           <FormModalActions

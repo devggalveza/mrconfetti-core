@@ -4,6 +4,7 @@ import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS, FormSectionHeader } from "@/components/ui/field";
 import { FormModal, FormModalActions, ModalTrigger } from "@/components/ui/modal";
+import { useCatalogFormStore, useCatalogFormValue } from "@/hooks/use-catalog-form-store";
 import {
   CATALOG_DUPLICATE_ATTRIBUTE_COPY,
   CreateCatalogProductAttributeBodySchema,
@@ -39,19 +40,23 @@ function DraftAttributeModal({
   onSave: (name: string) => void;
   onCancel: () => void;
 }) {
-  const [name, setName] = useState(initialName);
-  const [error, setError] = useState<string | null>(null);
+  const form = useCatalogFormStore<{ name: string; error: string | null }>(() => ({
+    name: initialName,
+    error: null,
+  }));
+  const name = useCatalogFormValue(form, (state) => state.name);
+  const error = useCatalogFormValue(form, (state) => state.error);
   const isAdd = mode === "add";
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const parsed = CreateCatalogProductAttributeBodySchema.safeParse({ name });
     if (!parsed.success) {
-      setError("Ingresá un nombre para el atributo.");
+      form.getState().setField("error", "Ingresá un nombre para el atributo.");
       return;
     }
     if (otherNames.includes(normalizeAttributeName(parsed.data.name))) {
-      setError(CATALOG_DUPLICATE_ATTRIBUTE_COPY);
+      form.getState().setField("error", CATALOG_DUPLICATE_ATTRIBUTE_COPY);
       return;
     }
     onSave(parsed.data.name);
@@ -86,10 +91,7 @@ function DraftAttributeModal({
             autoComplete="off"
             value={name}
             onChange={(event) => {
-              setName(event.target.value);
-              if (error !== null) {
-                setError(null);
-              }
+              form.getState().setFields({ name: event.target.value, error: null });
             }}
             className={FIELD_INPUT_CLASS}
           />

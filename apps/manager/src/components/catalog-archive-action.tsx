@@ -4,19 +4,12 @@ import { useState, type ReactNode } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal, ModalTrigger } from "@/components/ui/modal";
-import {
-  archiveCatalogPresentation,
-  archiveCatalogProduct,
-  archiveCatalogVariant,
-  catalogConflictCopy,
-  unarchiveCatalogPresentation,
-  unarchiveCatalogProduct,
-  unarchiveCatalogVariant,
-  type CatalogResult,
-} from "@/lib/catalog-api";
+import { useCatalogArchiveAction } from "@/hooks/use-catalog-mutations";
+import { catalogConflictCopy } from "@/lib/catalog-api";
+import { catalogMutationFailure, type CatalogArchiveTarget } from "@/lib/catalog-mutations";
 import { API_BASE } from "@/lib/server-api";
 
-export type CatalogArchiveTarget = "product" | "variant" | "presentation";
+export type { CatalogArchiveTarget } from "@/lib/catalog-mutations";
 
 const TARGET_COPY: Record<
   CatalogArchiveTarget,
@@ -104,8 +97,9 @@ export function CatalogArchiveAction({
 }) {
   const navigate = useNavigate();
   const copy = TARGET_COPY[target];
+  const archiveAction = useCatalogArchiveAction();
   const [confirming, setConfirming] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const submitting = archiveAction.isPending;
   const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const locked = submitting || disabled;
@@ -115,17 +109,6 @@ export function CatalogArchiveAction({
   const uncertainCopy = archived ? copy.unarchiveUncertain : copy.archiveUncertain;
   const confirmLabel = archived ? "Confirmar desarchivo" : "Confirmar archivo";
   const pendingLabel = archived ? "Desarchivando…" : "Archivando…";
-
-  async function runAction(): Promise<CatalogResult<unknown>> {
-    const base = API_BASE ?? "";
-    if (target === "product") {
-      return archived ? unarchiveCatalogProduct(base, id) : archiveCatalogProduct(base, id);
-    }
-    if (target === "variant") {
-      return archived ? unarchiveCatalogVariant(base, id) : archiveCatalogVariant(base, id);
-    }
-    return archived ? unarchiveCatalogPresentation(base, id) : archiveCatalogPresentation(base, id);
-  }
 
   async function handleConfirm() {
     if (submitting || disabled) {
@@ -138,35 +121,34 @@ export function CatalogArchiveAction({
     }
     setError(null);
     setUncertain(false);
-    setSubmitting(true);
-    const result = await runAction();
-    setSubmitting(false);
-    if (result.ok) {
+    try {
+      await archiveAction.mutateAsync({ target, archived, id });
       setConfirming(false);
       onChanged();
-      return;
+    } catch (error) {
+      const failure = catalogMutationFailure(error);
+      if (failure.kind === "unauthenticated") {
+        void navigate({ to: "/login", replace: true });
+        return;
+      }
+      if (failure.kind === "forbidden") {
+        setError(forbidden);
+        return;
+      }
+      if (failure.kind === "not-found") {
+        onNotFound();
+        return;
+      }
+      if (failure.kind === "invalid") {
+        setError("Revisá los datos del catálogo.");
+        return;
+      }
+      if (failure.kind === "conflict") {
+        setError(catalogConflictCopy(failure.message));
+        return;
+      }
+      setUncertain(true);
     }
-    if (result.failure.kind === "unauthenticated") {
-      void navigate({ to: "/login", replace: true });
-      return;
-    }
-    if (result.failure.kind === "forbidden") {
-      setError(forbidden);
-      return;
-    }
-    if (result.failure.kind === "not-found") {
-      onNotFound();
-      return;
-    }
-    if (result.failure.kind === "invalid") {
-      setError("Revisá los datos del catálogo.");
-      return;
-    }
-    if (result.failure.kind === "conflict") {
-      setError(catalogConflictCopy(result.failure.message));
-      return;
-    }
-    setUncertain(true);
   }
 
   function handleClose() {
