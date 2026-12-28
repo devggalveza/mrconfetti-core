@@ -551,6 +551,100 @@ describe("inventory package openings", () => {
     expect(targetHistory[0]?.openingId).toBe(acceptedBody.id);
   });
 
+  it("replays concurrent openings that share the same key and body once", async () => {
+    const database = await openDatabase();
+    const seed = await seedOpeningPair(database);
+    await receive(database, seed.sourceId, 2);
+    const app = adminApp(database);
+    const key = randomUUID();
+    const body = { targetPresentationId: seed.targetId, quantity: 1 };
+
+    const responses = await Promise.all([
+      postOpening(app, seed.sourceId, key, body),
+      postOpening(app, seed.sourceId, key, body),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([201, 201]);
+    const bodies = (await Promise.all(responses.map((response) => response.json()))) as Array<
+      Record<string, unknown>
+    >;
+    expect(bodies[0]).toEqual(bodies[1]);
+    expect(bodies[0]).toMatchObject({
+      sourcePresentationId: seed.sourceId,
+      targetPresentationId: seed.targetId,
+      packagesOpened: 1,
+      unitsAdded: 100,
+    });
+
+    await expect(getPresentationStock(database.db, seed.sourceId)).resolves.toEqual({
+      presentationId: seed.sourceId,
+      onHand: 1,
+      reserved: 0,
+      available: 1,
+    });
+    await expect(getPresentationStock(database.db, seed.targetId)).resolves.toEqual({
+      presentationId: seed.targetId,
+      onHand: 100,
+      reserved: 0,
+      available: 100,
+    });
+    const sourceHistory = await listInventoryMovements(database.db, seed.sourceId);
+    const targetHistory = await listInventoryMovements(database.db, seed.targetId);
+    expect(sourceHistory).toHaveLength(2);
+    expect(targetHistory).toHaveLength(1);
+    expect(sourceHistory.find((entry) => entry.kind === "adjustment")?.openingId).toBe(
+      bodies[0]?.id,
+    );
+    expect(targetHistory[0]?.openingId).toBe(bodies[0]?.id);
+  });
+
+  it("opens two packages and moves exact stock on both presentations", async () => {
+    const database = await openDatabase();
+    const seed = await seedOpeningPair(database);
+    await receive(database, seed.sourceId, 2);
+    const app = adminApp(database);
+
+    const response = await postOpening(app, seed.sourceId, randomUUID(), {
+      targetPresentationId: seed.targetId,
+      quantity: 2,
+    });
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      sourcePresentationId: seed.sourceId,
+      targetPresentationId: seed.targetId,
+      packagesOpened: 2,
+      unitsAdded: 200,
+    });
+
+    await expect(getPresentationStock(database.db, seed.sourceId)).resolves.toEqual({
+      presentationId: seed.sourceId,
+      onHand: 0,
+      reserved: 0,
+      available: 0,
+    });
+    await expect(getPresentationStock(database.db, seed.targetId)).resolves.toEqual({
+      presentationId: seed.targetId,
+      onHand: 200,
+      reserved: 0,
+      available: 200,
+    });
+    const sourceHistory = await listInventoryMovements(database.db, seed.sourceId);
+    const targetHistory = await listInventoryMovements(database.db, seed.targetId);
+    expect(sourceHistory.find((entry) => entry.kind === "adjustment")).toMatchObject({
+      direction: "decrease",
+      quantity: 2,
+      reason: "Apertura de empaque",
+      openingId: body.id,
+    });
+    expect(targetHistory).toHaveLength(1);
+    expect(targetHistory[0]).toMatchObject({
+      direction: "increase",
+      quantity: 200,
+      reason: "Apertura de empaque",
+      openingId: body.id,
+    });
+  });
+
   it("requires authentication and stock:manage, a UUID key and a known presentation", async () => {
     const database = await openDatabase();
     const seed = await seedOpeningPair(database);

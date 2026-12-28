@@ -5,7 +5,6 @@ import { buttonVariants } from "@/components/ui/button";
 import {
   listInventoryMovements,
   type InventoryMovementHistoryEntry,
-  type InventoryMovementKind,
 } from "@/lib/inventory-api";
 import { ListInventoryMovementsQuerySchema } from "@/lib/inventory-contracts";
 import { API_BASE } from "@/lib/server-api";
@@ -21,20 +20,26 @@ type HistoryState =
 
 type LoadMoreState = "idle" | "pending" | "failed";
 
-function movementKindLabel(kind: InventoryMovementKind): string {
-  if (kind === "receipt") {
+function movementKindLabel(entry: InventoryMovementHistoryEntry): string {
+  if (entry.openingId !== null) {
+    return "Apertura de empaque";
+  }
+  if (entry.kind === "receipt") {
     return "Recepción";
   }
-  if (kind === "adjustment") {
+  if (entry.kind === "adjustment") {
     return "Ajuste";
   }
-  if (kind === "reservation") {
+  if (entry.kind === "reservation") {
     return "Reserva";
   }
   return "Liberación de reserva";
 }
 
 function movementQuantityLabel(entry: InventoryMovementHistoryEntry): string {
+  if (entry.openingId !== null) {
+    return entry.direction === "decrease" ? `-${entry.quantity}` : `+${entry.quantity}`;
+  }
   if (entry.kind === "receipt") {
     return `+${entry.quantity}`;
   }
@@ -222,28 +227,34 @@ export function InventoryMovementHistory({
 
       {state.phase === "ready" && state.entries.length > 0 ? (
         <ol className="divide-y overflow-hidden rounded-xl border bg-card text-card-foreground">
-          {state.entries.map((entry) => (
-            <li
-              key={entry.id}
-              className="flex flex-wrap items-start justify-between gap-3 px-4 py-3"
-            >
-              <div className="min-w-0 space-y-1">
-                <p className="font-medium">{movementKindLabel(entry.kind)}</p>
-                <p className="text-sm text-muted-foreground">
-                  Motivo: {entry.reason ?? "Sin motivo"}
-                </p>
-              </div>
-              <div className="space-y-1 text-left sm:text-right">
-                <p className="text-sm font-medium">{movementQuantityLabel(entry)}</p>
-                <time
-                  dateTime={new Date(entry.createdAt).toISOString()}
-                  className="text-sm text-muted-foreground"
-                >
-                  {formatMovementDate(entry.createdAt)}
-                </time>
-              </div>
-            </li>
-          ))}
+          {state.entries.map((entry) => {
+            const kindLabel = movementKindLabel(entry);
+            const hideReason = entry.openingId !== null && entry.reason === kindLabel;
+            return (
+              <li
+                key={entry.id}
+                className="flex flex-wrap items-start justify-between gap-3 px-4 py-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <p className="font-medium">{kindLabel}</p>
+                  {hideReason ? null : (
+                    <p className="text-sm text-muted-foreground">
+                      Motivo: {entry.reason ?? "Sin motivo"}
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-1 text-left sm:text-right">
+                  <p className="text-sm font-medium">{movementQuantityLabel(entry)}</p>
+                  <time
+                    dateTime={new Date(entry.createdAt).toISOString()}
+                    className="text-sm text-muted-foreground"
+                  >
+                    {formatMovementDate(entry.createdAt)}
+                  </time>
+                </div>
+              </li>
+            );
+          })}
         </ol>
       ) : null}
 
