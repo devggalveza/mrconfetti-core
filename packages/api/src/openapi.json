@@ -2661,6 +2661,120 @@
         }
       }
     },
+    "/api/inventory/presentations/{presentationId}/openings": {
+      "post": {
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Package opening recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryPackageOpeningResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Inventory presentation not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Inventory state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "presentationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InventoryOpenPackageRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/customers": {
       "get": {
         "tags": [
@@ -6073,6 +6187,7 @@
           "direction",
           "quantity",
           "reason",
+          "openingId",
           "createdAt"
         ],
         "properties": {
@@ -6115,6 +6230,13 @@
               "null"
             ]
           },
+          "openingId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
           "createdAt": {
             "type": "integer",
             "minimum": 0
@@ -6125,6 +6247,63 @@
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/InventoryMovementHistoryEntry"
+        }
+      },
+      "InventoryPackageOpeningResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "sourcePresentationId",
+          "targetPresentationId",
+          "packagesOpened",
+          "unitsAdded",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourcePresentationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetPresentationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "packagesOpened": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "unitsAdded": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "InventoryOpenPackageRequest": {
+        "type": "object",
+        "required": [
+          "targetPresentationId",
+          "quantity"
+        ],
+        "properties": {
+          "targetPresentationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
         }
       },
       "InventoryRecordMovementRequest": {

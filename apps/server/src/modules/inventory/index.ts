@@ -3,6 +3,7 @@ import {
   getInventoryStockRoute,
   listInventoryMovementsRoute,
   listInventoryStockRoute,
+  openInventoryPackageRoute,
   recordInventoryMovementRoute,
 } from "@mrconfetti-core/api";
 import {
@@ -12,6 +13,8 @@ import {
   type InventoryStockView,
   type ListInventoryInput,
   type ListInventoryMovementsInput,
+  type OpenPackageInput,
+  type PackageOpeningView,
   type RecordStockMovementInput,
   type StockMovementView,
 } from "@mrconfetti-core/db/inventory/inventory";
@@ -32,6 +35,7 @@ export type InventoryMovementHistoryReader = (
 export type InventoryMovementRecorder = (
   input: RecordStockMovementInput,
 ) => Promise<StockMovementView>;
+export type InventoryPackageOpener = (input: OpenPackageInput) => Promise<PackageOpeningView>;
 
 export type InventoryRouteDependencies = {
   getSession: SessionLookup;
@@ -40,6 +44,7 @@ export type InventoryRouteDependencies = {
   listInventoryStock: InventoryLister;
   listInventoryMovements: InventoryMovementHistoryReader;
   recordStockMovement: InventoryMovementRecorder;
+  openInventoryPackage: InventoryPackageOpener;
 };
 
 type MappedInventoryError = {
@@ -63,6 +68,30 @@ const ERROR_RESPONSES: Record<InventoryErrorCode, MappedInventoryError> = {
   RELEASE_EXCEEDS_RESERVED: {
     status: 409,
     message: "Release exceeds currently reserved stock",
+  },
+  OPENING_SOURCE_NOT_OPENABLE: {
+    status: 409,
+    message: "Source presentation cannot be opened",
+  },
+  OPENING_SAME_PRESENTATION: {
+    status: 400,
+    message: "Opening target must differ from the source presentation",
+  },
+  OPENING_VARIANT_MISMATCH: {
+    status: 400,
+    message: "Opening target must belong to the same variant as the source presentation",
+  },
+  OPENING_TARGET_INVALID: {
+    status: 400,
+    message: "Opening target must be a loose units presentation with one unit per presentation",
+  },
+  OPENING_QUANTITY_OVERFLOW: {
+    status: 400,
+    message: "Package opening units exceed the safe integer range",
+  },
+  OPENING_INSUFFICIENT_AVAILABLE: {
+    status: 409,
+    message: "Available stock cannot cover the package opening",
   },
   IDEMPOTENCY_KEY_CONFLICT: {
     status: 409,
@@ -94,6 +123,7 @@ export function registerInventoryRoutes(
     listInventoryStock,
     listInventoryMovements,
     recordStockMovement,
+    openInventoryPackage,
   } = dependencies;
 
   const guard = createStaffGuard({ getSession, getStaffMembership });
@@ -184,6 +214,37 @@ export function registerInventoryRoutes(
           idempotencyKey: headers["idempotency-key"],
         });
         return c.json(movement, 201);
+      } catch (error) {
+        const mapped = mapInventoryError(error);
+        return c.json({ message: mapped.message }, mapped.status);
+      }
+    },
+    (result, c) => {
+      if (!result.success) {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+    },
+  );
+
+  app.openapi(
+    createRoute({ ...openInventoryPackageRoute, middleware: manageGuard }),
+    async (c) => {
+      const userId = await readSessionUserId(getSession, c.req.raw.headers);
+      if (userId === null) {
+        return c.json({ message: "Authentication required" }, 401);
+      }
+      const { presentationId } = c.req.valid("param");
+      const body = c.req.valid("json");
+      const headers = c.req.valid("header");
+      try {
+        const opening = await openInventoryPackage({
+          sourcePresentationId: presentationId,
+          targetPresentationId: body.targetPresentationId,
+          quantity: body.quantity,
+          actorId: userId,
+          idempotencyKey: headers["idempotency-key"],
+        });
+        return c.json(opening, 201);
       } catch (error) {
         const mapped = mapInventoryError(error);
         return c.json({ message: mapped.message }, mapped.status);

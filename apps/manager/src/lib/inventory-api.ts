@@ -5,6 +5,7 @@ import {
   InventoryMovementHistoryResponseSchema,
   InventoryMovementKindSchema,
   InventoryMovementResponseSchema,
+  InventoryPackageOpeningResponseSchema,
   InventoryPackagingTypeSchema,
   InventoryPresentationParamsSchema,
   InventoryStockListResponseSchema,
@@ -12,6 +13,7 @@ import {
   InventoryVariantAttributeSchema,
   ListInventoryMovementsQuerySchema,
   ListInventoryQuerySchema,
+  OpenInventoryPackageBodySchema,
   RecordInventoryMovementBodySchema,
   type InventoryAdjustmentDirection,
   type InventoryErrorResponse,
@@ -19,12 +21,14 @@ import {
   type InventoryMovementHistoryResponse,
   type InventoryMovementKind,
   type InventoryMovementResponse,
+  type InventoryPackageOpeningResponse,
   type InventoryPackagingType,
   type InventoryStockListResponse,
   type InventoryStockResponse,
   type InventoryVariantAttribute,
   type ListInventoryMovementsQuery,
   type ListInventoryQuery,
+  type OpenInventoryPackageBody,
   type RecordInventoryMovementBody,
 } from "./inventory-contracts";
 import { openTimedRequest } from "./server-api";
@@ -36,6 +40,7 @@ export {
   InventoryMovementHistoryResponseSchema,
   InventoryMovementKindSchema,
   InventoryMovementResponseSchema,
+  InventoryPackageOpeningResponseSchema,
   InventoryPackagingTypeSchema,
   InventoryPresentationParamsSchema,
   InventoryStockListResponseSchema,
@@ -43,6 +48,7 @@ export {
   InventoryVariantAttributeSchema,
   ListInventoryMovementsQuerySchema,
   ListInventoryQuerySchema,
+  OpenInventoryPackageBodySchema,
   RecordInventoryMovementBodySchema,
 };
 export type {
@@ -52,12 +58,14 @@ export type {
   InventoryMovementHistoryResponse,
   InventoryMovementKind,
   InventoryMovementResponse,
+  InventoryPackageOpeningResponse,
   InventoryPackagingType,
   InventoryStockListResponse,
   InventoryStockResponse,
   InventoryVariantAttribute,
   ListInventoryMovementsQuery,
   ListInventoryQuery,
+  OpenInventoryPackageBody,
   RecordInventoryMovementBody,
 };
 
@@ -228,6 +236,25 @@ export function recordInventoryMovement(
       body,
       headers: { ...JSON_HEADERS, "Idempotency-Key": idempotencyKey },
       schema: InventoryMovementResponseSchema,
+      expectedStatus: 201,
+    },
+  );
+}
+
+export function openInventoryPackage(
+  base: string,
+  presentationId: string,
+  body: OpenInventoryPackageBody,
+  idempotencyKey: string,
+) {
+  return inventoryRequest<InventoryPackageOpeningResponse>(
+    base,
+    `/api/inventory/presentations/${encodeURIComponent(presentationId)}/openings`,
+    {
+      method: "POST",
+      body,
+      headers: { ...JSON_HEADERS, "Idempotency-Key": idempotencyKey },
+      schema: InventoryPackageOpeningResponseSchema,
       expectedStatus: 201,
     },
   );

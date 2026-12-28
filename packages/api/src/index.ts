@@ -143,6 +143,7 @@ export {
   InventoryMovementHistoryResponseSchema,
   InventoryMovementKindSchema,
   InventoryMovementResponseSchema,
+  InventoryPackageOpeningResponseSchema,
   InventoryPackagingTypeSchema,
   InventoryPresentationParamsSchema,
   InventoryStockListResponseSchema,
@@ -150,10 +151,12 @@ export {
   InventoryVariantAttributeSchema,
   ListInventoryMovementsQuerySchema,
   ListInventoryQuerySchema,
+  OpenInventoryPackageBodySchema,
   RecordInventoryMovementBodySchema,
   getInventoryStockRoute,
   listInventoryMovementsRoute,
   listInventoryStockRoute,
+  openInventoryPackageRoute,
   recordInventoryMovementRoute,
 } from "./contracts/inventory";
 export type {
@@ -164,6 +167,7 @@ export type {
   InventoryMovementHistoryResponse,
   InventoryMovementKind,
   InventoryMovementResponse,
+  InventoryPackageOpeningResponse,
   InventoryPackagingType,
   InventoryStockListResponse,
   InventoryStockResponse,
@@ -172,6 +176,8 @@ export type {
   ListInventoryMovementsRoute,
   ListInventoryQuery,
   ListInventoryStockRoute,
+  OpenInventoryPackageBody,
+  OpenInventoryPackageRoute,
   RecordInventoryMovementBody,
   RecordInventoryMovementRoute,
 } from "./contracts/inventory";
