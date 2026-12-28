@@ -1,8 +1,9 @@
-import { ChevronDown, ChevronRight, Info } from "lucide-react";
+import { Info, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import { FIELD_GRID_CLASS, FIELD_INPUT_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/field";
+import { FormModal, FormModalActions, ModalTrigger } from "@/components/ui/modal";
 import {
   CATALOG_DRAFT_PRESENTATION_STOCK_NOTE,
   catalogDraftPresentationLabel,
@@ -17,22 +18,27 @@ export type CatalogDraftPresentationTarget = {
   label: string;
 };
 
-type ExpandedState = "auto" | "closed" | string | null;
+function presentationCountLabel(count: number): string {
+  if (count === 0) {
+    return "Sin presentaciones";
+  }
+  return `${count} ${count === 1 ? "presentación" : "presentaciones"}`;
+}
 
-function DraftPresentationPanel({
+function DraftPresentationDialog({
   target,
   index,
   presentations,
   disabled,
   onAdd,
-  onRemove,
+  onClose,
 }: {
   target: CatalogDraftPresentationTarget;
   index: number;
   presentations: readonly CatalogDraftPresentation[];
   disabled: boolean;
   onAdd: (input: Omit<CatalogDraftPresentation, "id">) => void;
-  onRemove: (id: string) => void;
+  onClose: () => void;
 }) {
   const [packagingType, setPackagingType] = useState<CatalogPackagingType>("closed_packaging");
   const [units, setUnits] = useState("10");
@@ -41,7 +47,7 @@ function DraftPresentationPanel({
   const prefix = target.key === null ? "product" : `variant-${index}`;
   const packagingId = `draft-presentation-${prefix}-packaging`;
   const unitsId = `draft-presentation-${prefix}-units`;
-  const items = presentations.filter((presentation) => presentation.variantKey === target.key);
+  const formLabel = `Agregar presentación para ${target.label}`;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,17 +70,18 @@ function DraftPresentationPanel({
     }
     setError(null);
     onAdd({ variantKey: target.key, ...parsed.data });
+    onClose();
   }
 
   return (
-    <div data-slot="draft-presentation-panel" className="space-y-4 border-t px-4 py-4">
-      <form
-        aria-label={`Agregar presentación para ${target.label}`}
-        noValidate
-        className="space-y-4"
-        onSubmit={handleSubmit}
-      >
-        <h3 className="text-sm font-semibold">Agregar presentación</h3>
+    <FormModal
+      open
+      title={formLabel}
+      description="Definí el empaque, las unidades por presentación y si se vende completo."
+      submitting={disabled}
+      onClose={onClose}
+    >
+      <form aria-label={formLabel} noValidate className="space-y-5" onSubmit={handleSubmit}>
         {error !== null ? <CatalogFormAlert message={error} /> : null}
         <div className={FIELD_GRID_CLASS}>
           <div className="space-y-2">
@@ -86,7 +93,12 @@ function DraftPresentationPanel({
               name="packagingType"
               value={packagingType}
               disabled={disabled}
-              onChange={(event) => setPackagingType(event.target.value as CatalogPackagingType)}
+              onChange={(event) => {
+                setPackagingType(event.target.value as CatalogPackagingType);
+                if (error !== null) {
+                  setError(null);
+                }
+              }}
               className={FIELD_INPUT_CLASS}
             >
               <option value="closed_packaging">Empaque cerrado</option>
@@ -105,7 +117,12 @@ function DraftPresentationPanel({
               autoComplete="off"
               value={units}
               disabled={disabled}
-              onChange={(event) => setUnits(event.target.value)}
+              onChange={(event) => {
+                setUnits(event.target.value);
+                if (error !== null) {
+                  setError(null);
+                }
+              }}
               className={FIELD_INPUT_CLASS}
             />
           </div>
@@ -115,51 +132,23 @@ function DraftPresentationPanel({
             type="checkbox"
             checked={soldOnlyComplete}
             disabled={disabled}
-            onChange={(event) => setSoldOnlyComplete(event.target.checked)}
+            onChange={(event) => {
+              setSoldOnlyComplete(event.target.checked);
+              if (error !== null) {
+                setError(null);
+              }
+            }}
             className="size-4 accent-primary"
           />
           Se vende completo
         </label>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Info className="size-4 shrink-0" aria-hidden="true" />
-            {CATALOG_DRAFT_PRESENTATION_STOCK_NOTE}
-          </p>
-          <Button type="submit" className="min-h-10" disabled={disabled}>
-            Agregar presentación
-          </Button>
-        </div>
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+          <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {CATALOG_DRAFT_PRESENTATION_STOCK_NOTE}
+        </p>
+        <FormModalActions submitLabel="Agregar presentación" onCancel={onClose} />
       </form>
-      {items.length > 0 ? (
-        <ul aria-label={`Presentaciones de ${target.label}`} className="space-y-2">
-          {items.map((presentation) => (
-            <li
-              key={presentation.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 text-sm"
-            >
-              <div className="min-w-0 space-y-0.5">
-                <p className="font-medium break-words">
-                  {catalogDraftPresentationLabel(presentation)}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Se vende completo: {presentation.soldOnlyComplete ? "Sí" : "No"}
-                </p>
-                <p className="text-xs text-muted-foreground">Stock inicial: 0</p>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={disabled}
-                onClick={() => onRemove(presentation.id)}
-              >
-                Quitar presentación
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
+    </FormModal>
   );
 }
 
@@ -176,71 +165,85 @@ export function CatalogDraftPresentations({
   onAdd: (input: Omit<CatalogDraftPresentation, "id">) => void;
   onRemove: (id: string) => void;
 }) {
-  const [expanded, setExpanded] = useState<ExpandedState>("auto");
-  const firstTarget = targets[0];
-  const activeKey =
-    expanded === "auto" ? (firstTarget === undefined ? "closed" : firstTarget.key) : expanded;
-
-  function toggle(key: string | null) {
-    if (activeKey === key) {
-      setExpanded("closed");
-      return;
-    }
-    setExpanded(key);
-  }
+  const [dialogTarget, setDialogTarget] = useState<{
+    target: CatalogDraftPresentationTarget;
+    index: number;
+  } | null>(null);
 
   return (
     <div data-slot="draft-presentations" className="space-y-3">
-      <div className="overflow-hidden rounded-xl border bg-card text-card-foreground">
-        <div className="divide-y">
-          {targets.map((target, index) => {
-            const items = presentations.filter(
-              (presentation) => presentation.variantKey === target.key,
-            );
-            const isExpanded = activeKey === target.key;
-            const panelId = `draft-presentation-panel-${target.key === null ? "product" : index}`;
-            return (
-              <div key={target.key ?? "product"} data-slot="draft-presentation-target">
-                <button
-                  type="button"
-                  aria-expanded={isExpanded}
-                  aria-controls={panelId}
+      <ul className="space-y-3">
+        {targets.map((target, index) => {
+          const items = presentations.filter(
+            (presentation) => presentation.variantKey === target.key,
+          );
+          return (
+            <li
+              key={target.key ?? "product"}
+              data-slot="draft-presentation-target"
+              className="rounded-xl border bg-card p-4 text-card-foreground"
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <h3 className="text-sm font-semibold break-words">{target.label}</h3>
+                  <p className="text-xs text-muted-foreground">
+                    {presentationCountLabel(items.length)}
+                  </p>
+                </div>
+                <ModalTrigger
+                  label="Agregar presentación"
+                  icon={Plus}
                   disabled={disabled}
-                  onClick={() => toggle(target.key)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left outline-none hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    {isExpanded ? (
-                      <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    ) : (
-                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    )}
-                    <span className="truncate text-sm font-semibold">{target.label}</span>
-                  </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {items.length === 0
-                      ? "Sin presentaciones"
-                      : `${items.length} ${items.length === 1 ? "presentación" : "presentaciones"}`}
-                  </span>
-                </button>
-                {isExpanded ? (
-                  <div id={panelId}>
-                    <DraftPresentationPanel
-                      key={target.key ?? "product"}
-                      target={target}
-                      index={index}
-                      presentations={presentations}
-                      disabled={disabled}
-                      onAdd={onAdd}
-                      onRemove={onRemove}
-                    />
-                  </div>
-                ) : null}
+                  onClick={() => setDialogTarget({ target, index })}
+                />
               </div>
-            );
-          })}
-        </div>
-      </div>
+              {items.length > 0 ? (
+                <ul
+                  aria-label={`Presentaciones de ${target.label}`}
+                  className="mt-3 space-y-2 border-t pt-3"
+                >
+                  {items.map((presentation) => (
+                    <li
+                      key={presentation.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 text-sm"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-medium break-words">
+                          {catalogDraftPresentationLabel(presentation)}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Se vende completo: {presentation.soldOnlyComplete ? "Sí" : "No"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">Stock inicial: 0</p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={disabled}
+                        onClick={() => onRemove(presentation.id)}
+                      >
+                        Quitar presentación
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {dialogTarget !== null ? (
+        <DraftPresentationDialog
+          key={dialogTarget.target.key ?? "product"}
+          target={dialogTarget.target}
+          index={dialogTarget.index}
+          presentations={presentations}
+          disabled={disabled}
+          onAdd={onAdd}
+          onClose={() => setDialogTarget(null)}
+        />
+      ) : null}
     </div>
   );
 }

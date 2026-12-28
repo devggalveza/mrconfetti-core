@@ -92,13 +92,24 @@ test("shows linked breadcrumb ancestors and single headers on catalog pages", as
   await expect(page.getByRole("navigation", MAIN_NAV)).toBeVisible();
 
   await page.goto("/catalogo/nuevo");
-  await expectHeader(page, "Nuevo producto", "new-product-title", null);
+  await expectHeader(
+    page,
+    "Datos del producto",
+    "new-product-title",
+    "Ingresá el nombre con el que se identificará en el catálogo.",
+  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 1, name: "Nuevo producto" })).toHaveCount(0);
+  await expect(
+    page.getByText("Cargá los datos y las variantes para sumarlo al catálogo."),
+  ).toHaveCount(0);
   await expect(
     page.getByText("Después de crearlo podrás cargar sus variantes y presentaciones."),
   ).toHaveCount(0);
   await expect(
     page.getByText("Ingresá el nombre con el que se identificará en el catálogo."),
-  ).toBeVisible();
+  ).toHaveCount(1);
+  await expect(page).toHaveTitle("Nuevo producto · MrConfetti");
   breadcrumb = page.getByRole("navigation", BREADCRUMB);
   await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("Nuevo producto");
   await expect(breadcrumb.getByRole("link", { name: "Inicio" })).toHaveAttribute("href", "/");
@@ -379,7 +390,7 @@ test("centers the catalog forms in a readable column", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openCatalogApi(page, { profile: ADMIN, products: createSeedCatalog() });
   await page.goto("/catalogo/nuevo");
-  await expect(page.getByRole("heading", { level: 1, name: "Nuevo producto" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Datos del producto" })).toBeVisible();
   const createContainer = (await page.locator('[data-slot="page-container"]').boundingBox())!;
   const createContent = (
     await page.locator('[data-slot="page-container"] > section').boundingBox()

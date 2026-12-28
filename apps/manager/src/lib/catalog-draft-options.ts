@@ -78,7 +78,6 @@ export type CatalogDraftVariantGenerationOptions = {
 export type CatalogDraftCreateProductBodyInput = {
   name: string;
   model: CatalogDraftOptionsModel;
-  extraVariants?: readonly CreateCatalogProductVariantBody[];
   maxVariants?: number;
 };
 
@@ -447,10 +446,7 @@ export function catalogDraftCreateProductBody(
   if (!generation.ok) {
     return generation;
   }
-  const variantBodies = [
-    ...generation.variants.map(catalogDraftVariantBody),
-    ...(input.extraVariants ?? []),
-  ];
+  const variantBodies = generation.variants.map(catalogDraftVariantBody);
   const body: CreateCatalogProductBody = {
     name: input.name.trim(),
     ...(input.model.options.length > 0
