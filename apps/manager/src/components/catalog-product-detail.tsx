@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import { CatalogProductGeneral } from "@/components/catalog-product-general";
 import { CatalogProductImages } from "@/components/catalog-product-images";
@@ -11,6 +11,7 @@ import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
 import { FormSectionHeader } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCatalogFormStore, useCatalogFormValue } from "@/hooks/use-catalog-form-store";
 import { releaseCatalogDraftImages, type CatalogDraftImage } from "@/lib/catalog-draft-images";
 import { catalogProductQueryOptions, catalogQueryFailure } from "@/lib/catalog-queries";
 
@@ -42,16 +43,11 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
   const canManage = profile.capabilities.includes("catalog:manage");
   const [notFound, setNotFound] = useState(false);
   const [tab, setTab] = useState<CatalogProductTab>("general");
-  const [images, setImages] = useState<CatalogDraftImage[]>([]);
-  const imagesRef = useRef(images);
-  imagesRef.current = images;
-
-  useEffect(
-    () => () => {
-      releaseCatalogDraftImages(imagesRef.current);
-    },
-    [],
+  const imagesStore = useCatalogFormStore<{ images: CatalogDraftImage[] }>(
+    () => ({ images: [] }),
+    (state) => releaseCatalogDraftImages(state.images),
   );
+  const images = useCatalogFormValue(imagesStore, (state) => state.images);
 
   const queryClient = useQueryClient();
   const productQuery = useQuery(catalogProductQueryOptions(productId, queryClient));
@@ -254,7 +250,7 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
                 <CatalogProductImages
                   images={images}
                   disabled={detailLocked}
-                  onChange={setImages}
+                  onChange={(nextImages) => imagesStore.getState().setField("images", nextImages)}
                 />
               </section>
             </div>

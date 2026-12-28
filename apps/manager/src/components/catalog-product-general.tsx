@@ -1,18 +1,31 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import type { FormEvent } from "react";
 import { CatalogArchiveAction } from "@/components/catalog-archive-action";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/field";
+import { useCatalogFormStore, useCatalogFormValue } from "@/hooks/use-catalog-form-store";
+import { useUpdateCatalogProduct } from "@/hooks/use-catalog-mutations";
 import {
   UpdateCatalogProductBodySchema,
   catalogConflictCopy,
-  updateCatalogProduct,
   type CatalogProductResponse,
 } from "@/lib/catalog-api";
+import { catalogMutationFailure } from "@/lib/catalog-mutations";
 import { API_BASE } from "@/lib/server-api";
 import { cn } from "@/lib/utils";
+
+type ProductGeneralErrors = {
+  name?: string;
+  status?: string;
+  form?: string;
+};
+
+type ProductGeneralFields = {
+  name: string;
+  errors: ProductGeneralErrors;
+};
 
 const STATUS_DIRTY_MESSAGE = "Guardá el nombre del producto antes de cambiar el estado.";
 
@@ -85,9 +98,14 @@ export function CatalogProductGeneral({
 }) {
   const navigate = useNavigate();
   const archived = product.archivedAt !== null;
-  const [name, setName] = useState(product.name);
-  const [errors, setErrors] = useState<{ name?: string; status?: string; form?: string }>({});
-  const [submitting, setSubmitting] = useState(false);
+  const form = useCatalogFormStore<ProductGeneralFields>(() => ({
+    name: product.name,
+    errors: {},
+  }));
+  const name = useCatalogFormValue(form, (state) => state.name);
+  const errors = useCatalogFormValue(form, (state) => state.errors);
+  const updateProduct = useUpdateCatalogProduct();
+  const submitting = updateProduct.isPending;
   const locked = submitting || disabled;
   const dirty = name !== product.name;
   const nameId = `edit-product-${product.id}-name`;
@@ -102,48 +120,50 @@ export function CatalogProductGeneral({
     }
     const parsed = UpdateCatalogProductBodySchema.safeParse({ name });
     if (!parsed.success) {
-      setErrors({ name: "Ingresá un nombre para el producto." });
+      form.getState().setFields({ errors: { name: "Ingresá un nombre para el producto." } });
       return;
     }
     if (!API_BASE) {
-      setErrors({ form: "No pudimos guardar el nombre del producto. Intentá nuevamente." });
+      form.getState().setFields({
+        errors: { form: "No pudimos guardar el nombre del producto. Intentá nuevamente." },
+      });
       return;
     }
-    setErrors({});
-    setSubmitting(true);
-    const result = await updateCatalogProduct(API_BASE, product.id, parsed.data);
-    setSubmitting(false);
-    if (result.ok) {
-      setName(parsed.data.name);
+    form.getState().setFields({ errors: {} });
+    try {
+      await updateProduct.mutateAsync({ productId: product.id, body: parsed.data });
+      form.getState().setFields({ name: parsed.data.name, errors: {} });
       onChanged();
-      return;
+    } catch (error) {
+      const failure = catalogMutationFailure(error);
+      if (failure.kind === "unauthenticated") {
+        void navigate({ to: "/login", replace: true });
+        return;
+      }
+      if (failure.kind === "forbidden") {
+        form.getState().setFields({ errors: { form: "No tenés permiso para editar productos." } });
+        return;
+      }
+      if (failure.kind === "not-found") {
+        onNotFound();
+        return;
+      }
+      if (failure.kind === "invalid") {
+        form.getState().setFields({ errors: { form: "Revisá el nombre del producto." } });
+        return;
+      }
+      if (failure.kind === "conflict") {
+        form.getState().setFields({ errors: { form: catalogConflictCopy(failure.message) } });
+        return;
+      }
+      form.getState().setFields({
+        errors: { form: "No pudimos guardar el nombre del producto. Intentá nuevamente." },
+      });
     }
-    if (result.failure.kind === "unauthenticated") {
-      void navigate({ to: "/login", replace: true });
-      return;
-    }
-    if (result.failure.kind === "forbidden") {
-      setErrors({ form: "No tenés permiso para editar productos." });
-      return;
-    }
-    if (result.failure.kind === "not-found") {
-      onNotFound();
-      return;
-    }
-    if (result.failure.kind === "invalid") {
-      setErrors({ form: "Revisá el nombre del producto." });
-      return;
-    }
-    if (result.failure.kind === "conflict") {
-      setErrors({ form: catalogConflictCopy(result.failure.message) });
-      return;
-    }
-    setErrors({ form: "No pudimos guardar el nombre del producto. Intentá nuevamente." });
   }
 
   function resetName() {
-    setName(product.name);
-    setErrors({});
+    form.getState().reset({ name: product.name });
   }
 
   function handleStatusChange(nextArchived: boolean, openConfirm: () => void) {
@@ -151,10 +171,11 @@ export function CatalogProductGeneral({
       return;
     }
     if (dirty) {
-      setErrors({ status: STATUS_DIRTY_MESSAGE });
+      form.getState().setFields({ errors: { status: STATUS_DIRTY_MESSAGE } });
       return;
     }
-    setErrors((current) => ({ ...current, status: undefined }));
+    const current = form.getState().errors;
+    form.getState().setFields({ errors: { ...current, status: undefined } });
     openConfirm();
   }
 
@@ -185,8 +206,7 @@ export function CatalogProductGeneral({
             aria-invalid={errors.name ? "true" : undefined}
             aria-describedby={errors.name ? nameErrorId : undefined}
             onChange={(event) => {
-              setName(event.target.value);
-              setErrors({});
+              form.getState().setFields({ name: event.target.value, errors: {} });
             }}
             className={FIELD_INPUT_CLASS}
           />

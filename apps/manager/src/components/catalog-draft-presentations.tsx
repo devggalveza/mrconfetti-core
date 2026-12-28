@@ -4,6 +4,7 @@ import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import { FIELD_GRID_CLASS, FIELD_INPUT_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/field";
 import { FormModal, FormModalActions, ModalTrigger } from "@/components/ui/modal";
+import { useCatalogFormStore, useCatalogFormValue } from "@/hooks/use-catalog-form-store";
 import {
   CATALOG_DRAFT_PRESENTATION_STOCK_NOTE,
   catalogDraftPresentationLabel,
@@ -16,6 +17,13 @@ import type { CatalogPackagingType } from "@/lib/catalog-api";
 export type CatalogDraftPresentationTarget = {
   key: string | null;
   label: string;
+};
+
+type DraftPresentationFields = {
+  packagingType: CatalogPackagingType;
+  units: string;
+  soldOnlyComplete: boolean;
+  error: string | null;
 };
 
 function presentationCountLabel(count: number): string {
@@ -40,10 +48,16 @@ function DraftPresentationDialog({
   onAdd: (input: Omit<CatalogDraftPresentation, "id">) => void;
   onClose: () => void;
 }) {
-  const [packagingType, setPackagingType] = useState<CatalogPackagingType>("closed_packaging");
-  const [units, setUnits] = useState("10");
-  const [soldOnlyComplete, setSoldOnlyComplete] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const form = useCatalogFormStore<DraftPresentationFields>(() => ({
+    packagingType: "closed_packaging",
+    units: "10",
+    soldOnlyComplete: false,
+    error: null,
+  }));
+  const packagingType = useCatalogFormValue(form, (state) => state.packagingType);
+  const units = useCatalogFormValue(form, (state) => state.units);
+  const soldOnlyComplete = useCatalogFormValue(form, (state) => state.soldOnlyComplete);
+  const error = useCatalogFormValue(form, (state) => state.error);
   const prefix = target.key === null ? "product" : `variant-${index}`;
   const packagingId = `draft-presentation-${prefix}-packaging`;
   const unitsId = `draft-presentation-${prefix}-units`;
@@ -57,18 +71,19 @@ function DraftPresentationDialog({
       soldOnlyComplete,
     );
     if (!parsed.ok) {
-      setError(parsed.message);
+      form.getState().setField("error", parsed.message);
       return;
     }
     if (hasCatalogDraftPresentationConflict(presentations, target.key, parsed.data)) {
-      setError(
+      form.getState().setField(
+        "error",
         target.key === null
           ? "Ya existe una presentación con esa combinación para el producto."
           : "Ya existe una presentación con esa combinación para esta variante.",
       );
       return;
     }
-    setError(null);
+    form.getState().setField("error", null);
     onAdd({ variantKey: target.key, ...parsed.data });
     onClose();
   }
@@ -94,10 +109,10 @@ function DraftPresentationDialog({
               value={packagingType}
               disabled={disabled}
               onChange={(event) => {
-                setPackagingType(event.target.value as CatalogPackagingType);
-                if (error !== null) {
-                  setError(null);
-                }
+                form.getState().setFields({
+                  packagingType: event.target.value as CatalogPackagingType,
+                  error: null,
+                });
               }}
               className={FIELD_INPUT_CLASS}
             >
@@ -118,10 +133,7 @@ function DraftPresentationDialog({
               value={units}
               disabled={disabled}
               onChange={(event) => {
-                setUnits(event.target.value);
-                if (error !== null) {
-                  setError(null);
-                }
+                form.getState().setFields({ units: event.target.value, error: null });
               }}
               className={FIELD_INPUT_CLASS}
             />
@@ -133,10 +145,7 @@ function DraftPresentationDialog({
             checked={soldOnlyComplete}
             disabled={disabled}
             onChange={(event) => {
-              setSoldOnlyComplete(event.target.checked);
-              if (error !== null) {
-                setError(null);
-              }
+              form.getState().setFields({ soldOnlyComplete: event.target.checked, error: null });
             }}
             className="size-4 accent-primary"
           />

@@ -5,18 +5,27 @@ import { CatalogFormAlert, CatalogUncertainResult } from "@/components/catalog-s
 import { Button } from "@/components/ui/button";
 import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS, FormSectionHeader } from "@/components/ui/field";
 import { ConfirmModal, FormModal, FormModalActions, ModalTrigger } from "@/components/ui/modal";
+import { useCatalogFormStore, useCatalogFormValue } from "@/hooks/use-catalog-form-store";
+import {
+  useAddCatalogVariantAttribute,
+  useDeleteCatalogVariantAttribute,
+  useRenameCatalogVariantAttribute,
+} from "@/hooks/use-catalog-mutations";
 import {
   AddCatalogVariantAttributeBodySchema,
   CATALOG_ATTRIBUTE_NOT_FOUND_COPY,
   CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE,
   RenameCatalogVariantAttributeBodySchema,
-  addCatalogVariantAttribute,
   catalogConflictCopy,
-  deleteCatalogVariantAttribute,
-  renameCatalogVariantAttribute,
   type CatalogVariantAttribute,
 } from "@/lib/catalog-api";
+import { catalogMutationFailure } from "@/lib/catalog-mutations";
 import { API_BASE } from "@/lib/server-api";
+
+type AttributeNameFields = {
+  name: string;
+  error: string | null;
+};
 
 function AddVariantAttributeForm({
   productId,
@@ -30,17 +39,18 @@ function AddVariantAttributeForm({
   onNotFound: () => void;
 }) {
   const navigate = useNavigate();
+  const form = useCatalogFormStore<AttributeNameFields>(() => ({ name: "", error: null }));
+  const name = useCatalogFormValue(form, (state) => state.name);
+  const error = useCatalogFormValue(form, (state) => state.error);
+  const addAttribute = useAddCatalogVariantAttribute();
   const [adding, setAdding] = useState(false);
-  const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const submitting = addAttribute.isPending;
   const locked = submitting || disabled;
   const inputId = `add-variant-attribute-${productId}-name`;
 
   function openForm() {
-    setName("");
-    setError(null);
+    form.getState().reset();
     setUncertain(false);
     setAdding(true);
   }
@@ -60,47 +70,46 @@ function AddVariantAttributeForm({
     setUncertain(false);
     const parsed = AddCatalogVariantAttributeBodySchema.safeParse({ name });
     if (!parsed.success) {
-      setError("Ingresá un nombre para el atributo.");
+      form.getState().setFields({ error: "Ingresá un nombre para el atributo." });
       return;
     }
     if (!API_BASE) {
-      setError("No pudimos guardar el atributo. Intentá nuevamente.");
+      form.getState().setFields({ error: "No pudimos guardar el atributo. Intentá nuevamente." });
       return;
     }
-    setError(null);
-    setSubmitting(true);
-    const result = await addCatalogVariantAttribute(API_BASE, productId, parsed.data);
-    setSubmitting(false);
-    if (result.ok) {
+    form.getState().setFields({ error: null });
+    try {
+      await addAttribute.mutateAsync({ productId, body: parsed.data });
       setAdding(false);
       onChanged();
-      return;
-    }
-    if (result.failure.kind === "unauthenticated") {
-      void navigate({ to: "/login", replace: true });
-      return;
-    }
-    if (result.failure.kind === "forbidden") {
-      setError("No tenés permiso para modificar el catálogo.");
-      return;
-    }
-    if (result.failure.kind === "not-found") {
-      if (result.failure.message === CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE) {
-        setError(CATALOG_ATTRIBUTE_NOT_FOUND_COPY);
+    } catch (error) {
+      const failure = catalogMutationFailure(error);
+      if (failure.kind === "unauthenticated") {
+        void navigate({ to: "/login", replace: true });
         return;
       }
-      onNotFound();
-      return;
+      if (failure.kind === "forbidden") {
+        form.getState().setFields({ error: "No tenés permiso para modificar el catálogo." });
+        return;
+      }
+      if (failure.kind === "not-found") {
+        if (failure.message === CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE) {
+          form.getState().setFields({ error: CATALOG_ATTRIBUTE_NOT_FOUND_COPY });
+          return;
+        }
+        onNotFound();
+        return;
+      }
+      if (failure.kind === "invalid") {
+        form.getState().setFields({ error: "Revisá el nombre del atributo." });
+        return;
+      }
+      if (failure.kind === "conflict") {
+        form.getState().setFields({ error: catalogConflictCopy(failure.message) });
+        return;
+      }
+      setUncertain(true);
     }
-    if (result.failure.kind === "invalid") {
-      setError("Revisá el nombre del atributo.");
-      return;
-    }
-    if (result.failure.kind === "conflict") {
-      setError(catalogConflictCopy(result.failure.message));
-      return;
-    }
-    setUncertain(true);
   }
 
   return (
@@ -136,10 +145,7 @@ function AddVariantAttributeForm({
               disabled={locked}
               aria-invalid={error ? "true" : undefined}
               onChange={(event) => {
-                setName(event.target.value);
-                if (error !== null) {
-                  setError(null);
-                }
+                form.getState().setFields({ name: event.target.value, error: null });
               }}
               className={FIELD_INPUT_CLASS}
             />
@@ -171,17 +177,21 @@ function RenameVariantAttributeForm({
   onNotFound: () => void;
 }) {
   const navigate = useNavigate();
+  const form = useCatalogFormStore<AttributeNameFields>(() => ({
+    name: attribute.name,
+    error: null,
+  }));
+  const name = useCatalogFormValue(form, (state) => state.name);
+  const error = useCatalogFormValue(form, (state) => state.error);
+  const renameAttribute = useRenameCatalogVariantAttribute();
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(attribute.name);
-  const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const submitting = renameAttribute.isPending;
   const locked = submitting || disabled;
   const inputId = `rename-variant-attribute-${productId}-${attribute.id}-name`;
 
   function openForm() {
-    setName(attribute.name);
-    setError(null);
+    form.getState().reset({ name: attribute.name });
     setUncertain(false);
     setEditing(true);
   }
@@ -201,52 +211,50 @@ function RenameVariantAttributeForm({
     setUncertain(false);
     const parsed = RenameCatalogVariantAttributeBodySchema.safeParse({ name });
     if (!parsed.success) {
-      setError("Ingresá un nombre para el atributo.");
+      form.getState().setFields({ error: "Ingresá un nombre para el atributo." });
       return;
     }
     if (!API_BASE) {
-      setError("No pudimos guardar el atributo. Intentá nuevamente.");
+      form.getState().setFields({ error: "No pudimos guardar el atributo. Intentá nuevamente." });
       return;
     }
-    setError(null);
-    setSubmitting(true);
-    const result = await renameCatalogVariantAttribute(
-      API_BASE,
-      productId,
-      attribute.id,
-      parsed.data,
-    );
-    setSubmitting(false);
-    if (result.ok) {
+    form.getState().setFields({ error: null });
+    try {
+      await renameAttribute.mutateAsync({
+        productId,
+        attributeId: attribute.id,
+        body: parsed.data,
+      });
       setEditing(false);
       onChanged();
-      return;
-    }
-    if (result.failure.kind === "unauthenticated") {
-      void navigate({ to: "/login", replace: true });
-      return;
-    }
-    if (result.failure.kind === "forbidden") {
-      setError("No tenés permiso para modificar el catálogo.");
-      return;
-    }
-    if (result.failure.kind === "not-found") {
-      if (result.failure.message === CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE) {
-        setError(CATALOG_ATTRIBUTE_NOT_FOUND_COPY);
+    } catch (error) {
+      const failure = catalogMutationFailure(error);
+      if (failure.kind === "unauthenticated") {
+        void navigate({ to: "/login", replace: true });
         return;
       }
-      onNotFound();
-      return;
+      if (failure.kind === "forbidden") {
+        form.getState().setFields({ error: "No tenés permiso para modificar el catálogo." });
+        return;
+      }
+      if (failure.kind === "not-found") {
+        if (failure.message === CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE) {
+          form.getState().setFields({ error: CATALOG_ATTRIBUTE_NOT_FOUND_COPY });
+          return;
+        }
+        onNotFound();
+        return;
+      }
+      if (failure.kind === "invalid") {
+        form.getState().setFields({ error: "Revisá el nombre del atributo." });
+        return;
+      }
+      if (failure.kind === "conflict") {
+        form.getState().setFields({ error: catalogConflictCopy(failure.message) });
+        return;
+      }
+      setUncertain(true);
     }
-    if (result.failure.kind === "invalid") {
-      setError("Revisá el nombre del atributo.");
-      return;
-    }
-    if (result.failure.kind === "conflict") {
-      setError(catalogConflictCopy(result.failure.message));
-      return;
-    }
-    setUncertain(true);
   }
 
   return (
@@ -290,10 +298,7 @@ function RenameVariantAttributeForm({
               disabled={locked}
               aria-invalid={error ? "true" : undefined}
               onChange={(event) => {
-                setName(event.target.value);
-                if (error !== null) {
-                  setError(null);
-                }
+                form.getState().setFields({ name: event.target.value, error: null });
               }}
               className={FIELD_INPUT_CLASS}
             />
@@ -325,8 +330,9 @@ function DeleteVariantAttributeAction({
   onNotFound: () => void;
 }) {
   const navigate = useNavigate();
+  const deleteAttribute = useDeleteCatalogVariantAttribute();
   const [confirming, setConfirming] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const submitting = deleteAttribute.isPending;
   const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const locked = submitting || disabled;
@@ -360,39 +366,38 @@ function DeleteVariantAttributeAction({
     }
     setError(null);
     setUncertain(false);
-    setSubmitting(true);
-    const result = await deleteCatalogVariantAttribute(API_BASE, productId, attribute.id);
-    setSubmitting(false);
-    if (result.ok) {
+    try {
+      await deleteAttribute.mutateAsync({ productId, attributeId: attribute.id });
       setConfirming(false);
       onChanged();
-      return;
-    }
-    if (result.failure.kind === "unauthenticated") {
-      void navigate({ to: "/login", replace: true });
-      return;
-    }
-    if (result.failure.kind === "forbidden") {
-      setError("No tenés permiso para modificar el catálogo.");
-      return;
-    }
-    if (result.failure.kind === "not-found") {
-      if (result.failure.message === CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE) {
-        setError(CATALOG_ATTRIBUTE_NOT_FOUND_COPY);
+    } catch (error) {
+      const failure = catalogMutationFailure(error);
+      if (failure.kind === "unauthenticated") {
+        void navigate({ to: "/login", replace: true });
         return;
       }
-      onNotFound();
-      return;
+      if (failure.kind === "forbidden") {
+        setError("No tenés permiso para modificar el catálogo.");
+        return;
+      }
+      if (failure.kind === "not-found") {
+        if (failure.message === CATALOG_ATTRIBUTE_NOT_FOUND_MESSAGE) {
+          setError(CATALOG_ATTRIBUTE_NOT_FOUND_COPY);
+          return;
+        }
+        onNotFound();
+        return;
+      }
+      if (failure.kind === "invalid") {
+        setError("Revisá los datos del catálogo.");
+        return;
+      }
+      if (failure.kind === "conflict") {
+        setError(catalogConflictCopy(failure.message));
+        return;
+      }
+      setUncertain(true);
     }
-    if (result.failure.kind === "invalid") {
-      setError("Revisá los datos del catálogo.");
-      return;
-    }
-    if (result.failure.kind === "conflict") {
-      setError(catalogConflictCopy(result.failure.message));
-      return;
-    }
-    setUncertain(true);
   }
 
   return (
