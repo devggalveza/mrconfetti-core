@@ -95,7 +95,7 @@ export function DraftVariantEditor({
       title={isAdd ? "Nueva variante" : "Editar variante"}
       description={
         attributes.length === 0
-          ? "Todavía no hay atributos de variante; la variante se guardará sin atributos."
+          ? "Todavía no hay opciones definidas; la variante se guardará sin atributos."
           : "Completá solo los datos que diferencian esta variante."
       }
       onClose={onCancel}

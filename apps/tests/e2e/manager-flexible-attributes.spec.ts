@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
+  addDraftOption,
+  continueCreate,
+  openCreateStep,
+} from "./helpers/catalog-create-helpers";
+import {
   openCatalogApi,
   type MockProduct,
   type MockProfile,
@@ -68,17 +73,6 @@ function customProduct(
   };
 }
 
-async function addDraftAttribute(page: Page, name: string) {
-  await page
-    .getByRole("region", { name: "Atributos de variante" })
-    .getByRole("button", { name: "Agregar atributo" })
-    .click();
-  const form = page.getByRole("form", { name: "Agregar atributo" });
-  await form.getByLabel("Nombre del atributo").fill(name);
-  await form.getByRole("button", { name: "Agregar atributo" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-}
-
 async function attributeNames(page: Page) {
   return page
     .getByRole("list", { name: "Atributos de variante definidos" })
@@ -86,70 +80,43 @@ async function attributeNames(page: Page) {
     .allTextContents();
 }
 
-test("creates a product with custom variant attributes and variants atomically", async ({ page }) => {
+test("creates a product with custom variant options and generated variants atomically", async ({ page }) => {
   const api = await openCatalogApi(page, { profile: ADMIN });
 
-  await page.goto("/catalogo/nuevo");
-  await page.getByLabel("Nombre").fill("Combo cumpleaños");
-  await page.getByRole("button", { name: "Siguiente" }).click();
+  await openCreateStep(page, "Combo cumpleaños", 2);
+  const options = page.getByRole("region", { name: "Opciones del producto" });
+  await expect(options.getByText("Todavía no definiste opciones.")).toBeVisible();
 
-  const attributes = page.getByRole("region", { name: "Atributos de variante" });
-  await expect(
-    attributes.getByText(
-      "Todavía no definiste atributos de variante; las variantes pueden quedar sin atributos.",
-    ),
-  ).toBeVisible();
-
-  await page.getByRole("button", { name: "Nuevo" }).click();
+  await page.getByRole("button", { name: "Nueva variante" }).click();
   await expect(page.getByRole("dialog", { name: "Nueva variante" })).toBeVisible();
   await expect(
-    page.getByText("Todavía no hay atributos de variante; la variante se guardará sin atributos."),
+    page.getByText("Todavía no hay opciones definidas; la variante se guardará sin atributos."),
   ).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
 
-  await attributes.getByRole("button", { name: "Agregar atributo" }).click();
-  const addAttribute = page.getByRole("form", { name: "Agregar atributo" });
-  await addAttribute.getByRole("button", { name: "Agregar atributo" }).click();
-  await expect(addAttribute.getByText("Ingresá un nombre para el atributo.")).toBeVisible();
-  await addAttribute.getByLabel("Nombre del atributo").fill("Sabor");
-  await addAttribute.getByRole("button", { name: "Agregar atributo" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-
-  await attributes.getByRole("button", { name: "Agregar atributo" }).click();
-  const duplicateAttribute = page.getByRole("form", { name: "Agregar atributo" });
-  await duplicateAttribute.getByLabel("Nombre del atributo").fill("sabor");
-  await duplicateAttribute.getByRole("button", { name: "Agregar atributo" }).click();
+  await addDraftOption(page, "Sabor", ["Chocolate", "Vainilla"]);
+  await addDraftOption(page, "Tamaño", ["Grande"]);
+  const generated = page.getByRole("region", { name: "Variantes generadas" });
+  await expect(generated.getByRole("columnheader", { name: "Sabor" })).toBeVisible();
+  await expect(generated.getByRole("columnheader", { name: "Tamaño" })).toBeVisible();
   await expect(
-    duplicateAttribute.getByText("Ya existe un atributo con ese nombre para este producto."),
+    generated.getByRole("row").filter({ hasText: "Chocolate" }).filter({ hasText: "Grande" }),
   ).toBeVisible();
-  await duplicateAttribute.getByRole("button", { name: "Cancelar" }).click();
+  await expect(
+    generated.getByRole("row").filter({ hasText: "Vainilla" }).filter({ hasText: "Grande" }),
+  ).toBeVisible();
 
-  await addDraftAttribute(page, "Tamaño");
-  expect(await attributeNames(page)).toEqual(["Sabor", "Tamaño"]);
+  await continueCreate(page, 3);
+  await expect(page.getByRole("heading", { level: 2, name: "Revisar producto" })).toBeVisible();
+  const preview = page.getByRole("region", { name: "Variantes del producto" });
+  await expect(
+    preview.getByRole("row").filter({ hasText: "Chocolate" }).filter({ hasText: "Grande" }),
+  ).toBeVisible();
+  await expect(
+    preview.getByRole("row").filter({ hasText: "Vainilla" }).filter({ hasText: "Grande" }),
+  ).toBeVisible();
 
-  await page.getByRole("button", { name: "Nuevo" }).click();
-  const firstVariant = page.getByRole("form", { name: "Agregar variante" });
-  await firstVariant.getByLabel("Sabor").fill("Chocolate");
-  await firstVariant.getByLabel("Tamaño").fill("Grande");
-  await firstVariant.getByRole("button", { name: "Agregar variante" }).click();
-  const variants = page.getByRole("region", { name: "Variantes del producto" });
-  await expect(variants.getByRole("row").filter({ hasText: "Sabor: Chocolate · Tamaño: Grande" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Nuevo" }).click();
-  const secondVariant = page.getByRole("form", { name: "Agregar variante" });
-  await secondVariant.getByLabel("Sabor").fill("Vainilla");
-  await secondVariant.getByRole("button", { name: "Agregar variante" }).click();
-  await expect(variants.getByRole("row").filter({ hasText: "Sabor: Vainilla" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Siguiente" }).click();
-  const preview = page.getByRole("region", { name: "Vista previa del producto" });
-  await expect(preview.getByRole("row").filter({ hasText: "Sabor: Chocolate · Tamaño: Grande" })).toBeVisible();
-  await expect(preview.getByRole("row").filter({ hasText: "Sabor: Vainilla" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Atributos de variante" })).toBeVisible();
-  await expect(page.getByText("Sabor", { exact: true })).toBeVisible();
-  await expect(page.getByText("Tamaño", { exact: true })).toBeVisible();
-
-  await page.getByRole("button", { name: "Guardar" }).click();
+  await page.getByRole("button", { name: "Guardar producto" }).click();
   await expect(page).toHaveURL(/\/catalogo\/product-\d+$/);
   await expect(page.getByRole("heading", { level: 1, name: "Combo cumpleaños" })).toBeVisible();
 
@@ -169,7 +136,10 @@ test("creates a product with custom variant attributes and variants atomically",
         ],
       },
       {
-        attributes: [{ attributeName: "Sabor", value: "Vainilla" }],
+        attributes: [
+          { attributeName: "Sabor", value: "Vainilla" },
+          { attributeName: "Tamaño", value: "Grande" },
+        ],
       },
     ],
   });
@@ -178,7 +148,7 @@ test("creates a product with custom variant attributes and variants atomically",
   expect(created?.variantAttributes.map((attribute) => attribute.name)).toEqual(["Sabor", "Tamaño"]);
   expect(created?.variants.map((variant) => variant.attributes.map((entry) => entry.value))).toEqual([
     ["Chocolate", "Grande"],
-    ["Vainilla"],
+    ["Vainilla", "Grande"],
   ]);
 
   expect(await attributeNames(page)).toEqual(["Sabor", "Tamaño"]);
@@ -187,7 +157,7 @@ test("creates a product with custom variant attributes and variants atomically",
     detailVariants.getByRole("article").filter({ hasText: "Sabor: Chocolate · Tamaño: Grande" }),
   ).toBeVisible();
   await expect(
-    detailVariants.getByRole("article").filter({ hasText: "Sabor: Vainilla" }),
+    detailVariants.getByRole("article").filter({ hasText: "Sabor: Vainilla · Tamaño: Grande" }),
   ).toBeVisible();
   await expect(page.getByText(/Talla:/)).toHaveCount(0);
 });
