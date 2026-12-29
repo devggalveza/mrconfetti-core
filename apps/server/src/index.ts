@@ -22,6 +22,17 @@ import {
   updateProduct,
   updateVariant,
 } from "@mrconfetti-core/db/catalog/catalog";
+import {
+  createCategory,
+  createTag,
+  getCategory,
+  listCategories,
+  listTags,
+  setCategoryArchived,
+  setTagArchived,
+  updateCategory,
+  updateTag,
+} from "@mrconfetti-core/db/catalog/classification";
 import { acceptStaffInvitation, createStaffInvitation } from "@mrconfetti-core/db/staff/invitations";
 import {
   getInventoryStock as readInventoryStock,
@@ -96,6 +107,17 @@ const app = createApp({
   unarchiveVariant: (input) => unarchiveVariant(db, input),
   archivePresentation: (input) => archivePresentation(db, input),
   unarchivePresentation: (input) => unarchivePresentation(db, input),
+  listCategories: (input) => listCategories(db, input),
+  getCategory: (categoryId) => getCategory(db, categoryId),
+  createCategory: (input) => createCategory(db, input),
+  updateCategory: (categoryId, input) => updateCategory(db, categoryId, input),
+  archiveCategory: (categoryId) => setCategoryArchived(db, categoryId, true),
+  unarchiveCategory: (categoryId) => setCategoryArchived(db, categoryId, false),
+  listTags: (input) => listTags(db, input),
+  createTag: (input) => createTag(db, input),
+  updateTag: (tagId, input) => updateTag(db, tagId, input),
+  archiveTag: (tagId) => setTagArchived(db, tagId, true),
+  unarchiveTag: (tagId) => setTagArchived(db, tagId, false),
   getPresentationStock: (presentationId) => readInventoryStock(db, presentationId),
   listInventoryStock: (input) => listInventoryStockRows(db, input),
   listInventoryMovements: (presentationId, input) =>

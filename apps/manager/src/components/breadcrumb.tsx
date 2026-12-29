@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Boxes, House, Tag, UserRound, Users, type LucideIcon } from "lucide-react";
+import { Boxes, FolderTree, House, Tag, Tags, UserRound, Users, type LucideIcon } from "lucide-react";
 import { Fragment } from "react";
 import {
   Breadcrumb as BreadcrumbRoot,
@@ -10,7 +10,14 @@ import {
 } from "@/components/ui/breadcrumb";
 import { cn } from "@/lib/utils";
 
-export type BreadcrumbTarget = "/" | "/catalogo" | "/inventario" | "/clientes" | "/perfil";
+export type BreadcrumbTarget =
+  | "/"
+  | "/catalogo"
+  | "/catalogo/categorias"
+  | "/catalogo/etiquetas"
+  | "/inventario"
+  | "/clientes"
+  | "/perfil";
 
 export type BreadcrumbEntry = {
   label: string;
@@ -20,6 +27,8 @@ export type BreadcrumbEntry = {
 const TARGET_ICONS: Record<BreadcrumbTarget, LucideIcon> = {
   "/": House,
   "/catalogo": Tag,
+  "/catalogo/categorias": FolderTree,
+  "/catalogo/etiquetas": Tags,
   "/inventario": Boxes,
   "/clientes": Users,
   "/perfil": UserRound,

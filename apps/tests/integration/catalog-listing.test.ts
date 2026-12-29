@@ -856,7 +856,7 @@ describe("catalog listing parameters", () => {
     expect(first).toHaveLength(1);
     expect(second).toEqual(first);
     expect(counters.batchReads).toBe(2);
-    expect(counters.batchStatements).toBe(10);
+    expect(counters.batchStatements).toBe(14);
     expect(counters.readTransactions).toBe(0);
     expect(counters.transactionReads).toBe(0);
     expect(counters.directReads).toBe(0);

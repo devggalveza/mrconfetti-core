@@ -428,8 +428,14 @@ test("shows grouped preview navigation with disabled non-routed rows in developm
     await expect(nav.getByText(group, { exact: true })).toBeVisible();
   }
   const links = nav.getByRole("link");
-  await expect(links).toHaveCount(3);
-  await expect(links).toHaveText(["Catálogo", "Inventario", "Clientes"]);
+  await expect(links).toHaveCount(5);
+  await expect(links).toHaveText([
+    "Catálogo",
+    "Categorías",
+    "Etiquetas",
+    "Inventario",
+    "Clientes",
+  ]);
   const previewItems = nav.locator('[aria-disabled="true"]');
   await expect(previewItems).toHaveCount(9);
   expect(await previewItems.allTextContents()).toEqual([

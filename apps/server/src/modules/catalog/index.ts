@@ -20,7 +20,6 @@ import {
   updateCatalogVariantRoute,
 } from "@mrconfetti-core/api";
 import {
-  isCatalogError,
   type AddPresentationInput,
   type AddVariantAttributeInput,
   type AddVariantInput,
@@ -28,7 +27,6 @@ import {
   type ArchivePresentationInput,
   type ArchiveProductInput,
   type ArchiveVariantInput,
-  type CatalogErrorCode,
   type CatalogProjection,
   type CreateProductInput,
   type DeleteVariantAttributeInput,
@@ -54,6 +52,35 @@ import {
   type StaffLookup,
 } from "../../lib/staff-authorization";
 import type { SessionLookup } from "../private";
+import {
+  registerCatalogClassificationRoutes,
+  type CatalogCategoryArchiver,
+  type CatalogCategoryCreator,
+  type CatalogCategoryLister,
+  type CatalogCategoryReader,
+  type CatalogCategoryUnarchiver,
+  type CatalogCategoryUpdater,
+  type CatalogTagArchiver,
+  type CatalogTagCreator,
+  type CatalogTagLister,
+  type CatalogTagUnarchiver,
+  type CatalogTagUpdater,
+} from "./classification";
+import { mapCatalogError } from "./errors";
+
+export type {
+  CatalogCategoryArchiver,
+  CatalogCategoryCreator,
+  CatalogCategoryLister,
+  CatalogCategoryReader,
+  CatalogCategoryUnarchiver,
+  CatalogCategoryUpdater,
+  CatalogTagArchiver,
+  CatalogTagCreator,
+  CatalogTagLister,
+  CatalogTagUnarchiver,
+  CatalogTagUpdater,
+} from "./classification";
 
 export type CatalogLister = (
   projection: CatalogProjection,
@@ -121,58 +148,18 @@ export type CatalogRouteDependencies = {
   unarchiveVariant: CatalogVariantUnarchiver;
   archivePresentation: CatalogPresentationArchiver;
   unarchivePresentation: CatalogPresentationUnarchiver;
+  listCategories: CatalogCategoryLister;
+  getCategory: CatalogCategoryReader;
+  createCategory: CatalogCategoryCreator;
+  updateCategory: CatalogCategoryUpdater;
+  archiveCategory: CatalogCategoryArchiver;
+  unarchiveCategory: CatalogCategoryUnarchiver;
+  listTags: CatalogTagLister;
+  createTag: CatalogTagCreator;
+  updateTag: CatalogTagUpdater;
+  archiveTag: CatalogTagArchiver;
+  unarchiveTag: CatalogTagUnarchiver;
 };
-
-const ERROR_RESPONSES: Record<
-  CatalogErrorCode,
-  { status: 400 | 404 | 409 | 500; message: string }
-> = {
-  INVALID_INPUT: { status: 400, message: "Invalid request" },
-  INVALID_DATABASE_PATH: { status: 500, message: "Internal server error" },
-  PRODUCT_NOT_FOUND: { status: 404, message: "Catalog product not found" },
-  VARIANT_NOT_FOUND: { status: 404, message: "Catalog variant not found" },
-  PRESENTATION_NOT_FOUND: { status: 404, message: "Catalog presentation not found" },
-  ATTRIBUTE_NOT_FOUND: { status: 404, message: "Catalog variant attribute not found" },
-  DUPLICATE_VARIANT: {
-    status: 409,
-    message: "Catalog variant combination already exists for product",
-  },
-  DUPLICATE_PRESENTATION: {
-    status: 409,
-    message: "Catalog presentation combination already exists for variant",
-  },
-  DUPLICATE_ATTRIBUTE: {
-    status: 409,
-    message: "Catalog variant attribute name already exists for product",
-  },
-  PRESENTATION_HAS_STOCK_MOVEMENTS: {
-    status: 409,
-    message: "Catalog presentation with stock movements cannot change packaging or units",
-  },
-  ATTRIBUTE_HAS_VALUES: {
-    status: 409,
-    message: "Catalog variant attribute with values cannot be deleted",
-  },
-  PRODUCT_ARCHIVED: { status: 409, message: "Catalog product is archived" },
-  VARIANT_ARCHIVED: { status: 409, message: "Catalog variant is archived" },
-  PRESENTATION_ARCHIVED: { status: 409, message: "Catalog presentation is archived" },
-  FOREIGN_KEYS_DISABLED: { status: 500, message: "Internal server error" },
-  CONCURRENCY_CONFLICT: { status: 409, message: "Conflict" },
-  PERSISTENCE_FAILED: { status: 500, message: "Internal server error" },
-};
-
-function mapCatalogError(error: unknown): {
-  status: 400 | 404 | 409 | 500;
-  message: string;
-} {
-  if (isCatalogError(error)) {
-    const mapped = ERROR_RESPONSES[error.code];
-    if (mapped !== undefined) {
-      return mapped;
-    }
-  }
-  return { status: 500, message: "Internal server error" };
-}
 
 const toSalesPresentation = (presentation: AdministrationPresentationView) => ({
   id: presentation.id,
@@ -208,6 +195,17 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
     unarchiveVariant,
     archivePresentation,
     unarchivePresentation,
+    listCategories,
+    getCategory,
+    createCategory,
+    updateCategory,
+    archiveCategory,
+    unarchiveCategory,
+    listTags,
+    createTag,
+    updateTag,
+    archiveTag,
+    unarchiveTag,
   } = dependencies;
 
   const guard = createStaffGuard({ getSession, getStaffMembership });
@@ -239,6 +237,9 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
           includeArchived: query.includeArchived,
           limit: query.limit,
           after: query.after,
+          categoryId: query.categoryId,
+          tagId: query.tagId,
+          uncategorized: query.uncategorized,
         });
         return c.json(products, 200);
       } catch (error) {
@@ -278,12 +279,15 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
   app.openapi(
     createRoute({ ...createCatalogProductRoute, middleware: manageGuard }),
     async (c) => {
-      const { name, variantAttributes, variants } = c.req.valid("json");
+      const { name, variantAttributes, variants, categoryId, tagIds } =
+        c.req.valid("json");
       try {
         const product = await createProduct({
           name,
           ...(variantAttributes === undefined ? {} : { variantAttributes }),
           ...(variants === undefined ? {} : { variants }),
+          ...(categoryId === undefined ? {} : { categoryId }),
+          ...(tagIds === undefined ? {} : { tagIds }),
         });
         const createdVariants = "variants" in product ? product.variants : [];
         return c.json(
@@ -427,9 +431,9 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
         return c.json({ message: "Permission denied" }, 403);
       }
       const { productId } = c.req.valid("param");
-      const { name } = c.req.valid("json");
+      const body = c.req.valid("json");
       try {
-        await updateProduct({ productId, name });
+        await updateProduct({ productId, ...body });
         const product = await getProduct(productId, projection);
         if (product === null) {
           return c.json({ message: "Catalog product not found" }, 404);
@@ -631,4 +635,20 @@ export function registerCatalogRoutes(app: OpenAPIHono, dependencies: CatalogRou
       }
     },
   );
+
+  registerCatalogClassificationRoutes(app, {
+    getSession,
+    getStaffMembership,
+    listCategories,
+    getCategory,
+    createCategory,
+    updateCategory,
+    archiveCategory,
+    unarchiveCategory,
+    listTags,
+    createTag,
+    updateTag,
+    archiveTag,
+    unarchiveTag,
+  });
 }
