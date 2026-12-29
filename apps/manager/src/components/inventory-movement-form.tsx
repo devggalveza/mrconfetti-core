@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import {
@@ -71,6 +71,19 @@ export function InventoryMovementForm({
   const [success, setSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const idempotency = useInventoryIdempotency<RecordInventoryMovementBody>();
+  const formRef = useRef<HTMLFormElement>(null);
+  const hashScrolledRef = useRef(false);
+
+  useEffect(() => {
+    if (hashScrolledRef.current) {
+      return;
+    }
+    hashScrolledRef.current = true;
+    if (window.location.hash !== "#movimiento") {
+      return;
+    }
+    formRef.current?.scrollIntoView({ block: "start" });
+  }, []);
 
   const fieldsLocked = submitting || uncertain || archivedConflict;
 
@@ -221,9 +234,11 @@ export function InventoryMovementForm({
 
   return (
     <form
+      ref={formRef}
+      id="movimiento"
       aria-label="Registrar movimiento"
       noValidate
-      className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground"
+      className="scroll-mt-16 space-y-4 rounded-xl border bg-card p-4 text-card-foreground"
       onSubmit={handleSubmit}
     >
       <h2 className="font-semibold">Registrar movimiento</h2>

@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Plus, Tag } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { CatalogArchiveAction } from "@/components/catalog-archive-action";
@@ -11,6 +11,7 @@ import {
   FIELD_LABEL_CLASS,
   SwitchField,
 } from "@/components/ui/field";
+import { buttonVariants } from "@/components/ui/button";
 import { FormModal, FormModalActions, ModalTrigger } from "@/components/ui/modal";
 import { useCatalogFormStore, useCatalogFormValue } from "@/hooks/use-catalog-form-store";
 import {
@@ -639,6 +640,8 @@ function CatalogPresentationItem({
   variantArchived,
   canManage,
   canReadCosts,
+  canManageStock,
+  canReadStock,
   disabled,
   onChanged,
   onNotFound,
@@ -647,6 +650,8 @@ function CatalogPresentationItem({
   variantArchived: boolean;
   canManage: boolean;
   canReadCosts: boolean;
+  canManageStock: boolean;
+  canReadStock: boolean;
   disabled: boolean;
   onChanged: () => void;
   onNotFound: () => void;
@@ -654,6 +659,20 @@ function CatalogPresentationItem({
   const cost = presentationCost(presentation, canReadCosts);
   const archived = variantArchived || presentation.archivedAt !== null;
   const editable = canManage && !archived;
+  const stockAction =
+    canManageStock && !archived
+      ? {
+          label: "Agregar stock",
+          ariaLabel: `Agregar stock a ${presentationLabel(presentation)}`,
+          hash: "movimiento",
+        }
+      : canReadStock
+        ? {
+            label: "Ver stock",
+            ariaLabel: `Ver stock de ${presentationLabel(presentation)}`,
+            hash: undefined,
+          }
+        : null;
 
   return (
     <li className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
@@ -687,33 +706,48 @@ function CatalogPresentationItem({
           </div>
         ) : null}
       </div>
-      {canManage && !variantArchived ? (
-        <div className="flex items-center gap-1 sm:min-w-56 sm:justify-end">
-          {editable ? (
+      {stockAction !== null || (canManage && !variantArchived) ? (
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-1 sm:min-w-56 sm:flex-nowrap">
+          {stockAction !== null ? (
+            <Link
+              to="/inventario/$presentationId"
+              params={{ presentationId: presentation.id }}
+              hash={stockAction.hash}
+              aria-label={stockAction.ariaLabel}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              {stockAction.label}
+            </Link>
+          ) : null}
+          {canManage && !variantArchived ? (
             <>
-              <PresentationPriceEditor
-                presentation={presentation}
-                canReadCosts={canReadCosts}
+              {editable ? (
+                <>
+                  <PresentationPriceEditor
+                    presentation={presentation}
+                    canReadCosts={canReadCosts}
+                    disabled={disabled}
+                    onChanged={onChanged}
+                  />
+                  <PresentationEditForm
+                    presentation={presentation}
+                    disabled={disabled}
+                    onChanged={onChanged}
+                    onNotFound={onNotFound}
+                  />
+                </>
+              ) : null}
+              <CatalogArchiveAction
+                target="presentation"
+                id={presentation.id}
+                archived={presentation.archivedAt !== null}
                 disabled={disabled}
-                onChanged={onChanged}
-              />
-              <PresentationEditForm
-                presentation={presentation}
-                disabled={disabled}
+                iconOnly
                 onChanged={onChanged}
                 onNotFound={onNotFound}
               />
             </>
           ) : null}
-          <CatalogArchiveAction
-            target="presentation"
-            id={presentation.id}
-            archived={presentation.archivedAt !== null}
-            disabled={disabled}
-            iconOnly
-            onChanged={onChanged}
-            onNotFound={onNotFound}
-          />
         </div>
       ) : null}
     </li>
@@ -726,6 +760,8 @@ export function CatalogVariantCard({
   productArchived,
   canManage,
   canReadCosts,
+  canManageStock,
+  canReadStock,
   disabled,
   mode = "full",
   onChanged,
@@ -736,6 +772,8 @@ export function CatalogVariantCard({
   productArchived: boolean;
   canManage: boolean;
   canReadCosts: boolean;
+  canManageStock: boolean;
+  canReadStock: boolean;
   disabled: boolean;
   mode?: "full" | "variants" | "presentations";
   onChanged: () => void;
@@ -815,6 +853,8 @@ export function CatalogVariantCard({
               variantArchived={variantArchived}
               canManage={canManage}
               canReadCosts={canReadCosts}
+              canManageStock={canManageStock}
+              canReadStock={canReadStock}
               disabled={disabled}
               onChanged={onChanged}
               onNotFound={onNotFound}

@@ -298,6 +298,14 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
               </p>
             ) : null}
           </div>
+          {archived ? (
+            <p
+              role="status"
+              className="rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground"
+            >
+              Esta presentación está archivada y no admite movimientos de stock.
+            </p>
+          ) : null}
           <div className="rounded-xl border bg-card p-4 text-card-foreground">
             <h2 className="font-semibold">Stock</h2>
             <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-4 tabular-nums">
@@ -327,6 +335,15 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
               onNotFound={handleNotFound}
               onCheckStock={checkStock}
             />
+          ) : null}
+          {!canManage && !archived ? (
+            <p
+              role="status"
+              className="rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground"
+            >
+              Solo Administración puede registrar movimientos de stock. Podés consultar el stock y
+              el historial.
+            </p>
           ) : null}
           {canManage && stockState.phase === "ready" && openableSource(stockState.stock) ? (
             <InventoryPackageOpeningForm

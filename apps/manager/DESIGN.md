@@ -224,7 +224,7 @@ La aplicación usa una barra lateral fija de 240px desde 1024px de ancho. Por de
 
 El contenido se centra con un ancho máximo de 1280px. Los márgenes laterales son de 16px, y de 24px desde 640px. Las pantallas separan sus bloques con 24px; dentro de una tarjeta se usan 16px, y entre etiqueta y campo, 8px.
 
-Los listados siguen un orden constante: título, resumen si corresponde, filtros, tabla y «Cargar más». Los formularios usan una columna en teléfono y dos desde 640px. Los de catálogo se centran en una columna de 672px (alta) u 896px (detalle), sin tarjeta, con secciones de título y descripción separadas por líneas. Las tablas conservan sus columnas y se desplazan horizontalmente dentro de una región enfocable; la de inventario tiene un ancho mínimo de 896px.
+Los listados siguen un orden constante: título, resumen si corresponde, filtros, tabla y «Cargar más». Los formularios usan una columna en teléfono y dos desde 640px. Los de catálogo se centran en una columna de 672px (alta) u 896px (detalle), sin tarjeta, con secciones de título y descripción separadas por líneas. En inventario, «Producto» y «Disponible» se ven juntos en cualquier ancho y las demás columnas aparecen cuando la tarjeta alcanza 896px; las tablas que no caben se desplazan horizontalmente dentro de una región enfocable.
 
 ## Elevation & Depth
 
@@ -261,6 +261,7 @@ Compactos y directos, con un verbo que nombra la acción.
 - **Fantasma:** sin fondo ni borde visible; acciones de bajo peso, como «Limpiar».
 - **Destructivo:** texto rojo sobre velo rojo, no un bloque sólido; se usa en la confirmación y no en el primer clic.
 - **Estados:** el foco suma borde y anillo de 3px; al presionar baja 1px; deshabilitado queda al 50 %. Mientras envía, el texto cambia a una acción en curso, por ejemplo «Registrando…».
+- **Acción de fila en inventario:** «Agregar stock» aparece con `stock:manage` en cada presentación no archivada, también en pantallas angostas, y lleva al detalle con el formulario de movimientos a la vista; sin esa capacidad no se muestra.
 
 ### Inputs / Fields
 
@@ -293,6 +294,7 @@ La pieza central para comparar productos, clientes y cantidades.
 - **Simple (inventario y clientes):** encabezado en franja gris con esquinas de 10px y texto de 12px.
 - **Filas:** separadas por líneas finas, sin bandas alternas. Empiezan con un ícono, el nombre enlazado y sus metadatos.
 - **Énfasis:** el nombre y la cantidad disponible usan tinta plena; el resto, tinta secundaria.
+- **Acción en inventario:** cada fila no archivada ofrece «Agregar stock» con `stock:manage` en cualquier ancho; en pantallas angostas vive bajo el nombre del producto y desde 896px ocupa la columna «Acción».
 
 ### Navigation
 
@@ -317,7 +319,8 @@ Los mensajes aparecen donde ocurrió el problema y ofrecen una salida.
 
 - **Error recuperable:** velo rojo con borde y botón «Reintentar».
 - **Resultado incierto:** dice que no se pudo confirmar y cómo verificarlo antes de repetir.
-- **Vacío:** borde discontinuo y texto centrado que distingue «todavía no hay datos» de «no hay coincidencias».
+- **Vacío:** borde discontinuo y texto centrado que distingue «todavía no hay datos» de «no hay coincidencias». Sin filtros, inventario explica que primero debe existir un producto con al menos una presentación y enlaza a «Nuevo producto» con `catalog:manage` o a «Ir al catálogo» con `catalog:read`; con filtros conserva «No encontramos…».
+- **Solo lectura:** en el detalle de inventario, sin `stock:manage` un aviso indica que solo Administración registra movimientos; una presentación archivada explica que no admite movimientos. En catálogo, las presentaciones enlazan a «Agregar stock» o «Ver stock» según capacidad.
 - **Confirmación:** en catálogo se abre en un modal de 448px con la pregunta, su consecuencia y sus dos opciones; incluye el archivo y la eliminación de atributos de variante; en clientes se mantiene en el mismo lugar.
 
 ### Modals
