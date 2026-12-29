@@ -126,14 +126,14 @@ test("renders a centered five-step form with a vertical name field and shared ac
   await expectFieldGrid(form, ["Nombre del producto"]);
   await expect(page.getByRole("button", { name: "Crear producto" })).toHaveCount(0);
 
-  const cancel = await page.getByRole("button", { name: "Cancelar" }).boundingBox();
+  const back = await page.getByRole("button", { name: "Atrás" }).boundingBox();
   const next = await page.getByRole("button", { name: "Continuar" }).boundingBox();
   const panel = await actionBar.boundingBox();
-  expect(cancel).not.toBeNull();
+  expect(back).not.toBeNull();
   expect(next).not.toBeNull();
   expect(panel).not.toBeNull();
-  expect(next!.x).toBeGreaterThan(cancel!.x);
-  expect(Math.abs(next!.y - cancel!.y)).toBeLessThan(2);
+  expect(next!.x - back!.x - back!.width).toBeCloseTo(8, 0);
+  expect(Math.abs(next!.y - back!.y)).toBeLessThan(2);
   expect(panel!.x + panel!.width - (next!.x + next!.width)).toBeLessThan(20);
 
   const nameInput = page.getByLabel("Nombre del producto");
@@ -148,7 +148,7 @@ test("renders a centered five-step form with a vertical name field and shared ac
   await expect(progress).toHaveAttribute("aria-valuenow", "1");
   expect(createPosts(await api.fetchLog())).toHaveLength(0);
 
-  await page.getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("button", { name: "Atrás" }).click();
   await expect(page).toHaveURL(/\/catalogo$/);
   await expect(page.getByRole("heading", { level: 1, name: "Catálogo" })).toBeVisible();
   expect(createPosts(await api.fetchLog())).toHaveLength(0);
@@ -428,7 +428,7 @@ test("builds cartesian variants from options, excludes combinations and saves th
   ).toHaveCount(1);
   await expect(page.getByText("Vista previa temporal: las imágenes no se guardan.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Anterior" }).click();
+  await page.getByRole("button", { name: "Atrás" }).click();
   await expect(page.getByRole("progressbar", { name: "Variantes" })).toHaveAttribute(
     "aria-valuenow",
     "2",
@@ -483,7 +483,7 @@ test("builds cartesian variants from options, excludes combinations and saves th
   await expect(reviewVariants.getByRole("row").filter({ hasText: "Especial" })).toHaveCount(0);
   await expect(review.getByText("Sin imágenes")).toBeVisible();
   await expect(review.getByText("Sin presentaciones en las 3 variantes.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Anterior" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Atrás" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Guardar producto" })).toBeVisible();
   expect(createPosts(await api.fetchLog())).toHaveLength(0);
 
@@ -628,7 +628,10 @@ test("resets the creation draft between mounts without persisting it", async ({ 
   await openCatalogApi(page, { profile: ADMIN });
   await openCreateStep(page, "Borrador temporal", 2);
   await addDraftOption(page, "Color", ["Rojo"]);
-  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByRole("button", { name: "Cancelar" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Atrás", exact: true }).click();
+  await expect(page.getByLabel("Nombre del producto")).toHaveValue("Borrador temporal");
+  await page.getByRole("button", { name: "Atrás", exact: true }).click();
   await expect(page).toHaveURL(/\/catalogo$/);
 
   await page.getByRole("link", { name: "Nuevo producto" }).click();
@@ -854,7 +857,9 @@ test("previews product images with keyboard, file and drop input, rejects unsupp
   const remainingSrcs = await page
     .locator('ul[aria-label="Imágenes seleccionadas"] img')
     .evaluateAll((images) => images.map((image) => image.getAttribute("src") ?? ""));
-  await page.getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("button", { name: "Atrás", exact: true }).click();
+  await page.getByRole("button", { name: "Atrás", exact: true }).click();
+  await page.getByRole("button", { name: "Atrás", exact: true }).click();
   await expect(page).toHaveURL(/\/catalogo$/);
   await expect
     .poll(async () =>
@@ -940,8 +945,8 @@ test("adds local presentations per variant, reconciles stale links and confirms 
   await expect(blueRow.getByText("Se vende completo: No")).toBeVisible();
   await expect(blueRow).toContainText("1 presentación");
 
-  await page.getByRole("button", { name: "Anterior" }).click();
-  await page.getByRole("button", { name: "Anterior" }).click();
+  await page.getByRole("button", { name: "Atrás" }).click();
+  await page.getByRole("button", { name: "Atrás" }).click();
   await expect(page.getByRole("progressbar", { name: "Variantes" })).toHaveAttribute(
     "aria-valuenow",
     "2",
@@ -1021,8 +1026,8 @@ test("supports product-level local presentations and drops them when variants ap
   await expect(productRow.getByText("Empaque cerrado · 3 unidades")).toBeVisible();
   await expect(productRow).toContainText("1 presentación");
 
-  await page.getByRole("button", { name: "Anterior" }).click();
-  await page.getByRole("button", { name: "Anterior" }).click();
+  await page.getByRole("button", { name: "Atrás" }).click();
+  await page.getByRole("button", { name: "Atrás" }).click();
   await expect(page.getByRole("progressbar", { name: "Variantes" })).toHaveAttribute(
     "aria-valuenow",
     "2",
@@ -1211,7 +1216,7 @@ test("shows detail variants read-only for sales without costs, manage actions or
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   await expect(page.getByLabel("Nombre del producto")).toBeDisabled();
   await expect(page.getByLabel("Estado")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Archivar producto" })).toHaveCount(0);
   await openDetailTab(page, "Variantes");
   const variants = page.getByRole("region", { name: "Variantes del producto" });
@@ -1304,7 +1309,7 @@ test("keeps archived product detail read-only without a creation stepper", async
   await expect(page.getByLabel("Estado")).toHaveValue("archived");
   await expect(page.getByLabel("Estado")).toBeEnabled();
   await expect(page.getByLabel("Nombre del producto")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
   await openDetailTab(page, "Variantes");
   const variants = page.getByRole("region", { name: "Variantes del producto" });
   const seedRow = variants.getByRole("article").filter({ hasText: "Talla: #5" });

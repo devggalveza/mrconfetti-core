@@ -135,18 +135,22 @@ test("classifies a product in general data during creation and saves category an
   await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "5");
 
   await page.getByLabel("Nombre del producto").fill("Globo promocional");
-  const categorySearch = page.getByLabel("Buscar categoría");
-  await categorySearch.fill("latex");
-  const categorySelect = page.getByLabel("Categoría", { exact: true });
-  await expect(categorySelect.locator("option")).toHaveText([
-    "Sin categoría",
-    "Globos / Látex",
-  ]);
-  await categorySelect.selectOption("cat-latex");
+  const fields = page.locator('[data-slot="classification-fields"]');
+  await expect(fields.getByRole("combobox")).toHaveCount(2);
+  await expect(fields.locator("select, input:not([type=hidden])")).toHaveCount(2);
+  const category = fields.getByRole("combobox", { name: "Categoría" });
+  await category.fill("latex globos");
+  await expect(page.getByRole("option")).toHaveText(["Globos / Látex"]);
+  await category.press("ArrowDown");
+  await category.press("Enter");
+  await expect(category).toHaveValue("Globos / Látex");
 
-  await page.getByRole("checkbox", { name: "Cumpleaños" }).check();
-  await page.getByLabel("Nueva etiqueta").fill("Promo");
-  await page.getByRole("button", { name: "Crear etiqueta" }).click();
+  const tags = fields.getByRole("combobox", { name: "Etiquetas" });
+  await tags.fill("cumpleanos");
+  await expect(page.getByRole("option")).toHaveText(["Cumpleaños"]);
+  await page.getByRole("option", { name: "Cumpleaños" }).click();
+  await tags.fill("Promo");
+  await page.getByRole("option", { name: "Crear etiqueta «Promo»" }).click();
   await expect(page.getByRole("button", { name: "Quitar etiqueta Promo" })).toBeVisible();
   const promo = api.tags.find((tag) => tag.name === "Promo");
   expect(promo).toBeDefined();
@@ -183,13 +187,16 @@ test("edits product classification in detail with a partial PATCH and keeps arch
   await page.goto("/catalogo/product-1");
   await openDetailTab(page, "General");
   const form = page.getByRole("form", { name: "Datos del producto" });
-  await expect(form.getByLabel("Categoría", { exact: true })).toHaveValue("cat-latex");
+  await expect(form.getByLabel("Categoría", { exact: true })).toHaveValue("Globos / Látex");
   await expect(form.getByRole("button", { name: "Quitar etiqueta Cumpleaños" })).toBeVisible();
 
-  await form.getByLabel("Categoría", { exact: true }).selectOption("cat-fiesta");
-  await form.getByRole("checkbox", { name: "Boda" }).check();
-  await form.getByRole("checkbox", { name: "Cumpleaños" }).uncheck();
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByLabel("Categoría", { exact: true }).click();
+  await page.getByRole("option", { name: "Fiesta", exact: true }).click();
+  await form.getByRole("combobox", { name: "Etiquetas" }).fill("boda");
+  await page.getByRole("option", { name: "Boda", exact: true }).click();
+  await form.getByRole("combobox", { name: "Etiquetas" }).press("Escape");
+  await form.getByRole("button", { name: "Quitar etiqueta Cumpleaños" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
 
   await expect
     .poll(async () => {
@@ -211,9 +218,8 @@ test("edits product classification in detail with a partial PATCH and keeps arch
   await expect(page.getByText("Este producto está archivado y es de solo lectura.")).toBeVisible();
   const archivedForm = page.getByRole("form", { name: "Datos del producto" });
   await expect(archivedForm.getByLabel("Categoría", { exact: true })).toBeDisabled();
-  await expect(archivedForm.getByRole("checkbox", { name: "Cumpleaños" })).toBeDisabled();
-  await expect(archivedForm.getByLabel("Nueva etiqueta")).toBeDisabled();
-  await expect(archivedForm.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(archivedForm.getByRole("combobox", { name: "Etiquetas" })).toBeDisabled();
+  await expect(archivedForm.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
 });
 
 test("shows read-only classification for users without manage permission", async ({ page }) => {
@@ -228,8 +234,8 @@ test("shows read-only classification for users without manage permission", async
   await openDetailTab(page, "General");
   const form = page.getByRole("form", { name: "Datos del producto" });
   await expect(form.getByLabel("Categoría", { exact: true })).toBeDisabled();
-  await expect(form.getByRole("checkbox", { name: "Cumpleaños" })).toBeDisabled();
-  await expect(form.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(form.getByRole("combobox", { name: "Etiquetas" })).toBeDisabled();
+  await expect(form.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
 });
 
 test("filters the catalog by category subtree, tag, uncategorized and clears combined filters", async ({
@@ -305,21 +311,26 @@ test("blocks archiving a product while classification edits are unsaved", async 
     "Guardá los cambios del producto antes de cambiar el estado.",
   );
 
-  await category.selectOption("cat-fiesta");
+  await category.click();
+  await page.getByRole("option", { name: "Fiesta", exact: true }).click();
   await status.selectOption("archived");
   await expect(dirtyMessage).toBeVisible();
   await expect(status).toHaveValue("active");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
-  await form.getByRole("checkbox", { name: "Boda" }).check();
+  await form.getByRole("combobox", { name: "Etiquetas" }).fill("boda");
+  await page.getByRole("option", { name: "Boda", exact: true }).click();
+  await form.getByRole("combobox", { name: "Etiquetas" }).press("Escape");
   await status.selectOption("archived");
   await expect(dirtyMessage).toBeVisible();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(api.products[0]?.archivedAt ?? null).toBeNull();
 
-  await form.getByRole("button", { name: "Cancelar" }).click();
-  await expect(category).toHaveValue("cat-latex");
-  await expect(form.getByRole("checkbox", { name: "Boda" })).not.toBeChecked();
+  await form.getByRole("button", { name: "Atrás" }).click();
+  await expect(page).toHaveURL(/\/catalogo$/);
+  await page.goto("/catalogo/product-1");
+  await expect(category).toHaveValue("Globos / Látex");
+  await expect(form.getByRole("button", { name: "Quitar etiqueta Boda" })).toHaveCount(0);
 });
 
 test("keeps a product's archived category visible when it is missing from active options", async ({
@@ -353,10 +364,11 @@ test("keeps a product's archived category visible when it is missing from active
   await openDetailTab(page, "General");
   const form = page.getByRole("form", { name: "Datos del producto" });
   const category = form.getByLabel("Categoría", { exact: true });
-  await expect(category).toHaveValue("cat-vieja");
-  await expect(category.locator("option:checked")).toHaveText("Temporada vieja (archivada)");
-  await category.selectOption("cat-fiesta");
-  await expect(category.locator("option")).toHaveText([
+  await expect(category).toHaveValue("Temporada vieja (archivada)");
+  await category.click();
+  await page.getByRole("option", { name: "Fiesta", exact: true }).click();
+  await category.click();
+  await expect(page.getByRole("option")).toHaveText([
     "Sin categoría",
     "Globos",
     "Globos / Látex",
@@ -422,14 +434,17 @@ test("keeps product forms from submitting when Enter is pressed in classificatio
   await page.goto("/catalogo/product-1");
   await openDetailTab(page, "General");
   const form = page.getByRole("form", { name: "Datos del producto" });
-  await form.getByLabel("Categoría", { exact: true }).selectOption("cat-fiesta");
-  const categorySearch = form.getByLabel("Buscar categoría");
+  await form.getByLabel("Categoría", { exact: true }).click();
+  await page.getByRole("option", { name: "Fiesta", exact: true }).click();
+  const categorySearch = form.getByRole("combobox", { name: "Categoría" });
   await categorySearch.fill("fiesta");
   await categorySearch.press("Enter");
   await page.waitForTimeout(200);
   expect(await patches()).toEqual([]);
-  await form.getByRole("checkbox", { name: "Boda" }).check();
-  const tagSearch = form.getByLabel("Buscar etiqueta");
+  await form.getByRole("combobox", { name: "Etiquetas" }).fill("boda");
+  await page.getByRole("option", { name: "Boda", exact: true }).click();
+  await form.getByRole("combobox", { name: "Etiquetas" }).press("Escape");
+  const tagSearch = form.getByRole("combobox", { name: "Etiquetas" });
   await tagSearch.fill("boda");
   await tagSearch.press("Enter");
   await page.waitForTimeout(200);
@@ -460,14 +475,16 @@ test("keeps tag selections changed while a new tag is still being created", asyn
   await openDetailTab(page, "General");
   const form = page.getByRole("form", { name: "Datos del producto" });
   await expect(form.getByRole("button", { name: "Quitar etiqueta Cumpleaños" })).toBeVisible();
-  await form.getByLabel("Nueva etiqueta").fill("Promo");
-  await form.getByRole("button", { name: "Crear etiqueta" }).click();
-  await expect(form.getByRole("button", { name: "Creando…" })).toBeVisible();
-  await form.getByRole("checkbox", { name: "Boda" }).check();
-  await form.getByRole("checkbox", { name: "Cumpleaños" }).uncheck();
+  await form.getByRole("combobox", { name: "Etiquetas" }).fill("Promo");
+  await page.getByRole("option", { name: "Crear etiqueta «Promo»" }).click();
+  await expect(form.getByText("Creando…")).toBeVisible();
+  await form.getByRole("combobox", { name: "Etiquetas" }).fill("boda");
+  await page.getByRole("option", { name: "Boda", exact: true }).click();
+  await form.getByRole("combobox", { name: "Etiquetas" }).press("Escape");
+  await form.getByRole("button", { name: "Quitar etiqueta Cumpleaños" }).click();
   releaseCreate();
   await expect(form.getByRole("button", { name: "Quitar etiqueta Promo" })).toBeVisible();
-  await expect(form.getByRole("checkbox", { name: "Boda" })).toBeChecked();
-  await expect(form.getByRole("checkbox", { name: "Cumpleaños" })).not.toBeChecked();
+  await expect(form.getByRole("button", { name: "Quitar etiqueta Boda" })).toBeVisible();
+  await expect(form.getByRole("button", { name: "Quitar etiqueta Cumpleaños" })).toHaveCount(0);
   expect(api.tags.some((tag) => tag.name === "Promo")).toBe(true);
 });

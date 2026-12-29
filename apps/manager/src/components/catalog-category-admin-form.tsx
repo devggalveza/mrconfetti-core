@@ -249,11 +249,11 @@ function CategoryForm({
       </div>
       <ClassificationFormActions
         message={actionMessage}
-        submitLabel={editing ? "Guardar cambios" : "Crear categoría"}
+        submitLabel={editing ? "Actualizar" : "Crear categoría"}
         pendingLabel={editing ? "Guardando…" : "Creando…"}
         submitting={mutation.isPending}
         editable={editable}
-        onCancel={() => {
+        onBack={() => {
           void navigate({ to: "/catalogo/categorias" });
         }}
       />

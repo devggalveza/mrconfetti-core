@@ -141,11 +141,11 @@ function TagForm({
       </div>
       <ClassificationFormActions
         message={actionMessage}
-        submitLabel={editing ? "Guardar cambios" : "Crear etiqueta"}
+        submitLabel={editing ? "Actualizar" : "Crear etiqueta"}
         pendingLabel={editing ? "Guardando…" : "Creando…"}
         submitting={mutation.isPending}
         editable={editable}
-        onCancel={() => {
+        onBack={() => {
           void navigate({ to: "/catalogo/etiquetas" });
         }}
       />

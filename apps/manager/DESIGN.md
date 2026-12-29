@@ -234,7 +234,7 @@ El sistema es plano. La profundidad se construye con tono: fondo blanco continuo
 
 - **Tarjeta aislada** (`box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)`): solo pantallas sin navegación, como acceso, invitación y errores de acceso.
 - **Modal** (`shadow-lg`): ventanas sobre el velo negro al 50 %.
-- **Barra de acciones flotante** (`shadow-md`): solo `FormActionBar`, que queda fija al pie mientras se completa el alta de producto.
+- **Acciones de Catálogo:** en el alta y la edición de Productos, Categorías y Etiquetas, poner «Atrás» junto a la acción principal, a la derecha y sin tarjeta flotante. En edición, usar «Actualizar». Ver [acciones y navegación](./CATALOG_UI.md#alta-y-edición).
 
 La barra lateral y sus estados no usan sombra: la opción activa se distingue solo por el fondo gris y el peso del texto. El menú móvil se separa del contenido con un velo negro al 50 %, sin sombra.
 

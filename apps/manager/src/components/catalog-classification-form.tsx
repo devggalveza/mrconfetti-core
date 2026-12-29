@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import type { BreadcrumbEntry, BreadcrumbTarget } from "@/components/breadcrumb";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { FormActionBar } from "@/components/ui/field";
 
 export function classificationFormBreadcrumb(
   section: "categories" | "tags",
@@ -83,31 +82,34 @@ export function ClassificationFormActions({
   pendingLabel,
   submitting,
   editable,
-  onCancel,
+  onBack,
 }: {
   message: string;
   submitLabel: string;
   pendingLabel: string;
   submitting: boolean;
   editable: boolean;
-  onCancel: () => void;
+  onBack: () => void;
 }) {
   return (
-    <FormActionBar message={message}>
-      <Button
-        type="button"
-        variant="outline"
-        className="min-h-11"
-        disabled={submitting}
-        onClick={onCancel}
-      >
-        Cancelar
-      </Button>
-      {editable ? (
-        <Button type="submit" className="min-h-11" disabled={submitting}>
-          {submitting ? pendingLabel : submitLabel}
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-sm text-muted-foreground">{message}</p>
+      <div className="flex flex-wrap justify-end gap-2 sm:shrink-0">
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11"
+          disabled={submitting}
+          onClick={onBack}
+        >
+          Atrás
         </Button>
-      ) : null}
-    </FormActionBar>
+        {editable ? (
+          <Button type="submit" className="min-h-11" disabled={submitting}>
+            {submitting ? pendingLabel : submitLabel}
+          </Button>
+        ) : null}
+      </div>
+    </div>
   );
 }

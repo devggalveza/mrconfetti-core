@@ -205,7 +205,7 @@ export function CatalogProductCreate() {
     ? null
     : `No se pueden generar más de ${generation.error.limit} variantes. Reducí la cantidad de valores.`;
 
-  function handleCancel() {
+  function returnToCatalog() {
     void navigate({ to: "/catalogo" });
   }
 
@@ -391,7 +391,7 @@ export function CatalogProductCreate() {
                 <CatalogCreateActions
                   status={saveMessage}
                   submitting={submitting}
-                  onCancel={handleCancel}
+                  onBack={returnToCatalog}
                   onContinue={handleContinueFromName}
                 />
               </>
@@ -416,8 +416,7 @@ export function CatalogProductCreate() {
                   status={saveMessage}
                   submitting={submitting}
                   continueDisabled={!generation.ok}
-                  onCancel={handleCancel}
-                  onPrevious={() => goToStep(1)}
+                  onBack={() => goToStep(1)}
                   onContinue={() => goToStep(3)}
                 />
               </>
@@ -433,8 +432,7 @@ export function CatalogProductCreate() {
                 <CatalogCreateActions
                   status={saveMessage}
                   submitting={submitting}
-                  onCancel={handleCancel}
-                  onPrevious={() => goToStep(2)}
+                  onBack={() => goToStep(2)}
                   onContinue={() => goToStep(4)}
                 />
               </>
@@ -452,8 +450,7 @@ export function CatalogProductCreate() {
                 <CatalogCreateActions
                   status={saveMessage}
                   submitting={submitting}
-                  onCancel={handleCancel}
-                  onPrevious={() => goToStep(3)}
+                  onBack={() => goToStep(3)}
                   onContinue={() => goToStep(5)}
                 />
               </>
@@ -607,8 +604,7 @@ export function CatalogProductCreate() {
                   submitting={submitting}
                   continueDisabled={submitting}
                   continueLabel="Guardar producto"
-                  onCancel={handleCancel}
-                  onPrevious={() => goToStep(4)}
+                  onBack={() => goToStep(4)}
                   onContinue={handleSaveRequest}
                 />
               </>

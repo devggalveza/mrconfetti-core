@@ -50,16 +50,28 @@ No enviar parámetros de cursor o límite a endpoints que no los admiten. No ree
 | Etiqueta | `/catalogo/etiquetas/nueva` | `/catalogo/etiquetas/$tagId` |
 
 - Categoría y etiqueta: ruta propia recargable, sin renderizar el listado debajo. Mantener una sola sección activa y un enlace de vuelta al listado. En móvil, la ruta no debe invadir los controles del tema.
-- Centrar con `mx-auto w-full max-w-[810px] space-y-8 pt-6 sm:pt-8`. `PageHeader`, formulario sin tarjeta exterior y `FormActionBar`. Campos de 40 px con etiqueta visible, separados de su etiqueta por 8 px. Usar los tokens y componentes del Manager, nunca colores literales ni componentes de la tienda.
+- Centrar con `mx-auto w-full max-w-[810px] space-y-8 pt-6 sm:pt-8`. `PageHeader` y formulario sin tarjeta exterior. Campos de 40 px con etiqueta visible, separados de su etiqueta por 8 px. Usar los tokens y componentes del Manager, nunca colores literales ni componentes de la tienda.
 - Categoría: nombre, padre y orden. Etiqueta: nombre. Obtener las opciones de padre independientemente de la búsqueda del listado. No permitir ciclos, tercer nivel ni nuevas asignaciones archivadas. Conservar las reglas del contrato; la vista no define reglas comerciales.
-- «Cancelar» con borde y confirmación primaria «Crear categoría», «Crear etiqueta» o «Guardar cambios». Altura mínima 44 px. Durante el envío impedir duplicados e indicar progreso. Al cancelar o guardar correctamente volver al listado correspondiente. Ante validación o conflicto, conservar datos y mostrar el motivo en el formulario.
+- En el alta y la edición de Categorías y Etiquetas, usar `ClassificationFormActions` en el flujo del formulario. El texto de ayuda y los botones van directamente sobre la página, sin tarjeta, fondo, borde exterior, sombra ni posición flotante. No usar `FormActionBar`. En móvil, colocar la ayuda arriba de los botones.
+- En los tres formularios, agrupar las acciones a la derecha, sin tarjeta, con `gap-2` (8 px) y altura mínima de 44 px. «Atrás» con borde va inmediatamente antes de la acción primaria. No agregar «Cancelar» ni «Anterior» en estas páginas. Los diálogos conservan «Cancelar».
+- Edición de Productos (General), Categorías y Etiquetas: «Atrás» vuelve al listado correspondiente sin guardar; «Actualizar» envía los cambios. En el alta de Categorías y Etiquetas, usar «Atrás» junto a «Crear categoría» o «Crear etiqueta». Al crear o actualizar una clasificación, volver al listado.
+- Alta de Productos: mostrar un solo «Atrás» junto a «Continuar» o «Guardar producto». Desde el primer paso vuelve al catálogo; desde los pasos 2 a 5 retrocede un paso sin perder el borrador. Durante el envío impedir duplicados e indicar progreso. Ante validación o conflicto, conservar datos y mostrar el motivo en el formulario.
 - `catalog:read` permite consultar; `catalog:manage` habilita las acciones de gestión. Verificar también acceso por URL directa. No mostrar controles de escritura operativos para registros archivados ni perfiles de lectura. Distinguir registro inexistente, error de red y sesión vencida.
+
+## Selectores de clasificación en Productos
+
+En el alta y en la pestaña General de edición, usar `SearchSelect` de `src/components/ui/search-select.tsx`. Cada campo tiene una etiqueta visible y un único control: al abrirlo muestra opciones y al escribir filtra en el mismo lugar. No agregar un buscador, un selector nativo o un formulario de creación por separado.
+
+- **Categoría**: selección única, con «Sin categoría» para quitarla. Mostrar la ruta «Padre / Hija». No ofrecer creación.
+- **Etiquetas**: selección múltiple con chips removibles dentro del campo. Si el nombre escrito no existe, ofrecer «Crear etiqueta» con ese nombre en el desplegable. Seleccionar la nueva etiqueta al confirmar el servidor, sin perder las demás.
+- Habilitar el alta rápida solo cuando el campo reciba una acción de creación. En solo lectura, no permitir cambios. Mantener visibles los valores archivados ya asignados.
+- Verificar búsqueda sin tildes, flechas, Enter y Escape. Enter en el selector no debe enviar el formulario de producto.
 
 ## Verificación antes de entregar
 
 1. Probá a 1366 y 390 px, con teclado, en tema claro y oscuro. Compará con Productos en el mismo ancho. En la referencia medida, la búsqueda pasó de 288 × 36 a **320 × 44** en escritorio; en 390 px ocupa **358 × 44** con márgenes de 16 px. Son medidas de control, no posiciones absolutas para CSS.
 2. Probá nombres largos, lista vacía, carga, error, búsqueda, limpieza, archivados, segunda página y cambio de tamaño. Confirmá que una raíz no pierda sus hijas al paginar.
-3. Abrí alta y edición desde la lista y por URL. Probá cancelar, guardar, conflicto, solo lectura y regreso. Revisá el foco, el contraste y que la barra de acciones no tape campos.
+3. Abrí alta y edición desde la lista y por URL. Probá «Atrás», creación, actualización, conflicto, solo lectura y regreso. Revisá el foco, el contraste y que los botones no queden dentro de una tarjeta ni tapen campos.
 4. Ejecutá `bun run lint`, `bun run check-types`, `bun run test` y `bun run test:e2e`. Pruebas de referencia en `apps/tests/e2e/`: `manager-catalog.spec.ts`, `manager-classification-admin.spec.ts` y `manager-classification-pages.spec.ts`.
 
 Si se cambia deliberadamente el patrón, actualizá esta guía y la prueba que lo demuestra en el mismo cambio. Si una decisión no está documentada ni aparece en Productos, señalá la diferencia antes de inventar otra convención.

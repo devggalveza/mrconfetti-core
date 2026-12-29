@@ -206,14 +206,6 @@ export function CatalogProductGeneral({
     }
   }
 
-  function resetName() {
-    form.getState().reset({
-      name: product.name,
-      categoryId: currentCategoryId,
-      tagIds: currentTagIds,
-    });
-  }
-
   function handleStatusChange(nextArchived: boolean, openConfirm: () => void) {
     if (nextArchived === archived) {
       return;
@@ -312,22 +304,22 @@ export function CatalogProductGeneral({
         />
       </div>
       {editable ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button
             type="button"
             variant="outline"
             className="min-h-11"
             disabled={submitting}
-            onClick={resetName}
+            onClick={() => void navigate({ to: "/catalogo" })}
           >
-            Cancelar
+            Atrás
           </Button>
           <Button
             type="submit"
             className="min-h-11"
             disabled={locked || submitting}
           >
-            {submitting ? "Guardando…" : "Guardar cambios"}
+            {submitting ? "Guardando…" : "Actualizar"}
           </Button>
         </div>
       ) : null}
