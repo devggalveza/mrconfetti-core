@@ -36,6 +36,13 @@
       "when": 1798489527128,
       "tag": "0004_inventory_package_opening",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798507075622,
+      "tag": "0005_classification",
+      "breakpoints": true
     }
   ]
 }

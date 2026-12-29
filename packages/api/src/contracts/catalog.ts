@@ -73,6 +73,51 @@ export const CatalogVariantAttributeValueSchema = z
 
 export type CatalogVariantAttributeValue = z.infer<typeof CatalogVariantAttributeValueSchema>;
 
+export const CatalogTagRefSchema = z
+  .object({
+    id: CatalogIdSchema,
+    name: z.string().min(1),
+    archivedAt: CatalogTimestampSchema.nullable(),
+  })
+  .strict()
+  .openapi("CatalogTagRef");
+
+export type CatalogTagRef = z.infer<typeof CatalogTagRefSchema>;
+
+export const CatalogCategoryRefSchema = CatalogTagRefSchema.extend({
+  parent: CatalogTagRefSchema.nullable(),
+})
+  .strict()
+  .openapi("CatalogCategoryRef");
+
+export type CatalogCategoryRef = z.infer<typeof CatalogCategoryRefSchema>;
+
+export const CatalogTagSchema = CatalogTagRefSchema.extend({
+  productCount: z.number().int().min(0),
+})
+  .strict()
+  .openapi("CatalogTag");
+
+export type CatalogTag = z.infer<typeof CatalogTagSchema>;
+
+export const CatalogCategorySchema = CatalogTagRefSchema.extend({
+  parentId: CatalogIdSchema.nullable(),
+  sortOrder: z.number().int().min(0),
+  productCount: z.number().int().min(0),
+})
+  .strict()
+  .openapi("CatalogCategory");
+
+export type CatalogCategory = z.infer<typeof CatalogCategorySchema>;
+
+export const CatalogTagListResponseSchema = z.array(CatalogTagSchema);
+
+export type CatalogTagListResponse = z.infer<typeof CatalogTagListResponseSchema>;
+
+export const CatalogCategoryListResponseSchema = z.array(CatalogCategorySchema);
+
+export type CatalogCategoryListResponse = z.infer<typeof CatalogCategoryListResponseSchema>;
+
 const variantBase = {
   id: CatalogIdSchema,
   productId: CatalogIdSchema,
@@ -113,6 +158,8 @@ const productBase = {
   id: CatalogIdSchema,
   name: z.string().min(1),
   variantAttributes: z.array(CatalogVariantAttributeSchema),
+  category: CatalogCategoryRefSchema.nullable().optional(),
+  tags: z.array(CatalogTagRefSchema).optional(),
   archivedAt: CatalogTimestampSchema.nullable(),
   createdAt: CatalogTimestampSchema,
   updatedAt: CatalogTimestampSchema,
@@ -171,9 +218,34 @@ export const ListCatalogQuerySchema = z.object({
   after: CatalogIdSchema.describe(
     "Return products after this product id in listing order",
   ).optional(),
+  categoryId: CatalogIdSchema.describe(
+    "Filter products by category, including descendant categories",
+  ).optional(),
+  tagId: CatalogIdSchema.describe("Filter products by tag").optional(),
+  uncategorized: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .describe("Filter products without a category")
+    .optional(),
 });
 
 export type ListCatalogQuery = z.infer<typeof ListCatalogQuerySchema>;
+
+export const ListClassificationQuerySchema = z.object({
+  query: z
+    .string()
+    .trim()
+    .max(100)
+    .describe("Case-insensitive match on the classification name")
+    .optional(),
+  includeArchived: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .describe("Include archived records")
+    .optional(),
+});
+
+export type ListClassificationQuery = z.infer<typeof ListClassificationQuerySchema>;
 
 export const CatalogErrorResponseSchema = z
   .object({
@@ -190,6 +262,8 @@ export const CatalogVariantAttributeParamsSchema = z.object({
   productId: CatalogIdSchema,
   attributeId: CatalogIdSchema,
 });
+export const CatalogCategoryParamsSchema = z.object({ categoryId: CatalogIdSchema });
+export const CatalogTagParamsSchema = z.object({ tagId: CatalogIdSchema });
 
 export const CreateCatalogProductAttributeBodySchema = z.object({
   name: CatalogAttributeNameSchema,
@@ -234,9 +308,40 @@ export const CreateCatalogProductBodySchema = z.object({
   name: z.string().trim().min(1),
   variantAttributes: z.array(CreateCatalogProductAttributeBodySchema).optional(),
   variants: z.array(CreateCatalogProductVariantBodySchema).optional(),
+  categoryId: CatalogIdSchema.nullable().optional(),
+  tagIds: z.array(CatalogIdSchema).optional(),
 });
 
 export type CreateCatalogProductBody = z.infer<typeof CreateCatalogProductBodySchema>;
+
+export const CreateCatalogCategoryBodySchema = z.object({
+  name: z.string().trim().min(1),
+  parentId: CatalogIdSchema.nullable().optional(),
+  sortOrder: z.number().int().min(0).optional(),
+});
+
+export type CreateCatalogCategoryBody = z.infer<typeof CreateCatalogCategoryBodySchema>;
+
+export const UpdateCatalogCategoryBodySchema = z
+  .object({
+    name: z.string().trim().min(1).optional(),
+    parentId: CatalogIdSchema.nullable().optional(),
+    sortOrder: z.number().int().min(0).optional(),
+  })
+  .refine(
+    (value) =>
+      value.name !== undefined || value.parentId !== undefined || value.sortOrder !== undefined,
+  );
+
+export type UpdateCatalogCategoryBody = z.infer<typeof UpdateCatalogCategoryBodySchema>;
+
+export const CatalogTagBodySchema = z
+  .object({
+    name: z.string().trim().min(1),
+  })
+  .strict();
+
+export type CatalogTagBody = z.infer<typeof CatalogTagBodySchema>;
 
 export const AddCatalogVariantAttributeBodySchema = z.object({
   name: CatalogAttributeNameSchema,
@@ -262,9 +367,16 @@ export const AddCatalogPresentationBodySchema = z.object({
 
 export type AddCatalogPresentationBody = z.infer<typeof AddCatalogPresentationBodySchema>;
 
-export const UpdateCatalogProductBodySchema = z.object({
-  name: z.string().trim().min(1),
-});
+export const UpdateCatalogProductBodySchema = z
+  .object({
+    name: z.string().trim().min(1).optional(),
+    categoryId: CatalogIdSchema.nullable().optional(),
+    tagIds: z.array(CatalogIdSchema).optional(),
+  })
+  .refine(
+    (value) =>
+      value.name !== undefined || value.categoryId !== undefined || value.tagIds !== undefined,
+  );
 
 export type UpdateCatalogProductBody = z.infer<typeof UpdateCatalogProductBodySchema>;
 
@@ -718,3 +830,242 @@ export const unarchiveCatalogPresentationRoute = {
 } satisfies RouteConfig;
 
 export type UnarchiveCatalogPresentationRoute = typeof unarchiveCatalogPresentationRoute;
+
+export const listCategoriesRoute = {
+  method: "get" as const,
+  path: "/api/catalog/categories" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    query: ListClassificationQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog categories",
+      ...jsonContent(CatalogCategoryListResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type ListCategoriesRoute = typeof listCategoriesRoute;
+
+export const createCategoryRoute = {
+  method: "post" as const,
+  path: "/api/catalog/categories" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      ...jsonContent(CreateCatalogCategoryBodySchema),
+    },
+  },
+  responses: {
+    201: {
+      description: "Catalog category created",
+      ...jsonContent(CatalogCategorySchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type CreateCategoryRoute = typeof createCategoryRoute;
+
+export const getCategoryRoute = {
+  method: "get" as const,
+  path: "/api/catalog/categories/{categoryId}" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogCategoryParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog category",
+      ...jsonContent(CatalogCategorySchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type GetCategoryRoute = typeof getCategoryRoute;
+
+export const updateCategoryRoute = {
+  method: "patch" as const,
+  path: "/api/catalog/categories/{categoryId}" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogCategoryParamsSchema,
+    body: {
+      required: true,
+      ...jsonContent(UpdateCatalogCategoryBodySchema),
+    },
+  },
+  responses: {
+    200: {
+      description: "Catalog category updated",
+      ...jsonContent(CatalogCategorySchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type UpdateCategoryRoute = typeof updateCategoryRoute;
+
+export const archiveCategoryRoute = {
+  method: "post" as const,
+  path: "/api/catalog/categories/{categoryId}/archive" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogCategoryParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog category archived",
+      ...jsonContent(CatalogCategorySchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type ArchiveCategoryRoute = typeof archiveCategoryRoute;
+
+export const unarchiveCategoryRoute = {
+  method: "post" as const,
+  path: "/api/catalog/categories/{categoryId}/unarchive" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogCategoryParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog category unarchived",
+      ...jsonContent(CatalogCategorySchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type UnarchiveCategoryRoute = typeof unarchiveCategoryRoute;
+
+export const listTagsRoute = {
+  method: "get" as const,
+  path: "/api/catalog/tags" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    query: ListClassificationQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog tags",
+      ...jsonContent(CatalogTagListResponseSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type ListTagsRoute = typeof listTagsRoute;
+
+export const createTagRoute = {
+  method: "post" as const,
+  path: "/api/catalog/tags" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      ...jsonContent(CatalogTagBodySchema),
+    },
+  },
+  responses: {
+    201: {
+      description: "Catalog tag created",
+      ...jsonContent(CatalogTagSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type CreateTagRoute = typeof createTagRoute;
+
+export const updateTagRoute = {
+  method: "patch" as const,
+  path: "/api/catalog/tags/{tagId}" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogTagParamsSchema,
+    body: {
+      required: true,
+      ...jsonContent(CatalogTagBodySchema),
+    },
+  },
+  responses: {
+    200: {
+      description: "Catalog tag updated",
+      ...jsonContent(CatalogTagSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type UpdateTagRoute = typeof updateTagRoute;
+
+export const archiveTagRoute = {
+  method: "post" as const,
+  path: "/api/catalog/tags/{tagId}/archive" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogTagParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog tag archived",
+      ...jsonContent(CatalogTagSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type ArchiveTagRoute = typeof archiveTagRoute;
+
+export const unarchiveTagRoute = {
+  method: "post" as const,
+  path: "/api/catalog/tags/{tagId}/unarchive" as const,
+  tags: ["Catalog"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: CatalogTagParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Catalog tag unarchived",
+      ...jsonContent(CatalogTagSchema),
+    },
+    ...catalogResponses,
+  },
+} satisfies RouteConfig;
+
+export type UnarchiveTagRoute = typeof unarchiveTagRoute;
+
+export const classificationRoutes = {
+  listCategories: listCategoriesRoute,
+  createCategory: createCategoryRoute,
+  getCategory: getCategoryRoute,
+  updateCategory: updateCategoryRoute,
+  archiveCategory: archiveCategoryRoute,
+  unarchiveCategory: unarchiveCategoryRoute,
+  listTags: listTagsRoute,
+  createTag: createTagRoute,
+  updateTag: updateTagRoute,
+  archiveTag: archiveTagRoute,
+  unarchiveTag: unarchiveTagRoute,
+} as const;
+
+export type ClassificationRoutes = typeof classificationRoutes;

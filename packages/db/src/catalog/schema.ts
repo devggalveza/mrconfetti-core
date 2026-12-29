@@ -7,29 +7,138 @@ import {
   sqliteTable,
   text,
   uniqueIndex,
+  type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
 
 const restrictReference = { onDelete: "restrict", onUpdate: "restrict" } as const;
 const MAX_SAFE_INTEGER_SQL = sql`9007199254740991`;
+
+export const catalogCategory = sqliteTable(
+  "catalog_category",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+    parentId: text("parent_id").references((): AnySQLiteColumn => catalogCategory.id, restrictReference),
+    sortOrder: integer("sort_order").default(0).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    index("catalog_category_parent_idx").on(table.parentId),
+    uniqueIndex("catalog_category_root_name_idx")
+      .on(table.normalizedName)
+      .where(sql`${table.parentId} is null`),
+    uniqueIndex("catalog_category_sibling_name_idx")
+      .on(table.parentId, table.normalizedName)
+      .where(sql`${table.parentId} is not null`),
+    check("catalog_category_id_check", sql`length(trim(${table.id})) > 0`),
+    check(
+      "catalog_category_name_check",
+      sql`typeof(${table.name}) = 'text' and length(trim(${table.name})) > 0 and ${table.name} = trim(${table.name})`,
+    ),
+    check(
+      "catalog_category_normalized_name_check",
+      sql`typeof(${table.normalizedName}) = 'text' and length(trim(${table.normalizedName})) > 0 and ${table.normalizedName} = trim(${table.normalizedName}) and ${table.normalizedName} = lower(${table.normalizedName})`,
+    ),
+    check(
+      "catalog_category_parent_check",
+      sql`${table.parentId} is null or (${table.parentId} <> ${table.id} and typeof(${table.parentId}) = 'text' and length(trim(${table.parentId})) > 0)`,
+    ),
+    check(
+      "catalog_category_sort_order_check",
+      sql`typeof(${table.sortOrder}) = 'integer' and ${table.sortOrder} >= 0 and ${table.sortOrder} <= ${MAX_SAFE_INTEGER_SQL}`,
+    ),
+    check(
+      "catalog_category_archived_check",
+      sql`${table.archivedAt} is null or (typeof(${table.archivedAt}) = 'integer' and ${table.archivedAt} >= 0)`,
+    ),
+    check(
+      "catalog_category_times_check",
+      sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0 and typeof(${table.updatedAt}) = 'integer' and ${table.updatedAt} >= ${table.createdAt}`,
+    ),
+  ],
+);
+
+export const catalogTag = sqliteTable(
+  "catalog_tag",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    uniqueIndex("catalog_tag_normalized_name_idx").on(table.normalizedName),
+    check("catalog_tag_id_check", sql`length(trim(${table.id})) > 0`),
+    check(
+      "catalog_tag_name_check",
+      sql`typeof(${table.name}) = 'text' and length(trim(${table.name})) > 0 and ${table.name} = trim(${table.name})`,
+    ),
+    check(
+      "catalog_tag_normalized_name_check",
+      sql`typeof(${table.normalizedName}) = 'text' and length(trim(${table.normalizedName})) > 0 and ${table.normalizedName} = trim(${table.normalizedName}) and ${table.normalizedName} = lower(${table.normalizedName})`,
+    ),
+    check(
+      "catalog_tag_archived_check",
+      sql`${table.archivedAt} is null or (typeof(${table.archivedAt}) = 'integer' and ${table.archivedAt} >= 0)`,
+    ),
+    check(
+      "catalog_tag_times_check",
+      sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0 and typeof(${table.updatedAt}) = 'integer' and ${table.updatedAt} >= ${table.createdAt}`,
+    ),
+  ],
+);
 
 export const catalogProduct = sqliteTable(
   "catalog_product",
   {
     id: text("id").primaryKey(),
     name: text("name").notNull(),
+    categoryId: text("category_id").references(() => catalogCategory.id, restrictReference),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
   },
   (table) => [
+    index("catalog_product_category_idx").on(table.categoryId),
     check("catalog_product_id_check", sql`length(trim(${table.id})) > 0`),
     check("catalog_product_name_check", sql`length(trim(${table.name})) > 0`),
+    check(
+      "catalog_product_category_check",
+      sql`${table.categoryId} is null or (typeof(${table.categoryId}) = 'text' and length(trim(${table.categoryId})) > 0)`,
+    ),
     check(
       "catalog_product_archived_check",
       sql`${table.archivedAt} is null or (typeof(${table.archivedAt}) = 'integer' and ${table.archivedAt} >= 0)`,
     ),
     check(
       "catalog_product_times_check",
+      sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0 and typeof(${table.updatedAt}) = 'integer' and ${table.updatedAt} >= ${table.createdAt}`,
+    ),
+  ],
+);
+
+export const catalogProductTag = sqliteTable(
+  "catalog_product_tag",
+  {
+    productId: text("product_id")
+      .notNull()
+      .references(() => catalogProduct.id, restrictReference),
+    tagId: text("tag_id")
+      .notNull()
+      .references(() => catalogTag.id, restrictReference),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.productId, table.tagId] }),
+    index("catalog_product_tag_tag_idx").on(table.tagId),
+    check(
+      "catalog_product_tag_times_check",
       sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0 and typeof(${table.updatedAt}) = 'integer' and ${table.updatedAt} >= ${table.createdAt}`,
     ),
   ],
