@@ -17,6 +17,8 @@ import { Route as SinAccesoRouteImport } from './routes/sin-acceso'
 import { Route as InvitationsAcceptRouteImport } from './routes/invitations.accept'
 import { Route as ManagerCatalogoIndexRouteImport } from './routes/_manager.catalogo.index'
 import { Route as ManagerCatalogoProductIdRouteImport } from './routes/_manager.catalogo.$productId'
+import { Route as ManagerCatalogoCategoriasRouteImport } from './routes/_manager.catalogo.categorias'
+import { Route as ManagerCatalogoEtiquetasRouteImport } from './routes/_manager.catalogo.etiquetas'
 import { Route as ManagerCatalogoNuevoRouteImport } from './routes/_manager.catalogo.nuevo'
 import { Route as ManagerClientesIndexRouteImport } from './routes/_manager.clientes.index'
 import { Route as ManagerClientesCustomerIdRouteImport } from './routes/_manager.clientes.$customerId'
@@ -64,6 +66,18 @@ const ManagerCatalogoProductIdRoute =
     path: '/catalogo/$productId',
     getParentRoute: () => ManagerRoute,
   } as any)
+const ManagerCatalogoCategoriasRoute =
+  ManagerCatalogoCategoriasRouteImport.update({
+    id: '/catalogo/categorias',
+    path: '/catalogo/categorias',
+    getParentRoute: () => ManagerRoute,
+  } as any)
+const ManagerCatalogoEtiquetasRoute =
+  ManagerCatalogoEtiquetasRouteImport.update({
+    id: '/catalogo/etiquetas',
+    path: '/catalogo/etiquetas',
+    getParentRoute: () => ManagerRoute,
+  } as any)
 const ManagerCatalogoNuevoRoute = ManagerCatalogoNuevoRouteImport.update({
   id: '/catalogo/nuevo',
   path: '/catalogo/nuevo',
@@ -104,6 +118,8 @@ export interface FileRoutesByFullPath {
   '/sin-acceso': typeof SinAccesoRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/catalogo/$productId': typeof ManagerCatalogoProductIdRoute
+  '/catalogo/categorias': typeof ManagerCatalogoCategoriasRoute
+  '/catalogo/etiquetas': typeof ManagerCatalogoEtiquetasRoute
   '/catalogo/nuevo': typeof ManagerCatalogoNuevoRoute
   '/clientes/$customerId': typeof ManagerClientesCustomerIdRoute
   '/clientes/nuevo': typeof ManagerClientesNuevoRoute
@@ -119,6 +135,8 @@ export interface FileRoutesByTo {
   '/sin-acceso': typeof SinAccesoRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/catalogo/$productId': typeof ManagerCatalogoProductIdRoute
+  '/catalogo/categorias': typeof ManagerCatalogoCategoriasRoute
+  '/catalogo/etiquetas': typeof ManagerCatalogoEtiquetasRoute
   '/catalogo/nuevo': typeof ManagerCatalogoNuevoRoute
   '/clientes/$customerId': typeof ManagerClientesCustomerIdRoute
   '/clientes/nuevo': typeof ManagerClientesNuevoRoute
@@ -136,6 +154,8 @@ export interface FileRoutesById {
   '/sin-acceso': typeof SinAccesoRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/_manager/catalogo/$productId': typeof ManagerCatalogoProductIdRoute
+  '/_manager/catalogo/categorias': typeof ManagerCatalogoCategoriasRoute
+  '/_manager/catalogo/etiquetas': typeof ManagerCatalogoEtiquetasRoute
   '/_manager/catalogo/nuevo': typeof ManagerCatalogoNuevoRoute
   '/_manager/clientes/$customerId': typeof ManagerClientesCustomerIdRoute
   '/_manager/clientes/nuevo': typeof ManagerClientesNuevoRoute
@@ -153,6 +173,8 @@ export interface FileRouteTypes {
     | '/sin-acceso'
     | '/invitations/accept'
     | '/catalogo/$productId'
+    | '/catalogo/categorias'
+    | '/catalogo/etiquetas'
     | '/catalogo/nuevo'
     | '/clientes/$customerId'
     | '/clientes/nuevo'
@@ -168,6 +190,8 @@ export interface FileRouteTypes {
     | '/sin-acceso'
     | '/invitations/accept'
     | '/catalogo/$productId'
+    | '/catalogo/categorias'
+    | '/catalogo/etiquetas'
     | '/catalogo/nuevo'
     | '/clientes/$customerId'
     | '/clientes/nuevo'
@@ -184,6 +208,8 @@ export interface FileRouteTypes {
     | '/sin-acceso'
     | '/invitations/accept'
     | '/_manager/catalogo/$productId'
+    | '/_manager/catalogo/categorias'
+    | '/_manager/catalogo/etiquetas'
     | '/_manager/catalogo/nuevo'
     | '/_manager/clientes/$customerId'
     | '/_manager/clientes/nuevo'
@@ -260,6 +286,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagerCatalogoProductIdRouteImport
       parentRoute: typeof ManagerRoute
     }
+    '/_manager/catalogo/categorias': {
+      id: '/_manager/catalogo/categorias'
+      path: '/catalogo/categorias'
+      fullPath: '/catalogo/categorias'
+      preLoaderRoute: typeof ManagerCatalogoCategoriasRouteImport
+      parentRoute: typeof ManagerRoute
+    }
+    '/_manager/catalogo/etiquetas': {
+      id: '/_manager/catalogo/etiquetas'
+      path: '/catalogo/etiquetas'
+      fullPath: '/catalogo/etiquetas'
+      preLoaderRoute: typeof ManagerCatalogoEtiquetasRouteImport
+      parentRoute: typeof ManagerRoute
+    }
     '/_manager/catalogo/nuevo': {
       id: '/_manager/catalogo/nuevo'
       path: '/catalogo/nuevo'
@@ -307,6 +347,8 @@ declare module '@tanstack/react-router' {
 
 interface ManagerRouteChildren {
   ManagerCatalogoProductIdRoute: typeof ManagerCatalogoProductIdRoute
+  ManagerCatalogoCategoriasRoute: typeof ManagerCatalogoCategoriasRoute
+  ManagerCatalogoEtiquetasRoute: typeof ManagerCatalogoEtiquetasRoute
   ManagerCatalogoNuevoRoute: typeof ManagerCatalogoNuevoRoute
   ManagerClientesCustomerIdRoute: typeof ManagerClientesCustomerIdRoute
   ManagerClientesNuevoRoute: typeof ManagerClientesNuevoRoute
@@ -318,6 +360,8 @@ interface ManagerRouteChildren {
 
 const ManagerRouteChildren: ManagerRouteChildren = {
   ManagerCatalogoProductIdRoute: ManagerCatalogoProductIdRoute,
+  ManagerCatalogoCategoriasRoute: ManagerCatalogoCategoriasRoute,
+  ManagerCatalogoEtiquetasRoute: ManagerCatalogoEtiquetasRoute,
   ManagerCatalogoNuevoRoute: ManagerCatalogoNuevoRoute,
   ManagerClientesCustomerIdRoute: ManagerClientesCustomerIdRoute,
   ManagerClientesNuevoRoute: ManagerClientesNuevoRoute,
