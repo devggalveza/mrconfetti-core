@@ -10,8 +10,11 @@ import { openStaffClient } from "./helpers/staff";
 
 const EXPECTED_TABLES = [
   "account",
+  "catalog_category",
   "catalog_presentation",
   "catalog_product",
+  "catalog_product_tag",
+  "catalog_tag",
   "catalog_variant",
   "catalog_variant_attribute",
   "catalog_variant_attribute_value",
@@ -106,8 +109,14 @@ describe("drizzle migration history", () => {
       expect(first.triggers).toEqual(EXPECTED_STAFF_TRIGGERS);
       expect(first.indexes).toEqual(
         expect.arrayContaining([
+          "catalog_category_parent_idx",
+          "catalog_category_root_name_idx",
+          "catalog_category_sibling_name_idx",
           "catalog_presentation_combination_idx",
           "catalog_presentation_variant_idx",
+          "catalog_product_category_idx",
+          "catalog_product_tag_tag_idx",
+          "catalog_tag_normalized_name_idx",
           "catalog_variant_combination_idx",
           "catalog_variant_product_idx",
           "catalog_variant_attribute_product_idx",
@@ -129,7 +138,7 @@ describe("drizzle migration history", () => {
           "staff_membership_role_role_idx",
         ]),
       );
-      expect(first.migrations).toHaveLength(4);
+      expect(first.migrations).toHaveLength(5);
 
       const client = openStaffClient(database.dbPath);
       try {
