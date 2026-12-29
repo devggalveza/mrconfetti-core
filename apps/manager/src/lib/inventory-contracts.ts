@@ -5,6 +5,7 @@ export {
   InventoryMovementHistoryResponseSchema,
   InventoryMovementKindSchema,
   InventoryMovementResponseSchema,
+  InventoryPackageOpeningResponseSchema,
   InventoryPackagingTypeSchema,
   InventoryPresentationParamsSchema,
   InventoryStockListResponseSchema,
@@ -12,6 +13,7 @@ export {
   InventoryVariantAttributeSchema,
   ListInventoryMovementsQuerySchema,
   ListInventoryQuerySchema,
+  OpenInventoryPackageBodySchema,
   RecordInventoryMovementBodySchema,
 } from "@mrconfetti-core/api";
 export type {
@@ -21,11 +23,13 @@ export type {
   InventoryMovementHistoryResponse,
   InventoryMovementKind,
   InventoryMovementResponse,
+  InventoryPackageOpeningResponse,
   InventoryPackagingType,
   InventoryStockListResponse,
   InventoryStockResponse,
   InventoryVariantAttribute,
   ListInventoryMovementsQuery,
   ListInventoryQuery,
+  OpenInventoryPackageBody,
   RecordInventoryMovementBody,
 } from "@mrconfetti-core/api";

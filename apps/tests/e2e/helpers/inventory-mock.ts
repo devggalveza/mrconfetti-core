@@ -62,13 +62,28 @@ export type MockMovement = {
   quantity: number;
   reason: string | null;
   actorId?: string | null;
+  openingId?: string | null;
   createdAt: number;
 };
 
 export type MockInventoryFailure =
   | number
   | null
-  | { status: number; message?: string; apply?: boolean };
+  | {
+      status: number;
+      message?: string;
+      apply?: boolean;
+      stock?: Record<string, MockStockState>;
+    };
+
+export type MockOpening = {
+  id: string;
+  sourcePresentationId: string;
+  targetPresentationId: string;
+  packagesOpened: number;
+  unitsAdded: number;
+  createdAt: number;
+};
 
 export type MockInventoryOptions = {
   profile: MockProfile;
@@ -79,6 +94,7 @@ export type MockInventoryOptions = {
     inventoryListFailures?: MockInventoryFailure[];
     stockFailures?: MockInventoryFailure[];
     movementFailures?: MockInventoryFailure[];
+    openingFailures?: MockInventoryFailure[];
     movementHistoryFailures?: MockInventoryFailure[];
     catalogFailures?: MockInventoryFailure[];
   };
@@ -389,6 +405,7 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
     inventoryListFailures: [...(options.failures?.inventoryListFailures ?? [])],
     stockFailures: [...(options.failures?.stockFailures ?? [])],
     movementFailures: [...(options.failures?.movementFailures ?? [])],
+    openingFailures: [...(options.failures?.openingFailures ?? [])],
     movementHistoryFailures: [...(options.failures?.movementHistoryFailures ?? [])],
     catalogFailures: [...(options.failures?.catalogFailures ?? [])],
   };
@@ -426,8 +443,13 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
     ...movement,
     actorId: movement.actorId ?? null,
   }));
-  const idempotency = new Map<string, { signature: string; movement: MockMovement }>();
+  const idempotency = new Map<
+    string,
+    | { kind: "movement"; signature: string; movement: MockMovement }
+    | { kind: "opening"; signature: string; opening: MockOpening }
+  >();
   let movementSequence = movements.length;
+  let openingSequence = 0;
 
   function findPresentationRecord(presentationId: string) {
     for (const product of products) {
@@ -480,7 +502,7 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
     const signature = movementSignature(presentationId, input);
     const existing = idempotency.get(key);
     if (existing) {
-      if (existing.signature !== signature) {
+      if (existing.kind !== "movement" || existing.signature !== signature) {
         return {
           ok: false,
           status: 409,
@@ -551,8 +573,141 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
       createdAt: 3000 + movementSequence,
     };
     movements.push(movement);
-    idempotency.set(key, { signature, movement });
+    idempotency.set(key, { kind: "movement", signature, movement });
     return { ok: true, movement };
+  }
+
+  function openingSignature(
+    sourcePresentationId: string,
+    targetPresentationId: string,
+    quantity: number,
+  ): string {
+    return JSON.stringify({ sourcePresentationId, targetPresentationId, quantity });
+  }
+
+  function processOpening(
+    sourcePresentationId: string,
+    targetPresentationId: string,
+    quantity: number,
+    key: string,
+  ):
+    | { ok: true; opening: MockOpening }
+    | { ok: false; status: number; message: string } {
+    const signature = openingSignature(sourcePresentationId, targetPresentationId, quantity);
+    const existing = idempotency.get(key);
+    if (existing) {
+      if (existing.kind !== "opening" || existing.signature !== signature) {
+        return {
+          ok: false,
+          status: 409,
+          message: "Idempotency key already used with a different request",
+        };
+      }
+      return { ok: true, opening: existing.opening };
+    }
+    if (sourcePresentationId === targetPresentationId) {
+      return {
+        ok: false,
+        status: 400,
+        message: "Opening target must differ from the source presentation",
+      };
+    }
+    const sourceRecord = findPresentationRecord(sourcePresentationId);
+    const targetRecord = findPresentationRecord(targetPresentationId);
+    if (sourceRecord === null || targetRecord === null) {
+      return { ok: false, status: 404, message: "Catalog presentation not found" };
+    }
+    const archived = (record: NonNullable<typeof sourceRecord>) =>
+      (record.presentation.archivedAt ?? null) !== null ||
+      (record.variant.archivedAt ?? null) !== null ||
+      (record.product.archivedAt ?? null) !== null;
+    if (archived(sourceRecord) || archived(targetRecord)) {
+      return { ok: false, status: 409, message: "Catalog presentation is archived" };
+    }
+    if (
+      sourceRecord.presentation.packagingType !== "closed_packaging" ||
+      sourceRecord.presentation.soldOnlyComplete
+    ) {
+      return { ok: false, status: 409, message: "Source presentation cannot be opened" };
+    }
+    if (targetRecord.presentation.variantId !== sourceRecord.presentation.variantId) {
+      return {
+        ok: false,
+        status: 400,
+        message: "Opening target must belong to the same variant as the source presentation",
+      };
+    }
+    if (
+      targetRecord.presentation.packagingType !== "loose_units" ||
+      targetRecord.presentation.unitsPerPresentation !== 1
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        message:
+          "Opening target must be a loose units presentation with one unit per presentation",
+      };
+    }
+    const sourceState = stocks.get(sourcePresentationId) ?? { onHand: 0, reserved: 0 };
+    if (quantity > sourceState.onHand - sourceState.reserved) {
+      return {
+        ok: false,
+        status: 409,
+        message: "Available stock cannot cover the package opening",
+      };
+    }
+    const unitsAdded = quantity * sourceRecord.presentation.unitsPerPresentation;
+    const targetState = stocks.get(targetPresentationId) ?? { onHand: 0, reserved: 0 };
+    if (
+      !Number.isSafeInteger(unitsAdded) ||
+      !Number.isSafeInteger(targetState.onHand + unitsAdded)
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        message: "Package opening units exceed the safe integer range",
+      };
+    }
+    sourceState.onHand -= quantity;
+    targetState.onHand += unitsAdded;
+    stocks.set(sourcePresentationId, sourceState);
+    stocks.set(targetPresentationId, targetState);
+    openingSequence += 1;
+    const opening: MockOpening = {
+      id: `opening-${openingSequence}`,
+      sourcePresentationId,
+      targetPresentationId,
+      packagesOpened: quantity,
+      unitsAdded,
+      createdAt: 4000 + openingSequence,
+    };
+    movementSequence += 1;
+    const sourceMovement: MockMovement = {
+      id: `movement-${movementSequence}`,
+      presentationId: sourcePresentationId,
+      kind: "adjustment",
+      direction: "decrease",
+      quantity,
+      reason: "Apertura de empaque",
+      actorId: profile.userId,
+      openingId: opening.id,
+      createdAt: opening.createdAt,
+    };
+    movementSequence += 1;
+    const targetMovement: MockMovement = {
+      id: `movement-${movementSequence}`,
+      presentationId: targetPresentationId,
+      kind: "adjustment",
+      direction: "increase",
+      quantity: unitsAdded,
+      reason: "Apertura de empaque",
+      actorId: profile.userId,
+      openingId: opening.id,
+      createdAt: opening.createdAt,
+    };
+    movements.push(sourceMovement, targetMovement);
+    idempotency.set(key, { kind: "opening", signature, opening });
+    return { ok: true, opening };
   }
 
   await page.addInitScript((stallMovement: boolean) => {
@@ -948,6 +1103,7 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
             direction: movement.direction,
             quantity: movement.quantity,
             reason: movement.reason,
+            openingId: movement.openingId ?? null,
             createdAt: movement.createdAt,
           }));
         const gate = movementHistoryGates.shift();
@@ -995,6 +1151,60 @@ export async function openInventoryApi(page: Page, options: MockInventoryOptions
           return;
         }
         await fulfillJson(route, 201, processed.movement);
+        return;
+      }
+
+      const openingsMatch = /^\/api\/inventory\/presentations\/([^/]+)\/openings$/.exec(path);
+      if (openingsMatch && method === "POST") {
+        if (!profile.capabilities.includes("stock:manage")) {
+          await fulfillJson(route, 403, { message: "Permission denied" });
+          return;
+        }
+        const rawKey = route.request().headers()["idempotency-key"];
+        if (typeof rawKey !== "string" || !isUuid(rawKey)) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        const body = readBody(route);
+        const targetPresentationId = body.targetPresentationId;
+        const quantity = body.quantity;
+        if (
+          typeof targetPresentationId !== "string" ||
+          targetPresentationId.length === 0 ||
+          typeof quantity !== "number" ||
+          !Number.isSafeInteger(quantity) ||
+          quantity < 1
+        ) {
+          await fulfillJson(route, 400, { message: "Invalid request" });
+          return;
+        }
+        const sourcePresentationId = decodeURIComponent(openingsMatch[1] ?? "");
+        const key = rawKey.toLowerCase();
+        const failure = nextFailure(failures.openingFailures);
+        if (failure !== null && !appliesOnFailure(failure)) {
+          if (typeof failure === "object" && failure.stock !== undefined) {
+            for (const [presentationId, state] of Object.entries(failure.stock)) {
+              stocks.set(presentationId, { ...state });
+            }
+          }
+          await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+          return;
+        }
+        const processed = processOpening(
+          sourcePresentationId,
+          targetPresentationId,
+          quantity,
+          key,
+        );
+        if (!processed.ok) {
+          await fulfillJson(route, processed.status, { message: processed.message });
+          return;
+        }
+        if (failure !== null) {
+          await fulfillJson(route, statusOf(failure), { message: messageOf(failure) });
+          return;
+        }
+        await fulfillJson(route, 201, processed.opening);
         return;
       }
     }

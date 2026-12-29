@@ -349,3 +349,97 @@ test("keeps read-only access disabled on every detail tab without mutations", as
 
   expect((await api.fetchLog()).filter((entry) => entry.method !== "GET")).toHaveLength(0);
 });
+
+test("links catalog presentations to add stock for stock:manage", async ({ page }) => {
+  await openCatalogApi(page, { profile: ADMIN });
+  await page.goto("/catalogo/product-1");
+
+  await openDetailTab(page, "Presentaciones");
+  const article = detailArticle(page, "Talla: #5");
+  await expect(
+    article.getByRole("link", { name: /Agregar stock a Empaque cerrado/ }),
+  ).toHaveAttribute("href", "/inventario/presentation-1#movimiento");
+  await expect(article.getByRole("link", { name: /Ver stock/ })).toHaveCount(0);
+});
+
+test("links catalog presentations to stock read for stock:read without stock:manage", async ({
+  page,
+}) => {
+  await openCatalogApi(page, { profile: SALES });
+  await page.goto("/catalogo/product-1");
+
+  await openDetailTab(page, "Presentaciones");
+  const article = detailArticle(page, "Talla: #5");
+  await expect(
+    article.getByRole("link", { name: /Ver stock de Empaque cerrado/ }),
+  ).toHaveAttribute("href", "/inventario/presentation-1");
+  await expect(article.getByRole("link", { name: /Agregar stock/ })).toHaveCount(0);
+});
+
+test("offers stock read instead of add stock for effectively archived catalog presentations", async ({
+  page,
+}) => {
+  const products = createSeedCatalog().map((product) => ({
+    ...product,
+    archivedAt: 1500,
+  }));
+  await openCatalogApi(page, { profile: ADMIN, products });
+  await page.goto("/catalogo/product-1");
+
+  await openDetailTab(page, "Presentaciones");
+  const article = detailArticle(page, "Talla: #5");
+  await expect(
+    article.getByRole("link", { name: /Ver stock de Empaque cerrado/ }),
+  ).toHaveAttribute("href", "/inventario/presentation-1");
+  await expect(article.getByRole("link", { name: /Agregar stock/ })).toHaveCount(0);
+});
+
+test("omits stock links from catalog presentations without stock:read", async ({ page }) => {
+  await openCatalogApi(page, {
+    profile: { roles: ["sales"], capabilities: ["catalog:read"] },
+  });
+  await page.goto("/catalogo/product-1");
+
+  await openDetailTab(page, "Presentaciones");
+  const article = detailArticle(page, "Talla: #5");
+  await expect(article.getByRole("link", { name: /Agregar stock|Ver stock/ })).toHaveCount(0);
+});
+
+for (const width of [390, 320]) {
+  test(`keeps presentation row actions within the viewport at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openCatalogApi(page, { profile: ADMIN });
+    await page.goto("/catalogo/product-1");
+    await openDetailTab(page, "Presentaciones");
+
+    const article = detailArticle(page, "Talla: #5");
+    const row = article.getByRole("listitem");
+    await expect(row).toBeVisible();
+    await expect(
+      row.getByRole("link", { name: /Agregar stock a Empaque cerrado/ }),
+    ).toBeVisible();
+    await expect(row.getByRole("button", { name: "Editar precios" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Editar presentación" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Archivar presentación" })).toBeVisible();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    const articleBox = await article.boundingBox();
+    expect(articleBox).not.toBeNull();
+    const controls = row.locator("a, button");
+    const count = await controls.count();
+    expect(count).toBeGreaterThanOrEqual(4);
+    for (let index = 0; index < count; index += 1) {
+      const box = await controls.nth(index).boundingBox();
+      expect(box).not.toBeNull();
+      if (box && articleBox) {
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(box.x).toBeGreaterThanOrEqual(articleBox.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(articleBox.x + articleBox.width);
+      }
+    }
+  });
+}

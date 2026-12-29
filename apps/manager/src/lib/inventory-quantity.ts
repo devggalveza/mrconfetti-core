@@ -21,6 +21,16 @@ export function packagingSummary({ packagingType, unitsPerPresentation }: Packag
   return `${packagingTypeLabel(packagingType)} · ${unitsText(unitsPerPresentation)}`;
 }
 
+export function looseUnitsText(quantity: number): string {
+  return `${quantity} ${word(quantity, "unidad suelta", "unidades sueltas")}`;
+}
+
+export function openingEffectText(packages: number, source: Packaging): string {
+  const packageUnit = quantityUnit(packages, source).unit;
+  const units = packages * source.unitsPerPresentation;
+  return `${packages} ${packageUnit} menos, ${looseUnitsText(units)} más`;
+}
+
 export function quantityUnit(
   quantity: number,
   { packagingType, unitsPerPresentation }: Packaging,

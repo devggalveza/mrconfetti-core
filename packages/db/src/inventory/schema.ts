@@ -86,3 +86,38 @@ export const inventoryStockMovement = sqliteTable(
     ),
   ],
 );
+
+export const inventoryPackageOpening = sqliteTable(
+  "inventory_package_opening",
+  {
+    id: text("id").primaryKey(),
+    sourceMovementId: text("source_movement_id")
+      .notNull()
+      .unique()
+      .references(() => inventoryStockMovement.id, restrictReference),
+    targetMovementId: text("target_movement_id")
+      .notNull()
+      .unique()
+      .references(() => inventoryStockMovement.id, restrictReference),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    check("inventory_package_opening_id_check", sql`length(trim(${table.id})) > 0`),
+    check(
+      "inventory_package_opening_source_check",
+      sql`length(trim(${table.sourceMovementId})) > 0`,
+    ),
+    check(
+      "inventory_package_opening_target_check",
+      sql`length(trim(${table.targetMovementId})) > 0`,
+    ),
+    check(
+      "inventory_package_opening_distinct_check",
+      sql`${table.sourceMovementId} <> ${table.targetMovementId}`,
+    ),
+    check(
+      "inventory_package_opening_time_check",
+      sql`typeof(${table.createdAt}) = 'integer' and ${table.createdAt} >= 0`,
+    ),
+  ],
+);

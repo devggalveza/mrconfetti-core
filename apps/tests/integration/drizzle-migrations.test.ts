@@ -21,6 +21,7 @@ const EXPECTED_TABLES = [
   "customer",
   "customer_delivery_address",
   "inventory_movement_idempotency",
+  "inventory_package_opening",
   "inventory_stock_movement",
   "order_settings",
   "sales_order",
@@ -138,7 +139,7 @@ describe("drizzle migration history", () => {
           "staff_membership_role_role_idx",
         ]),
       );
-      expect(first.migrations).toHaveLength(5);
+      expect(first.migrations).toHaveLength(6);
 
       const client = openStaffClient(database.dbPath);
       try {

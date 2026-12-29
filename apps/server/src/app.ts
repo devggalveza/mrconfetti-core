@@ -54,6 +54,7 @@ import {
   type InventoryLister,
   type InventoryMovementHistoryReader,
   type InventoryMovementRecorder,
+  type InventoryPackageOpener,
   type InventoryStockReader,
 } from "./modules/inventory";
 import {
@@ -123,6 +124,7 @@ export type CreateAppDependencies = {
   listInventoryStock?: InventoryLister;
   listInventoryMovements?: InventoryMovementHistoryReader;
   recordStockMovement?: InventoryMovementRecorder;
+  openInventoryPackage?: InventoryPackageOpener;
   listCustomers?: CustomerLister;
   getCustomer?: CustomerReader;
   createCustomer?: CustomerCreator;
@@ -236,6 +238,7 @@ export function createApp({
   listInventoryStock = unavailableInventoryOperation,
   listInventoryMovements = unavailableInventoryOperation,
   recordStockMovement = unavailableInventoryOperation,
+  openInventoryPackage = unavailableInventoryOperation,
   listCustomers = unavailableCustomerOperation,
   getCustomer = unavailableCustomerOperation,
   createCustomer = unavailableCustomerOperation,
@@ -325,6 +328,7 @@ export function createApp({
     listInventoryStock,
     listInventoryMovements,
     recordStockMovement,
+    openInventoryPackage,
   });
   registerOrdersRoutes(openApiApp, {
     getSession: auth.getSession,

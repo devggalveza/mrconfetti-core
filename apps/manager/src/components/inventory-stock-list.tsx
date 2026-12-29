@@ -44,6 +44,8 @@ export function InventoryStockList({ search }: { search: InventorySearch }) {
   const navigate = useNavigate();
   const profile = useStaffProfile();
   const canManage = profile.capabilities.includes("stock:manage");
+  const canManageCatalog = profile.capabilities.includes("catalog:manage");
+  const canReadCatalog = profile.capabilities.includes("catalog:read");
   const query = search.q ?? "";
   const includeArchived = search.archivados === true;
   const appliedKey = JSON.stringify([query, includeArchived]);
@@ -265,6 +267,7 @@ export function InventoryStockList({ search }: { search: InventorySearch }) {
   }
 
   const empty = state.phase === "ready" && state.rows.length === 0;
+  const unfilteredEmpty = empty && query.length === 0 && !includeArchived;
   let status = "";
   if (state.phase === "loading") {
     status = "Cargando inventario…";
@@ -314,6 +317,32 @@ export function InventoryStockList({ search }: { search: InventorySearch }) {
           )}
         >
           {status}
+          {unfilteredEmpty ? (
+            <>
+              <span className="mt-2 block">
+                Primero debe existir un producto con al menos una presentación en el catálogo.
+              </span>
+              {canManageCatalog ? (
+                <span className="mt-4 block">
+                  <Link
+                    to="/catalogo/nuevo"
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                  >
+                    Nuevo producto
+                  </Link>
+                </span>
+              ) : canReadCatalog ? (
+                <span className="mt-4 block">
+                  <Link
+                    to="/catalogo"
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                  >
+                    Ir al catálogo
+                  </Link>
+                </span>
+              ) : null}
+            </>
+          ) : null}
         </p>
 
         {state.phase === "denied" ? (
@@ -354,6 +383,7 @@ export function InventoryStockList({ search }: { search: InventorySearch }) {
                   row.archivedAt !== null ||
                   row.variantArchivedAt !== null ||
                   row.productArchivedAt !== null;
+                const actionLabel = `Agregar stock a ${row.productName} (${variantLabel(row)}, ${packagingSummary(row)})`;
                 const badge = archived ? (
                   <StatusBadge tone="neutral">Archivado</StatusBadge>
                 ) : row.available > 0 ? (
@@ -384,6 +414,21 @@ export function InventoryStockList({ search }: { search: InventorySearch }) {
                         <p className="mt-0.5 text-xs font-normal text-muted-foreground @4xl:hidden">
                           {packagingSummary(row)}
                         </p>
+                        {canManage && !archived ? (
+                          <Link
+                            to="/inventario/$presentationId"
+                            params={{ presentationId: row.presentationId }}
+                            search={search}
+                            hash="movimiento"
+                            aria-label={actionLabel}
+                            className={cn(
+                              buttonVariants({ variant: "outline", size: "sm" }),
+                              "mt-2 h-auto min-h-8 max-w-full whitespace-normal px-2 py-1 text-center leading-tight @4xl:hidden",
+                            )}
+                          >
+                            Agregar stock
+                          </Link>
+                        ) : null}
                       </div>
                     </DataTableTitle>
                     <DataTableCell className={SECONDARY_COLUMN}>
@@ -410,9 +455,11 @@ export function InventoryStockList({ search }: { search: InventorySearch }) {
                             to="/inventario/$presentationId"
                             params={{ presentationId: row.presentationId }}
                             search={search}
+                            hash="movimiento"
+                            aria-label={actionLabel}
                             className={buttonVariants({ variant: "outline", size: "sm" })}
                           >
-                            Registrar movimiento
+                            Agregar stock
                           </Link>
                         )}
                       </DataTableCell>

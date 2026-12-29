@@ -6,15 +6,18 @@ import {
   InventoryMovementHistoryEntrySchema,
   InventoryMovementKindSchema,
   InventoryMovementResponseSchema,
+  InventoryPackageOpeningResponseSchema,
   InventoryStockResponseSchema,
   ListInventoryMovementsQuerySchema,
   ListInventoryQuerySchema,
+  OpenInventoryPackageBodySchema,
   RecordInventoryMovementBodySchema,
   createOpenApiDocument,
   getInventoryStockRoute,
   listInventoryMovementsRoute,
   listInventoryStockRoute,
   openApiDocument,
+  openInventoryPackageRoute,
   recordInventoryMovementRoute,
 } from "@mrconfetti-core/api";
 
@@ -51,7 +54,17 @@ const HISTORY_ENTRY = {
   direction: "decrease",
   quantity: 2,
   reason: "merma",
+  openingId: null,
   createdAt: 3000,
+};
+
+const OPENING = {
+  id: "55555555-5555-4555-8555-555555555555",
+  sourcePresentationId: PRESENTATION_ID,
+  targetPresentationId: "66666666-6666-4666-8666-666666666666",
+  packagesOpened: 2,
+  unitsAdded: 200,
+  createdAt: 4000,
 };
 
 const MOVEMENT = {
@@ -105,6 +118,9 @@ describe("inventory stock schemas", () => {
 
   it("accepts history entries without staff, actor or idempotency fields", () => {
     expect(InventoryMovementHistoryEntrySchema.parse(HISTORY_ENTRY)).toEqual(HISTORY_ENTRY);
+    expect(InventoryMovementHistoryEntrySchema.parse({ ...HISTORY_ENTRY, openingId: OPENING.id })).toEqual(
+      { ...HISTORY_ENTRY, openingId: OPENING.id },
+    );
     expect(
       InventoryMovementHistoryEntrySchema.safeParse({ ...HISTORY_ENTRY, actorId: "staff-1" })
         .success,
@@ -112,6 +128,9 @@ describe("inventory stock schemas", () => {
     expect(
       InventoryMovementHistoryEntrySchema.safeParse({ ...HISTORY_ENTRY, idempotencyKey: "key" })
         .success,
+    ).toBe(false);
+    expect(
+      InventoryMovementHistoryEntrySchema.safeParse({ ...HISTORY_ENTRY, openingId: "" }).success,
     ).toBe(false);
     expect(
       InventoryMovementHistoryEntrySchema.safeParse({ ...HISTORY_ENTRY, kind: "sale" }).success,
@@ -299,6 +318,29 @@ describe("inventory movement request schema", () => {
     });
     expect(InventoryErrorResponseSchema.safeParse({}).success).toBe(false);
   });
+
+  it("validates package opening bodies and responses without cost", () => {
+    expect(
+      OpenInventoryPackageBodySchema.parse({
+        targetPresentationId: OPENING.targetPresentationId,
+        quantity: 2,
+      }),
+    ).toEqual({ targetPresentationId: OPENING.targetPresentationId, quantity: 2 });
+    expect(
+      OpenInventoryPackageBodySchema.safeParse({ targetPresentationId: "", quantity: 2 }).success,
+    ).toBe(false);
+    expect(
+      OpenInventoryPackageBodySchema.safeParse({ targetPresentationId: OPENING.targetPresentationId, quantity: 0 })
+        .success,
+    ).toBe(false);
+    expect(InventoryPackageOpeningResponseSchema.parse(OPENING)).toEqual(OPENING);
+    expect(
+      InventoryPackageOpeningResponseSchema.safeParse({ ...OPENING, costCentavos: 10 }).success,
+    ).toBe(false);
+    expect(
+      InventoryPackageOpeningResponseSchema.safeParse({ ...OPENING, packagesOpened: 0 }).success,
+    ).toBe(false);
+  });
 });
 
 describe("inventory route contracts", () => {
@@ -315,6 +357,12 @@ describe("inventory route contracts", () => {
       recordInventoryMovementRoute,
       "post",
       "/api/inventory/presentations/{presentationId}/movements",
+      201,
+    ],
+    [
+      openInventoryPackageRoute,
+      "post",
+      "/api/inventory/presentations/{presentationId}/openings",
       201,
     ],
   ] as const;
@@ -343,19 +391,25 @@ describe("inventory route contracts", () => {
     },
   );
 
-  it("requires a UUID idempotency key header on movement recording", () => {
-    const headers = recordInventoryMovementRoute.request.headers as {
-      safeParse(value: unknown): { success: boolean };
-    };
-    expect(headers).toBeDefined();
-    expect(
-      headers.safeParse({ "idempotency-key": "44444444-4444-4444-8444-444444444444" }).success,
-    ).toBe(true);
-    expect(headers.safeParse({}).success).toBe(false);
-    expect(headers.safeParse({ "idempotency-key": "not-a-uuid" }).success).toBe(false);
-    expect(
-      headers.safeParse({ "Idempotency-Key": "44444444-4444-4444-8444-444444444444" }).success,
-    ).toBe(false);
+  it("requires a UUID idempotency key header on movement recording and package opening", () => {
+    const headersList = [
+      recordInventoryMovementRoute.request.headers,
+      openInventoryPackageRoute.request.headers,
+    ];
+    for (const value of headersList) {
+      const headers = value as {
+        safeParse(value: unknown): { success: boolean };
+      };
+      expect(headers).toBeDefined();
+      expect(
+        headers.safeParse({ "idempotency-key": "44444444-4444-4444-8444-444444444444" }).success,
+      ).toBe(true);
+      expect(headers.safeParse({}).success).toBe(false);
+      expect(headers.safeParse({ "idempotency-key": "not-a-uuid" }).success).toBe(false);
+      expect(
+        headers.safeParse({ "Idempotency-Key": "44444444-4444-4444-8444-444444444444" }).success,
+      ).toBe(false);
+    }
   });
 
   it("publishes inventory operations and schemas in the shared OpenAPI document", () => {
@@ -376,12 +430,15 @@ describe("inventory route contracts", () => {
     expect(components.InventoryMovementResponse).toBeDefined();
     expect(components.InventoryMovementHistoryEntry).toBeDefined();
     expect(components.InventoryMovementHistoryResponse).toBeDefined();
+    expect(components.InventoryPackageOpeningResponse).toBeDefined();
+    expect(components.InventoryOpenPackageRequest).toBeDefined();
     expect(components.InventoryRecordMovementRequest).toBeDefined();
     expect(components.InventoryErrorResponse).toBeDefined();
     expect(JSON.stringify(components.InventoryStockResponse)).not.toContain("cost");
     expect(JSON.stringify(components.InventoryStockListResponse)).not.toContain("cost");
     expect(JSON.stringify(components.InventoryMovementHistoryEntry)).not.toContain("actor");
     expect(JSON.stringify(components.InventoryMovementHistoryEntry)).not.toContain("cost");
+    expect(JSON.stringify(components.InventoryPackageOpeningResponse)).not.toContain("cost");
     expect(JSON.stringify(components.InventoryMovementHistoryEntry)).not.toContain(
       "idempotency",
     );
@@ -430,7 +487,20 @@ describe("inventory route contracts", () => {
       direction: { type: ["string", "null"], enum: ["increase", "decrease", null] },
       quantity: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
       reason: { type: ["string", "null"] },
+      openingId: { type: ["string", "null"], minLength: 1 },
       createdAt: { type: "integer", minimum: 0 },
+    });
+    expect(schemas.InventoryPackageOpeningResponse?.properties).toMatchObject({
+      id: { type: "string", minLength: 1 },
+      sourcePresentationId: { type: "string", minLength: 1 },
+      targetPresentationId: { type: "string", minLength: 1 },
+      packagesOpened: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
+      unitsAdded: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
+      createdAt: { type: "integer", minimum: 0 },
+    });
+    expect(schemas.InventoryOpenPackageRequest?.properties).toMatchObject({
+      targetPresentationId: { type: "string", minLength: 1 },
+      quantity: { type: "integer", minimum: 1, maximum: MAX_SAFE_INTEGER },
     });
     expect(schemas.InventoryMovementResponse?.properties).toMatchObject({
       id: { type: "string", minLength: 1 },
@@ -496,6 +566,27 @@ describe("inventory route contracts", () => {
       required: true,
       schema: { type: "string", format: "uuid" },
     });
+    expect(
+      parameter(
+        "/api/inventory/presentations/{presentationId}/openings",
+        "post",
+        "Idempotency-Key",
+        "header",
+      ),
+    ).toMatchObject({
+      name: "Idempotency-Key",
+      in: "header",
+      required: true,
+      schema: { type: "string", format: "uuid" },
+    });
+    expect(
+      parameter(
+        "/api/inventory/presentations/{presentationId}/openings",
+        "post",
+        "presentationId",
+        "path",
+      )?.schema,
+    ).toEqual({ type: "string", minLength: 1 });
     expect(
       parameter(
         "/api/inventory/presentations/{presentationId}/movements",

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { CatalogDenied, CatalogRetry } from "@/components/catalog-states";
 import { InventoryMovementForm } from "@/components/inventory-movement-form";
 import { InventoryMovementHistory } from "@/components/inventory-movement-history";
+import { InventoryPackageOpeningForm } from "@/components/inventory-package-opening-form";
 import { InventoryAvailableQuantity } from "@/components/inventory-quantity";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
@@ -12,6 +13,7 @@ import {
   variantLabel,
   type InventoryStockResponse,
 } from "@/lib/inventory-api";
+import type { OpeningCatalogState } from "@/lib/inventory-package-opening";
 import { packagingSummary } from "@/lib/inventory-quantity";
 import { API_BASE } from "@/lib/server-api";
 
@@ -24,6 +26,22 @@ type StockState =
 
 type RefreshState = "idle" | "pending" | "failed";
 
+function effectivelyArchived(stock: InventoryStockResponse): boolean {
+  return (
+    stock.archivedAt !== null ||
+    stock.variantArchivedAt !== null ||
+    stock.productArchivedAt !== null
+  );
+}
+
+function openableSource(stock: InventoryStockResponse): boolean {
+  return (
+    stock.packagingType === "closed_packaging" &&
+    !stock.soldOnlyComplete &&
+    !effectivelyArchived(stock)
+  );
+}
+
 export function InventoryPresentationDetail({ presentationId }: { presentationId: string }) {
   const navigate = useNavigate();
   const profile = useStaffProfile();
@@ -32,19 +50,40 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
   const canManage = profile.capabilities.includes("stock:manage");
   const [stockState, setStockState] = useState<StockState>({ phase: "loading" });
   const [cost, setCost] = useState<number | null | undefined>(undefined);
+  const [catalogState, setCatalogState] = useState<OpeningCatalogState>({ phase: "idle" });
   const [refreshState, setRefreshState] = useState<RefreshState>("idle");
   const [attempt, setAttempt] = useState(0);
   const [historyNonce, setHistoryNonce] = useState(0);
   const startedRef = useRef<string | null>(null);
   const stockRequestIdRef = useRef(0);
-  const costRequestIdRef = useRef(0);
+  const catalogRequestIdRef = useRef(0);
 
-  async function loadCost(productId: string, requestId: number) {
+  async function loadCatalog(productId: string) {
+    const requestId = catalogRequestIdRef.current + 1;
+    catalogRequestIdRef.current = requestId;
     if (!API_BASE) {
+      setCatalogState({ phase: "error" });
       return;
     }
+    setCatalogState({ phase: "loading" });
     const result = await getCatalogProduct(API_BASE, productId);
-    if (costRequestIdRef.current !== requestId || !result.ok) {
+    if (catalogRequestIdRef.current !== requestId) {
+      return;
+    }
+    if (!result.ok) {
+      if (result.failure.kind === "unauthenticated") {
+        void navigate({ to: "/login", replace: true });
+        return;
+      }
+      if (result.failure.kind === "forbidden") {
+        setCatalogState({ phase: "denied" });
+        return;
+      }
+      setCatalogState({ phase: "error" });
+      return;
+    }
+    setCatalogState({ phase: "ready", product: result.data });
+    if (!canReadCosts) {
       return;
     }
     for (const variant of result.data.variants) {
@@ -64,9 +103,9 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
     startedRef.current = loadKey;
     setRefreshState("idle");
     setCost(undefined);
+    setCatalogState({ phase: "idle" });
+    catalogRequestIdRef.current += 1;
     setStockState({ phase: "loading" });
-    const costRequestId = costRequestIdRef.current + 1;
-    costRequestIdRef.current = costRequestId;
     if (!API_BASE) {
       setStockState({ phase: "error" });
       return;
@@ -79,8 +118,11 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
       }
       if (result.ok) {
         setStockState({ phase: "ready", stock: result.data });
-        if (canReadCosts && canReadCatalog) {
-          void loadCost(result.data.productId, costRequestId);
+        if (
+          canReadCatalog &&
+          (canReadCosts || (canManage && openableSource(result.data)))
+        ) {
+          void loadCatalog(result.data.productId);
         }
         return;
       }
@@ -98,7 +140,7 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
       }
       setStockState({ phase: "error" });
     });
-  }, [attempt, presentationId, navigate, canReadCosts, canReadCatalog]);
+  }, [attempt, presentationId, navigate, canReadCosts, canReadCatalog, canManage]);
 
   async function refreshStock(reportFailure: boolean): Promise<boolean> {
     if (!API_BASE) {
@@ -170,11 +212,15 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
     setHistoryNonce((value) => value + 1);
   }
 
+  function handleRetryCatalog() {
+    if (stockState.phase !== "ready") {
+      return;
+    }
+    void loadCatalog(stockState.stock.productId);
+  }
+
   const archived =
-    stockState.phase === "ready" &&
-    (stockState.stock.archivedAt !== null ||
-      stockState.stock.variantArchivedAt !== null ||
-      stockState.stock.productArchivedAt !== null);
+    stockState.phase === "ready" && effectivelyArchived(stockState.stock);
 
   const stock = stockState.phase === "ready" ? stockState.stock : null;
   const title = stock ? stock.productName : "Presentación";
@@ -252,6 +298,14 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
               </p>
             ) : null}
           </div>
+          {archived ? (
+            <p
+              role="status"
+              className="rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground"
+            >
+              Esta presentación está archivada y no admite movimientos de stock.
+            </p>
+          ) : null}
           <div className="rounded-xl border bg-card p-4 text-card-foreground">
             <h2 className="font-semibold">Stock</h2>
             <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-4 tabular-nums">
@@ -280,6 +334,27 @@ export function InventoryPresentationDetail({ presentationId }: { presentationId
               onRecorded={handleRecorded}
               onNotFound={handleNotFound}
               onCheckStock={checkStock}
+            />
+          ) : null}
+          {!canManage && !archived ? (
+            <p
+              role="status"
+              className="rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground"
+            >
+              Solo Administración puede registrar movimientos de stock. Podés consultar el stock y
+              el historial.
+            </p>
+          ) : null}
+          {canManage && stockState.phase === "ready" && openableSource(stockState.stock) ? (
+            <InventoryPackageOpeningForm
+              presentationId={presentationId}
+              stock={stockState.stock}
+              catalogState={catalogState}
+              canReadCatalog={canReadCatalog}
+              onRetryCatalog={handleRetryCatalog}
+              onCheckStock={checkStock}
+              onRecorded={handleRecorded}
+              onNotFound={handleNotFound}
             />
           ) : null}
           <InventoryMovementHistory
