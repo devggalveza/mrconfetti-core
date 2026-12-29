@@ -1,573 +1,9 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7736e98d-007f-4971-8000-440b39b9ce1e",
+  "id": "dd41de31-0921-4ef8-b11e-36e8bd5509f7",
   "prevId": "2306410a-c192-4395-bde7-a8afd3d55ab9",
   "tables": {
-    "account": {
-      "name": "account",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "provider_id": {
-          "name": "provider_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "access_token": {
-          "name": "access_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "refresh_token": {
-          "name": "refresh_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "id_token": {
-          "name": "id_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "access_token_expires_at": {
-          "name": "access_token_expires_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "refresh_token_expires_at": {
-          "name": "refresh_token_expires_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "password": {
-          "name": "password",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "account_userId_idx": {
-          "name": "account_userId_idx",
-          "columns": [
-            "user_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "account_user_id_user_id_fk": {
-          "name": "account_user_id_user_id_fk",
-          "tableFrom": "account",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "session": {
-      "name": "session",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "token": {
-          "name": "token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "ip_address": {
-          "name": "ip_address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "user_agent": {
-          "name": "user_agent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "session_token_unique": {
-          "name": "session_token_unique",
-          "columns": [
-            "token"
-          ],
-          "isUnique": true
-        },
-        "session_userId_idx": {
-          "name": "session_userId_idx",
-          "columns": [
-            "user_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "session_user_id_user_id_fk": {
-          "name": "session_user_id_user_id_fk",
-          "tableFrom": "session",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "user": {
-      "name": "user",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "email_verified": {
-          "name": "email_verified",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "image": {
-          "name": "image",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
-        }
-      },
-      "indexes": {
-        "user_email_unique": {
-          "name": "user_email_unique",
-          "columns": [
-            "email"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "verification": {
-      "name": "verification",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "identifier": {
-          "name": "identifier",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "value": {
-          "name": "value",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
-        }
-      },
-      "indexes": {
-        "verification_identifier_idx": {
-          "name": "verification_identifier_idx",
-          "columns": [
-            "identifier"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "task": {
-      "name": "task",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "completed": {
-          "name": "completed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
-        }
-      },
-      "indexes": {
-        "task_user_id_idx": {
-          "name": "task_user_id_idx",
-          "columns": [
-            "user_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "task_user_id_user_id_fk": {
-          "name": "task_user_id_user_id_fk",
-          "tableFrom": "task",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "catalog_category": {
-      "name": "catalog_category",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "normalized_name": {
-          "name": "normalized_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "catalog_category_parent_idx": {
-          "name": "catalog_category_parent_idx",
-          "columns": [
-            "parent_id"
-          ],
-          "isUnique": false
-        },
-        "catalog_category_root_name_idx": {
-          "name": "catalog_category_root_name_idx",
-          "columns": [
-            "normalized_name"
-          ],
-          "isUnique": true,
-          "where": "\"catalog_category\".\"parent_id\" is null"
-        },
-        "catalog_category_sibling_name_idx": {
-          "name": "catalog_category_sibling_name_idx",
-          "columns": [
-            "parent_id",
-            "normalized_name"
-          ],
-          "isUnique": true,
-          "where": "\"catalog_category\".\"parent_id\" is not null"
-        }
-      },
-      "foreignKeys": {
-        "catalog_category_parent_id_catalog_category_id_fk": {
-          "name": "catalog_category_parent_id_catalog_category_id_fk",
-          "tableFrom": "catalog_category",
-          "tableTo": "catalog_category",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "restrict"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "catalog_category_id_check": {
-          "name": "catalog_category_id_check",
-          "value": "length(trim(\"catalog_category\".\"id\")) > 0"
-        },
-        "catalog_category_name_check": {
-          "name": "catalog_category_name_check",
-          "value": "typeof(\"catalog_category\".\"name\") = 'text' and length(trim(\"catalog_category\".\"name\")) > 0 and \"catalog_category\".\"name\" = trim(\"catalog_category\".\"name\")"
-        },
-        "catalog_category_normalized_name_check": {
-          "name": "catalog_category_normalized_name_check",
-          "value": "typeof(\"catalog_category\".\"normalized_name\") = 'text' and length(trim(\"catalog_category\".\"normalized_name\")) > 0 and \"catalog_category\".\"normalized_name\" = trim(\"catalog_category\".\"normalized_name\") and \"catalog_category\".\"normalized_name\" = lower(\"catalog_category\".\"normalized_name\")"
-        },
-        "catalog_category_parent_check": {
-          "name": "catalog_category_parent_check",
-          "value": "\"catalog_category\".\"parent_id\" is null or (\"catalog_category\".\"parent_id\" <> \"catalog_category\".\"id\" and typeof(\"catalog_category\".\"parent_id\") = 'text' and length(trim(\"catalog_category\".\"parent_id\")) > 0)"
-        },
-        "catalog_category_sort_order_check": {
-          "name": "catalog_category_sort_order_check",
-          "value": "typeof(\"catalog_category\".\"sort_order\") = 'integer' and \"catalog_category\".\"sort_order\" >= 0 and \"catalog_category\".\"sort_order\" <= 9007199254740991"
-        },
-        "catalog_category_archived_check": {
-          "name": "catalog_category_archived_check",
-          "value": "\"catalog_category\".\"archived_at\" is null or (typeof(\"catalog_category\".\"archived_at\") = 'integer' and \"catalog_category\".\"archived_at\" >= 0)"
-        },
-        "catalog_category_times_check": {
-          "name": "catalog_category_times_check",
-          "value": "typeof(\"catalog_category\".\"created_at\") = 'integer' and \"catalog_category\".\"created_at\" >= 0 and typeof(\"catalog_category\".\"updated_at\") = 'integer' and \"catalog_category\".\"updated_at\" >= \"catalog_category\".\"created_at\""
-        }
-      }
-    },
     "catalog_presentation": {
       "name": "catalog_presentation",
       "columns": {
@@ -727,13 +163,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "category_id": {
-          "name": "category_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -756,30 +185,8 @@
           "autoincrement": false
         }
       },
-      "indexes": {
-        "catalog_product_category_idx": {
-          "name": "catalog_product_category_idx",
-          "columns": [
-            "category_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "catalog_product_category_id_catalog_category_id_fk": {
-          "name": "catalog_product_category_id_catalog_category_id_fk",
-          "tableFrom": "catalog_product",
-          "tableTo": "catalog_category",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "restrict"
-        }
-      },
+      "indexes": {},
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
@@ -791,10 +198,6 @@
           "name": "catalog_product_name_check",
           "value": "length(trim(\"catalog_product\".\"name\")) > 0"
         },
-        "catalog_product_category_check": {
-          "name": "catalog_product_category_check",
-          "value": "\"catalog_product\".\"category_id\" is null or (typeof(\"catalog_product\".\"category_id\") = 'text' and length(trim(\"catalog_product\".\"category_id\")) > 0)"
-        },
         "catalog_product_archived_check": {
           "name": "catalog_product_archived_check",
           "value": "\"catalog_product\".\"archived_at\" is null or (typeof(\"catalog_product\".\"archived_at\") = 'integer' and \"catalog_product\".\"archived_at\" >= 0)"
@@ -802,173 +205,6 @@
         "catalog_product_times_check": {
           "name": "catalog_product_times_check",
           "value": "typeof(\"catalog_product\".\"created_at\") = 'integer' and \"catalog_product\".\"created_at\" >= 0 and typeof(\"catalog_product\".\"updated_at\") = 'integer' and \"catalog_product\".\"updated_at\" >= \"catalog_product\".\"created_at\""
-        }
-      }
-    },
-    "catalog_product_tag": {
-      "name": "catalog_product_tag",
-      "columns": {
-        "product_id": {
-          "name": "product_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "tag_id": {
-          "name": "tag_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "catalog_product_tag_tag_idx": {
-          "name": "catalog_product_tag_tag_idx",
-          "columns": [
-            "tag_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "catalog_product_tag_product_id_catalog_product_id_fk": {
-          "name": "catalog_product_tag_product_id_catalog_product_id_fk",
-          "tableFrom": "catalog_product_tag",
-          "tableTo": "catalog_product",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "restrict"
-        },
-        "catalog_product_tag_tag_id_catalog_tag_id_fk": {
-          "name": "catalog_product_tag_tag_id_catalog_tag_id_fk",
-          "tableFrom": "catalog_product_tag",
-          "tableTo": "catalog_tag",
-          "columnsFrom": [
-            "tag_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "restrict"
-        }
-      },
-      "compositePrimaryKeys": {
-        "catalog_product_tag_product_id_tag_id_pk": {
-          "columns": [
-            "product_id",
-            "tag_id"
-          ],
-          "name": "catalog_product_tag_product_id_tag_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "catalog_product_tag_times_check": {
-          "name": "catalog_product_tag_times_check",
-          "value": "typeof(\"catalog_product_tag\".\"created_at\") = 'integer' and \"catalog_product_tag\".\"created_at\" >= 0 and typeof(\"catalog_product_tag\".\"updated_at\") = 'integer' and \"catalog_product_tag\".\"updated_at\" >= \"catalog_product_tag\".\"created_at\""
-        }
-      }
-    },
-    "catalog_tag": {
-      "name": "catalog_tag",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "normalized_name": {
-          "name": "normalized_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "catalog_tag_normalized_name_idx": {
-          "name": "catalog_tag_normalized_name_idx",
-          "columns": [
-            "normalized_name"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "catalog_tag_id_check": {
-          "name": "catalog_tag_id_check",
-          "value": "length(trim(\"catalog_tag\".\"id\")) > 0"
-        },
-        "catalog_tag_name_check": {
-          "name": "catalog_tag_name_check",
-          "value": "typeof(\"catalog_tag\".\"name\") = 'text' and length(trim(\"catalog_tag\".\"name\")) > 0 and \"catalog_tag\".\"name\" = trim(\"catalog_tag\".\"name\")"
-        },
-        "catalog_tag_normalized_name_check": {
-          "name": "catalog_tag_normalized_name_check",
-          "value": "typeof(\"catalog_tag\".\"normalized_name\") = 'text' and length(trim(\"catalog_tag\".\"normalized_name\")) > 0 and \"catalog_tag\".\"normalized_name\" = trim(\"catalog_tag\".\"normalized_name\") and \"catalog_tag\".\"normalized_name\" = lower(\"catalog_tag\".\"normalized_name\")"
-        },
-        "catalog_tag_archived_check": {
-          "name": "catalog_tag_archived_check",
-          "value": "\"catalog_tag\".\"archived_at\" is null or (typeof(\"catalog_tag\".\"archived_at\") = 'integer' and \"catalog_tag\".\"archived_at\" >= 0)"
-        },
-        "catalog_tag_times_check": {
-          "name": "catalog_tag_times_check",
-          "value": "typeof(\"catalog_tag\".\"created_at\") = 'integer' and \"catalog_tag\".\"created_at\" >= 0 and typeof(\"catalog_tag\".\"updated_at\") = 'integer' and \"catalog_tag\".\"updated_at\" >= \"catalog_tag\".\"created_at\""
         }
       }
     },
@@ -1278,209 +514,6 @@
         }
       }
     },
-    "inventory_movement_idempotency": {
-      "name": "inventory_movement_idempotency",
-      "columns": {
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "movement_id": {
-          "name": "movement_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "inventory_movement_idempotency_movement_id_unique": {
-          "name": "inventory_movement_idempotency_movement_id_unique",
-          "columns": [
-            "movement_id"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "inventory_movement_idempotency_movement_id_inventory_stock_movement_id_fk": {
-          "name": "inventory_movement_idempotency_movement_id_inventory_stock_movement_id_fk",
-          "tableFrom": "inventory_movement_idempotency",
-          "tableTo": "inventory_stock_movement",
-          "columnsFrom": [
-            "movement_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "restrict"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "inventory_movement_idempotency_key_check": {
-          "name": "inventory_movement_idempotency_key_check",
-          "value": "typeof(\"inventory_movement_idempotency\".\"idempotency_key\") = 'text'\n        and length(\"inventory_movement_idempotency\".\"idempotency_key\") = 36\n        and \"inventory_movement_idempotency\".\"idempotency_key\" = lower(\"inventory_movement_idempotency\".\"idempotency_key\")\n        and substr(\"inventory_movement_idempotency\".\"idempotency_key\", 9, 1) = '-'\n        and substr(\"inventory_movement_idempotency\".\"idempotency_key\", 14, 1) = '-'\n        and substr(\"inventory_movement_idempotency\".\"idempotency_key\", 19, 1) = '-'\n        and substr(\"inventory_movement_idempotency\".\"idempotency_key\", 24, 1) = '-'\n        and length(replace(\"inventory_movement_idempotency\".\"idempotency_key\", '-', '')) = 32\n        and replace(\"inventory_movement_idempotency\".\"idempotency_key\", '-', '') not glob '*[^0-9a-f]*'"
-        },
-        "inventory_movement_idempotency_movement_check": {
-          "name": "inventory_movement_idempotency_movement_check",
-          "value": "length(trim(\"inventory_movement_idempotency\".\"movement_id\")) > 0"
-        }
-      }
-    },
-    "inventory_stock_movement": {
-      "name": "inventory_stock_movement",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "presentation_id": {
-          "name": "presentation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "direction": {
-          "name": "direction",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "quantity": {
-          "name": "quantity",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "inventory_stock_movement_presentation_idx": {
-          "name": "inventory_stock_movement_presentation_idx",
-          "columns": [
-            "presentation_id"
-          ],
-          "isUnique": false
-        },
-        "inventory_stock_movement_order_idx": {
-          "name": "inventory_stock_movement_order_idx",
-          "columns": [
-            "order_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "inventory_stock_movement_presentation_id_catalog_presentation_id_fk": {
-          "name": "inventory_stock_movement_presentation_id_catalog_presentation_id_fk",
-          "tableFrom": "inventory_stock_movement",
-          "tableTo": "catalog_presentation",
-          "columnsFrom": [
-            "presentation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "restrict"
-        },
-        "inventory_stock_movement_order_id_sales_order_id_fk": {
-          "name": "inventory_stock_movement_order_id_sales_order_id_fk",
-          "tableFrom": "inventory_stock_movement",
-          "tableTo": "sales_order",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "restrict"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "inventory_stock_movement_id_check": {
-          "name": "inventory_stock_movement_id_check",
-          "value": "length(trim(\"inventory_stock_movement\".\"id\")) > 0"
-        },
-        "inventory_stock_movement_kind_check": {
-          "name": "inventory_stock_movement_kind_check",
-          "value": "\"inventory_stock_movement\".\"kind\" in ('receipt', 'adjustment', 'reservation', 'reservation_release')"
-        },
-        "inventory_stock_movement_direction_check": {
-          "name": "inventory_stock_movement_direction_check",
-          "value": "(\"inventory_stock_movement\".\"kind\" = 'adjustment' and \"inventory_stock_movement\".\"direction\" is not null and \"inventory_stock_movement\".\"direction\" in ('increase', 'decrease'))\n        or (\"inventory_stock_movement\".\"kind\" <> 'adjustment' and \"inventory_stock_movement\".\"direction\" is null)"
-        },
-        "inventory_stock_movement_quantity_check": {
-          "name": "inventory_stock_movement_quantity_check",
-          "value": "typeof(\"inventory_stock_movement\".\"quantity\") = 'integer' and \"inventory_stock_movement\".\"quantity\" > 0 and \"inventory_stock_movement\".\"quantity\" <= 9007199254740991"
-        },
-        "inventory_stock_movement_reason_check": {
-          "name": "inventory_stock_movement_reason_check",
-          "value": "\"inventory_stock_movement\".\"reason\" is null or (typeof(\"inventory_stock_movement\".\"reason\") = 'text' and length(trim(\"inventory_stock_movement\".\"reason\")) > 0 and \"inventory_stock_movement\".\"reason\" = trim(\"inventory_stock_movement\".\"reason\"))"
-        },
-        "inventory_stock_movement_actor_check": {
-          "name": "inventory_stock_movement_actor_check",
-          "value": "\"inventory_stock_movement\".\"actor_id\" is null or (typeof(\"inventory_stock_movement\".\"actor_id\") = 'text' and length(trim(\"inventory_stock_movement\".\"actor_id\")) > 0 and \"inventory_stock_movement\".\"actor_id\" = trim(\"inventory_stock_movement\".\"actor_id\"))"
-        },
-        "inventory_stock_movement_adjustment_reason_check": {
-          "name": "inventory_stock_movement_adjustment_reason_check",
-          "value": "\"inventory_stock_movement\".\"kind\" <> 'adjustment' or \"inventory_stock_movement\".\"reason\" is not null"
-        },
-        "inventory_stock_movement_time_check": {
-          "name": "inventory_stock_movement_time_check",
-          "value": "typeof(\"inventory_stock_movement\".\"created_at\") = 'integer' and \"inventory_stock_movement\".\"created_at\" >= 0"
-        }
-      }
-    },
     "customer": {
       "name": "customer",
       "columns": {
@@ -1708,6 +741,310 @@
         "customer_delivery_address_times_check": {
           "name": "customer_delivery_address_times_check",
           "value": "typeof(\"customer_delivery_address\".\"created_at\") = 'integer' and \"customer_delivery_address\".\"created_at\" >= 0 and typeof(\"customer_delivery_address\".\"updated_at\") = 'integer' and \"customer_delivery_address\".\"updated_at\" >= \"customer_delivery_address\".\"created_at\""
+        }
+      }
+    },
+    "inventory_movement_idempotency": {
+      "name": "inventory_movement_idempotency",
+      "columns": {
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "movement_id": {
+          "name": "movement_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "inventory_movement_idempotency_movement_id_unique": {
+          "name": "inventory_movement_idempotency_movement_id_unique",
+          "columns": [
+            "movement_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "inventory_movement_idempotency_movement_id_inventory_stock_movement_id_fk": {
+          "name": "inventory_movement_idempotency_movement_id_inventory_stock_movement_id_fk",
+          "tableFrom": "inventory_movement_idempotency",
+          "tableTo": "inventory_stock_movement",
+          "columnsFrom": [
+            "movement_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "inventory_movement_idempotency_key_check": {
+          "name": "inventory_movement_idempotency_key_check",
+          "value": "typeof(\"inventory_movement_idempotency\".\"idempotency_key\") = 'text'\n        and length(\"inventory_movement_idempotency\".\"idempotency_key\") = 36\n        and \"inventory_movement_idempotency\".\"idempotency_key\" = lower(\"inventory_movement_idempotency\".\"idempotency_key\")\n        and substr(\"inventory_movement_idempotency\".\"idempotency_key\", 9, 1) = '-'\n        and substr(\"inventory_movement_idempotency\".\"idempotency_key\", 14, 1) = '-'\n        and substr(\"inventory_movement_idempotency\".\"idempotency_key\", 19, 1) = '-'\n        and substr(\"inventory_movement_idempotency\".\"idempotency_key\", 24, 1) = '-'\n        and length(replace(\"inventory_movement_idempotency\".\"idempotency_key\", '-', '')) = 32\n        and replace(\"inventory_movement_idempotency\".\"idempotency_key\", '-', '') not glob '*[^0-9a-f]*'"
+        },
+        "inventory_movement_idempotency_movement_check": {
+          "name": "inventory_movement_idempotency_movement_check",
+          "value": "length(trim(\"inventory_movement_idempotency\".\"movement_id\")) > 0"
+        }
+      }
+    },
+    "inventory_package_opening": {
+      "name": "inventory_package_opening",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_movement_id": {
+          "name": "source_movement_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "target_movement_id": {
+          "name": "target_movement_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "inventory_package_opening_source_movement_id_unique": {
+          "name": "inventory_package_opening_source_movement_id_unique",
+          "columns": [
+            "source_movement_id"
+          ],
+          "isUnique": true
+        },
+        "inventory_package_opening_target_movement_id_unique": {
+          "name": "inventory_package_opening_target_movement_id_unique",
+          "columns": [
+            "target_movement_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "inventory_package_opening_source_movement_id_inventory_stock_movement_id_fk": {
+          "name": "inventory_package_opening_source_movement_id_inventory_stock_movement_id_fk",
+          "tableFrom": "inventory_package_opening",
+          "tableTo": "inventory_stock_movement",
+          "columnsFrom": [
+            "source_movement_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "restrict"
+        },
+        "inventory_package_opening_target_movement_id_inventory_stock_movement_id_fk": {
+          "name": "inventory_package_opening_target_movement_id_inventory_stock_movement_id_fk",
+          "tableFrom": "inventory_package_opening",
+          "tableTo": "inventory_stock_movement",
+          "columnsFrom": [
+            "target_movement_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "inventory_package_opening_id_check": {
+          "name": "inventory_package_opening_id_check",
+          "value": "length(trim(\"inventory_package_opening\".\"id\")) > 0"
+        },
+        "inventory_package_opening_source_check": {
+          "name": "inventory_package_opening_source_check",
+          "value": "length(trim(\"inventory_package_opening\".\"source_movement_id\")) > 0"
+        },
+        "inventory_package_opening_target_check": {
+          "name": "inventory_package_opening_target_check",
+          "value": "length(trim(\"inventory_package_opening\".\"target_movement_id\")) > 0"
+        },
+        "inventory_package_opening_distinct_check": {
+          "name": "inventory_package_opening_distinct_check",
+          "value": "\"inventory_package_opening\".\"source_movement_id\" <> \"inventory_package_opening\".\"target_movement_id\""
+        },
+        "inventory_package_opening_time_check": {
+          "name": "inventory_package_opening_time_check",
+          "value": "typeof(\"inventory_package_opening\".\"created_at\") = 'integer' and \"inventory_package_opening\".\"created_at\" >= 0"
+        }
+      }
+    },
+    "inventory_stock_movement": {
+      "name": "inventory_stock_movement",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "presentation_id": {
+          "name": "presentation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "direction": {
+          "name": "direction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "inventory_stock_movement_presentation_idx": {
+          "name": "inventory_stock_movement_presentation_idx",
+          "columns": [
+            "presentation_id"
+          ],
+          "isUnique": false
+        },
+        "inventory_stock_movement_order_idx": {
+          "name": "inventory_stock_movement_order_idx",
+          "columns": [
+            "order_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "inventory_stock_movement_presentation_id_catalog_presentation_id_fk": {
+          "name": "inventory_stock_movement_presentation_id_catalog_presentation_id_fk",
+          "tableFrom": "inventory_stock_movement",
+          "tableTo": "catalog_presentation",
+          "columnsFrom": [
+            "presentation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "restrict"
+        },
+        "inventory_stock_movement_order_id_sales_order_id_fk": {
+          "name": "inventory_stock_movement_order_id_sales_order_id_fk",
+          "tableFrom": "inventory_stock_movement",
+          "tableTo": "sales_order",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "inventory_stock_movement_id_check": {
+          "name": "inventory_stock_movement_id_check",
+          "value": "length(trim(\"inventory_stock_movement\".\"id\")) > 0"
+        },
+        "inventory_stock_movement_kind_check": {
+          "name": "inventory_stock_movement_kind_check",
+          "value": "\"inventory_stock_movement\".\"kind\" in ('receipt', 'adjustment', 'reservation', 'reservation_release')"
+        },
+        "inventory_stock_movement_direction_check": {
+          "name": "inventory_stock_movement_direction_check",
+          "value": "(\"inventory_stock_movement\".\"kind\" = 'adjustment' and \"inventory_stock_movement\".\"direction\" is not null and \"inventory_stock_movement\".\"direction\" in ('increase', 'decrease'))\n        or (\"inventory_stock_movement\".\"kind\" <> 'adjustment' and \"inventory_stock_movement\".\"direction\" is null)"
+        },
+        "inventory_stock_movement_quantity_check": {
+          "name": "inventory_stock_movement_quantity_check",
+          "value": "typeof(\"inventory_stock_movement\".\"quantity\") = 'integer' and \"inventory_stock_movement\".\"quantity\" > 0 and \"inventory_stock_movement\".\"quantity\" <= 9007199254740991"
+        },
+        "inventory_stock_movement_reason_check": {
+          "name": "inventory_stock_movement_reason_check",
+          "value": "\"inventory_stock_movement\".\"reason\" is null or (typeof(\"inventory_stock_movement\".\"reason\") = 'text' and length(trim(\"inventory_stock_movement\".\"reason\")) > 0 and \"inventory_stock_movement\".\"reason\" = trim(\"inventory_stock_movement\".\"reason\"))"
+        },
+        "inventory_stock_movement_actor_check": {
+          "name": "inventory_stock_movement_actor_check",
+          "value": "\"inventory_stock_movement\".\"actor_id\" is null or (typeof(\"inventory_stock_movement\".\"actor_id\") = 'text' and length(trim(\"inventory_stock_movement\".\"actor_id\")) > 0 and \"inventory_stock_movement\".\"actor_id\" = trim(\"inventory_stock_movement\".\"actor_id\"))"
+        },
+        "inventory_stock_movement_adjustment_reason_check": {
+          "name": "inventory_stock_movement_adjustment_reason_check",
+          "value": "\"inventory_stock_movement\".\"kind\" <> 'adjustment' or \"inventory_stock_movement\".\"reason\" is not null"
+        },
+        "inventory_stock_movement_time_check": {
+          "name": "inventory_stock_movement_time_check",
+          "value": "typeof(\"inventory_stock_movement\".\"created_at\") = 'integer' and \"inventory_stock_movement\".\"created_at\" >= 0"
         }
       }
     },
@@ -2282,6 +1619,435 @@
           "value": "typeof(\"sales_order_line\".\"unit_price_centavos\") = 'integer' and \"sales_order_line\".\"unit_price_centavos\" >= 0 and \"sales_order_line\".\"unit_price_centavos\" <= 9007199254740991\n        and typeof(\"sales_order_line\".\"line_total_centavos\") = 'integer' and \"sales_order_line\".\"line_total_centavos\" >= 0 and \"sales_order_line\".\"line_total_centavos\" <= 9007199254740991"
         }
       }
+    },
+    "account": {
+      "name": "account",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "provider_id": {
+          "name": "provider_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "access_token": {
+          "name": "access_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "refresh_token": {
+          "name": "refresh_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "id_token": {
+          "name": "id_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "access_token_expires_at": {
+          "name": "access_token_expires_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "refresh_token_expires_at": {
+          "name": "refresh_token_expires_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "password": {
+          "name": "password",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "account_userId_idx": {
+          "name": "account_userId_idx",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "account_user_id_user_id_fk": {
+          "name": "account_user_id_user_id_fk",
+          "tableFrom": "account",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "session": {
+      "name": "session",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ip_address": {
+          "name": "ip_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "session_token_unique": {
+          "name": "session_token_unique",
+          "columns": [
+            "token"
+          ],
+          "isUnique": true
+        },
+        "session_userId_idx": {
+          "name": "session_userId_idx",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "session_user_id_user_id_fk": {
+          "name": "session_user_id_user_id_fk",
+          "tableFrom": "session",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "user": {
+      "name": "user",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "email_verified": {
+          "name": "email_verified",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "image": {
+          "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
+        }
+      },
+      "indexes": {
+        "user_email_unique": {
+          "name": "user_email_unique",
+          "columns": [
+            "email"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "verification": {
+      "name": "verification",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "identifier": {
+          "name": "identifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
+        }
+      },
+      "indexes": {
+        "verification_identifier_idx": {
+          "name": "verification_identifier_idx",
+          "columns": [
+            "identifier"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "task": {
+      "name": "task",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "completed": {
+          "name": "completed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(cast(unixepoch('subsecond') * 1000 as integer))"
+        }
+      },
+      "indexes": {
+        "task_user_id_idx": {
+          "name": "task_user_id_idx",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "task_user_id_user_id_fk": {
+          "name": "task_user_id_user_id_fk",
+          "tableFrom": "task",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
     },
     "staff_audit_event": {
       "name": "staff_audit_event",

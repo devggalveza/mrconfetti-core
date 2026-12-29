@@ -11,6 +11,7 @@ import {
   getInventoryStock,
   listInventoryMovements,
   listInventoryStock,
+  openInventoryPackage,
   recordStockMovement,
 } from "../../../../packages/db/src/inventory/inventory";
 import { createInventoryTestDatabase } from "./inventory";
@@ -82,6 +83,7 @@ export function createInventoryApp(
     listInventoryMovements: (presentationId, input) =>
       listInventoryMovements(db, presentationId, input),
     recordStockMovement: (input) => recordStockMovement(db, input),
+    openInventoryPackage: (input) => openInventoryPackage(db, input),
   });
 }
 

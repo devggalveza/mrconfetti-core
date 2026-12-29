@@ -13,7 +13,11 @@ import {
   type Database,
   type DatabaseTransaction,
 } from "../database";
-import { inventoryMovementIdempotency, inventoryStockMovement } from "./schema";
+import {
+  inventoryMovementIdempotency,
+  inventoryPackageOpening,
+  inventoryStockMovement,
+} from "./schema";
 import { matchesSearchWords, parseSearchWords } from "../search";
 
 export const INVENTORY_MOVEMENT_KINDS = [
@@ -29,6 +33,8 @@ export type AdjustmentDirection = (typeof ADJUSTMENT_DIRECTIONS)[number];
 export const INVENTORY_ERROR_CODES = [
   "INVALID_INPUT", "INVALID_DATABASE_PATH", "PRESENTATION_NOT_FOUND", "PRESENTATION_ARCHIVED",
   "INSUFFICIENT_AVAILABLE", "ADJUSTMENT_BELOW_RESERVED", "RELEASE_EXCEEDS_RESERVED",
+  "OPENING_SOURCE_NOT_OPENABLE", "OPENING_SAME_PRESENTATION", "OPENING_VARIANT_MISMATCH",
+  "OPENING_TARGET_INVALID", "OPENING_QUANTITY_OVERFLOW", "OPENING_INSUFFICIENT_AVAILABLE",
   "IDEMPOTENCY_KEY_CONFLICT", "FOREIGN_KEYS_DISABLED", "CONCURRENCY_CONFLICT",
   "PERSISTENCE_FAILED",
 ] as const;
@@ -42,11 +48,21 @@ const ERROR_MESSAGES: Record<InventoryErrorCode, string> = {
   INSUFFICIENT_AVAILABLE: "Available stock cannot cover the reservation",
   ADJUSTMENT_BELOW_RESERVED: "Adjustment would move on-hand stock below reserved stock",
   RELEASE_EXCEEDS_RESERVED: "Release exceeds currently reserved stock",
+  OPENING_SOURCE_NOT_OPENABLE: "Source presentation cannot be opened",
+  OPENING_SAME_PRESENTATION: "Opening target must differ from the source presentation",
+  OPENING_VARIANT_MISMATCH:
+    "Opening target must belong to the same variant as the source presentation",
+  OPENING_TARGET_INVALID:
+    "Opening target must be a loose units presentation with one unit per presentation",
+  OPENING_QUANTITY_OVERFLOW: "Package opening units exceed the safe integer range",
+  OPENING_INSUFFICIENT_AVAILABLE: "Available stock cannot cover the package opening",
   IDEMPOTENCY_KEY_CONFLICT: "Idempotency key already used with a different request",
   FOREIGN_KEYS_DISABLED: "Foreign key enforcement is disabled",
   CONCURRENCY_CONFLICT: "Inventory operation conflicted with a concurrent write",
   PERSISTENCE_FAILED: "Inventory persistence failed",
 };
+
+const PACKAGE_OPENING_REASON = "Apertura de empaque";
 
 export class InventoryError extends Error {
   readonly code: InventoryErrorCode;
@@ -91,7 +107,26 @@ const RecordStockMovementSchema = z.discriminatedUnion("kind", [
   RecordReleaseSchema,
 ]);
 
+const OpenPackageSchema = z.object({
+  sourcePresentationId: OpaqueIdSchema,
+  targetPresentationId: OpaqueIdSchema,
+  idempotencyKey: OpaqueIdSchema.transform((value) => value.toLowerCase()),
+  quantity: QuantitySchema,
+  actorId: OptionalTextSchema,
+  now: TimestampSchema.optional(),
+});
+
 export type RecordStockMovementInput = z.infer<typeof RecordStockMovementSchema>;
+export type OpenPackageInput = z.infer<typeof OpenPackageSchema>;
+
+export interface PackageOpeningView {
+  id: string;
+  sourcePresentationId: string;
+  targetPresentationId: string;
+  packagesOpened: number;
+  unitsAdded: number;
+  createdAt: number;
+}
 
 export interface StockMovementView {
   id: string;
@@ -131,6 +166,7 @@ export interface InventoryMovementHistoryView {
   direction: AdjustmentDirection | null;
   quantity: number;
   reason: string | null;
+  openingId: string | null;
   createdAt: number;
 }
 
@@ -234,6 +270,7 @@ const movementHistorySelection = {
   direction: inventoryStockMovement.direction,
   quantity: inventoryStockMovement.quantity,
   reason: inventoryStockMovement.reason,
+  openingId: inventoryPackageOpening.id,
   createdAt: inventoryStockMovement.createdAt,
 };
 
@@ -325,6 +362,131 @@ const readTotals = async <TSchema extends Record<string, unknown>>(
     reserved: Number(row?.reserved ?? 0),
   };
 };
+
+const movementMatchesOpening = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  movementId: string,
+): Promise<boolean> => {
+  const rows = await transaction
+    .select({ id: inventoryPackageOpening.id })
+    .from(inventoryPackageOpening)
+    .where(
+      or(
+        eq(inventoryPackageOpening.sourceMovementId, movementId),
+        eq(inventoryPackageOpening.targetMovementId, movementId),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+};
+
+interface StoredPackageOpening {
+  id: string;
+  sourcePresentationId: string;
+  targetPresentationId: string;
+  packagesOpened: number;
+  unitsAdded: number;
+  actorId: string | null;
+  createdAt: number;
+}
+
+const readOpeningBySourceMovement = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  sourceMovementId: string,
+): Promise<StoredPackageOpening | null> => {
+  const [opening] = await transaction
+    .select({
+      id: inventoryPackageOpening.id,
+      sourceMovementId: inventoryPackageOpening.sourceMovementId,
+      targetMovementId: inventoryPackageOpening.targetMovementId,
+      createdAt: inventoryPackageOpening.createdAt,
+    })
+    .from(inventoryPackageOpening)
+    .where(eq(inventoryPackageOpening.sourceMovementId, sourceMovementId));
+  if (opening === undefined) return null;
+  const movementRows = await transaction
+    .select({
+      id: inventoryStockMovement.id,
+      presentationId: inventoryStockMovement.presentationId,
+      quantity: inventoryStockMovement.quantity,
+      actorId: inventoryStockMovement.actorId,
+    })
+    .from(inventoryStockMovement)
+    .where(
+      inArray(inventoryStockMovement.id, [opening.sourceMovementId, opening.targetMovementId]),
+    );
+  const source = movementRows.find((row) => row.id === opening.sourceMovementId);
+  const target = movementRows.find((row) => row.id === opening.targetMovementId);
+  if (source === undefined || target === undefined) {
+    throw new InventoryError("PERSISTENCE_FAILED");
+  }
+  return {
+    id: opening.id,
+    sourcePresentationId: source.presentationId,
+    targetPresentationId: target.presentationId,
+    packagesOpened: source.quantity,
+    unitsAdded: target.quantity,
+    actorId: source.actorId,
+    createdAt: opening.createdAt.getTime(),
+  };
+};
+
+const matchesOpeningPayload = (
+  opening: StoredPackageOpening,
+  input: OpenPackageInput,
+): boolean =>
+  opening.sourcePresentationId === input.sourcePresentationId &&
+  opening.targetPresentationId === input.targetPresentationId &&
+  opening.packagesOpened === input.quantity &&
+  opening.actorId === (input.actorId ?? null);
+
+const openingView = (opening: StoredPackageOpening): PackageOpeningView => ({
+  id: opening.id,
+  sourcePresentationId: opening.sourcePresentationId,
+  targetPresentationId: opening.targetPresentationId,
+  packagesOpened: opening.packagesOpened,
+  unitsAdded: opening.unitsAdded,
+  createdAt: opening.createdAt,
+});
+
+interface OpeningPresentationRow {
+  id: string;
+  variantId: string;
+  packagingType: string;
+  unitsPerPresentation: number;
+  soldOnlyComplete: boolean;
+  presentationArchivedAt: Date | null;
+  variantArchivedAt: Date | null;
+  productArchivedAt: Date | null;
+}
+
+const readOpeningPresentation = async <TSchema extends Record<string, unknown>>(
+  transaction: DatabaseTransaction<TSchema>,
+  presentationId: string,
+): Promise<OpeningPresentationRow> => {
+  const [row] = await transaction
+    .select({
+      id: catalogPresentation.id,
+      variantId: catalogPresentation.variantId,
+      packagingType: catalogPresentation.packagingType,
+      unitsPerPresentation: catalogPresentation.unitsPerPresentation,
+      soldOnlyComplete: catalogPresentation.soldOnlyComplete,
+      presentationArchivedAt: catalogPresentation.archivedAt,
+      variantArchivedAt: catalogVariant.archivedAt,
+      productArchivedAt: catalogProduct.archivedAt,
+    })
+    .from(catalogPresentation)
+    .innerJoin(catalogVariant, eq(catalogVariant.id, catalogPresentation.variantId))
+    .innerJoin(catalogProduct, eq(catalogProduct.id, catalogVariant.productId))
+    .where(eq(catalogPresentation.id, presentationId));
+  if (row === undefined) throw new InventoryError("PRESENTATION_NOT_FOUND");
+  return row;
+};
+
+const isEffectivelyArchived = (row: OpeningPresentationRow): boolean =>
+  row.presentationArchivedAt !== null ||
+  row.variantArchivedAt !== null ||
+  row.productArchivedAt !== null;
 
 const readMovementByIdempotencyKey = async <TSchema extends Record<string, unknown>>(
   transaction: DatabaseTransaction<TSchema>,
@@ -517,6 +679,9 @@ export const recordStockMovement = async <TSchema extends Record<string, unknown
   return withInventoryWriteTransaction(db, async (transaction) => {
     const existing = await readMovementByIdempotencyKey(transaction, data.idempotencyKey);
     if (existing !== null) {
+      if (await movementMatchesOpening(transaction, existing.id)) {
+        throw new InventoryError("IDEMPOTENCY_KEY_CONFLICT");
+      }
       if (!matchesMovementPayload(existing, data)) {
         throw new InventoryError("IDEMPOTENCY_KEY_CONFLICT");
       }
@@ -562,6 +727,101 @@ export const recordStockMovement = async <TSchema extends Record<string, unknown
       movementId: view.id,
     });
     return view;
+  });
+};
+
+export const openInventoryPackage = async <TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  input: OpenPackageInput,
+): Promise<PackageOpeningView> => {
+  const data = parseInput(OpenPackageSchema, input);
+  const now = data.now ?? Date.now();
+  const openingId = randomUUID();
+  const sourceMovementId = randomUUID();
+  const targetMovementId = randomUUID();
+  return withInventoryWriteTransaction(db, async (transaction) => {
+    const [existingKey] = await transaction
+      .select({ movementId: inventoryMovementIdempotency.movementId })
+      .from(inventoryMovementIdempotency)
+      .where(eq(inventoryMovementIdempotency.idempotencyKey, data.idempotencyKey));
+    if (existingKey !== undefined) {
+      const opening = await readOpeningBySourceMovement(transaction, existingKey.movementId);
+      if (opening === null) throw new InventoryError("IDEMPOTENCY_KEY_CONFLICT");
+      if (!matchesOpeningPayload(opening, data)) {
+        throw new InventoryError("IDEMPOTENCY_KEY_CONFLICT");
+      }
+      return openingView(opening);
+    }
+    if (data.sourcePresentationId === data.targetPresentationId) {
+      throw new InventoryError("OPENING_SAME_PRESENTATION");
+    }
+    const source = await readOpeningPresentation(transaction, data.sourcePresentationId);
+    const target = await readOpeningPresentation(transaction, data.targetPresentationId);
+    if (isEffectivelyArchived(source) || isEffectivelyArchived(target)) {
+      throw new InventoryError("PRESENTATION_ARCHIVED");
+    }
+    if (source.packagingType !== "closed_packaging" || source.soldOnlyComplete) {
+      throw new InventoryError("OPENING_SOURCE_NOT_OPENABLE");
+    }
+    if (target.variantId !== source.variantId) {
+      throw new InventoryError("OPENING_VARIANT_MISMATCH");
+    }
+    if (target.packagingType !== "loose_units" || target.unitsPerPresentation !== 1) {
+      throw new InventoryError("OPENING_TARGET_INVALID");
+    }
+    const sourceTotals = await readTotals(transaction, data.sourcePresentationId);
+    if (data.quantity > sourceTotals.onHand - sourceTotals.reserved) {
+      throw new InventoryError("OPENING_INSUFFICIENT_AVAILABLE");
+    }
+    const unitsAdded = data.quantity * source.unitsPerPresentation;
+    const targetTotals = await readTotals(transaction, data.targetPresentationId);
+    if (
+      !Number.isSafeInteger(unitsAdded) ||
+      !Number.isSafeInteger(targetTotals.onHand + unitsAdded)
+    ) {
+      throw new InventoryError("OPENING_QUANTITY_OVERFLOW");
+    }
+    const createdAt = new Date(now);
+    await transaction.insert(inventoryStockMovement).values({
+      id: sourceMovementId,
+      presentationId: data.sourcePresentationId,
+      kind: "adjustment",
+      direction: "decrease",
+      quantity: data.quantity,
+      reason: PACKAGE_OPENING_REASON,
+      actorId: data.actorId ?? null,
+      orderId: null,
+      createdAt,
+    });
+    await transaction.insert(inventoryStockMovement).values({
+      id: targetMovementId,
+      presentationId: data.targetPresentationId,
+      kind: "adjustment",
+      direction: "increase",
+      quantity: unitsAdded,
+      reason: PACKAGE_OPENING_REASON,
+      actorId: data.actorId ?? null,
+      orderId: null,
+      createdAt,
+    });
+    await transaction.insert(inventoryPackageOpening).values({
+      id: openingId,
+      sourceMovementId,
+      targetMovementId,
+      createdAt,
+    });
+    await transaction.insert(inventoryMovementIdempotency).values({
+      idempotencyKey: data.idempotencyKey,
+      movementId: sourceMovementId,
+    });
+    return {
+      id: openingId,
+      sourcePresentationId: data.sourcePresentationId,
+      targetPresentationId: data.targetPresentationId,
+      packagesOpened: data.quantity,
+      unitsAdded,
+      createdAt: now,
+    };
   });
 };
 
@@ -873,6 +1133,13 @@ export const listInventoryMovements = async <TSchema extends Record<string, unkn
       const historyQuery = db
         .select(movementHistorySelection)
         .from(inventoryStockMovement)
+        .leftJoin(
+          inventoryPackageOpening,
+          or(
+            eq(inventoryPackageOpening.sourceMovementId, inventoryStockMovement.id),
+            eq(inventoryPackageOpening.targetMovementId, inventoryStockMovement.id),
+          ),
+        )
         .where(eq(inventoryStockMovement.presentationId, id))
         .orderBy(desc(inventoryStockMovement.createdAt), desc(inventoryStockMovement.id))
         .limit(limit);
@@ -887,6 +1154,7 @@ export const listInventoryMovements = async <TSchema extends Record<string, unkn
         direction: row.direction === null ? null : (row.direction as AdjustmentDirection),
         quantity: row.quantity,
         reason: row.reason,
+        openingId: row.openingId ?? null,
         createdAt: row.createdAt.getTime(),
       }));
     }
@@ -920,6 +1188,13 @@ export const listInventoryMovements = async <TSchema extends Record<string, unkn
     const historyQuery = db
       .select(movementHistorySelection)
       .from(inventoryStockMovement)
+      .leftJoin(
+        inventoryPackageOpening,
+        or(
+          eq(inventoryPackageOpening.sourceMovementId, inventoryStockMovement.id),
+          eq(inventoryPackageOpening.targetMovementId, inventoryStockMovement.id),
+        ),
+      )
       .where(and(...historyConditions))
       .orderBy(desc(inventoryStockMovement.createdAt), desc(inventoryStockMovement.id))
       .limit(limit);
@@ -939,6 +1214,7 @@ export const listInventoryMovements = async <TSchema extends Record<string, unkn
       direction: row.direction === null ? null : (row.direction as AdjustmentDirection),
       quantity: row.quantity,
       reason: row.reason,
+      openingId: row.openingId ?? null,
       createdAt: row.createdAt.getTime(),
     }));
   } catch (error) {

@@ -261,6 +261,7 @@ describe("inventory movement history API", () => {
         "direction",
         "id",
         "kind",
+        "openingId",
         "presentationId",
         "quantity",
         "reason",
@@ -404,6 +405,7 @@ describe("inventory movement history API", () => {
         direction: null,
         quantity: 7,
         reason: "compra",
+        openingId: null,
         createdAt: 2_000,
       },
     ]);

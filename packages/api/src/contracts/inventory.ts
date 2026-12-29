@@ -86,6 +86,7 @@ export const InventoryMovementHistoryEntrySchema = z
     direction: InventoryAdjustmentDirectionSchema.nullable(),
     quantity: InventoryQuantitySchema,
     reason: z.string().nullable(),
+    openingId: InventoryIdSchema.nullable(),
     createdAt: InventoryTimestampSchema,
   })
   .strict()
@@ -100,6 +101,31 @@ export const InventoryMovementHistoryResponseSchema = z.array(
 export type InventoryMovementHistoryResponse = z.infer<
   typeof InventoryMovementHistoryResponseSchema
 >;
+
+export const InventoryPackageOpeningResponseSchema = z
+  .object({
+    id: InventoryIdSchema,
+    sourcePresentationId: InventoryIdSchema,
+    targetPresentationId: InventoryIdSchema,
+    packagesOpened: InventoryQuantitySchema,
+    unitsAdded: InventoryQuantitySchema,
+    createdAt: InventoryTimestampSchema,
+  })
+  .strict()
+  .openapi("InventoryPackageOpeningResponse");
+
+export type InventoryPackageOpeningResponse = z.infer<
+  typeof InventoryPackageOpeningResponseSchema
+>;
+
+export const OpenInventoryPackageBodySchema = z
+  .object({
+    targetPresentationId: InventoryIdSchema,
+    quantity: InventoryQuantitySchema,
+  })
+  .openapi("InventoryOpenPackageRequest");
+
+export type OpenInventoryPackageBody = z.infer<typeof OpenInventoryPackageBodySchema>;
 
 export const ListInventoryQuerySchema = z.object({
   query: z
@@ -287,3 +313,27 @@ export const recordInventoryMovementRoute = {
 } satisfies RouteConfig;
 
 export type RecordInventoryMovementRoute = typeof recordInventoryMovementRoute;
+
+export const openInventoryPackageRoute = {
+  method: "post" as const,
+  path: "/api/inventory/presentations/{presentationId}/openings" as const,
+  tags: ["Inventory"],
+  security: [{ bearerAuth: [] }],
+  request: {
+    params: InventoryPresentationParamsSchema,
+    headers: InventoryIdempotencyHeadersSchema,
+    body: {
+      required: true,
+      ...jsonContent(OpenInventoryPackageBodySchema),
+    },
+  },
+  responses: {
+    201: {
+      description: "Package opening recorded",
+      ...jsonContent(InventoryPackageOpeningResponseSchema),
+    },
+    ...inventoryResponses,
+  },
+} satisfies RouteConfig;
+
+export type OpenInventoryPackageRoute = typeof openInventoryPackageRoute;

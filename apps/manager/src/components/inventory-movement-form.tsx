@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +10,7 @@ import {
   type InventoryMovementResponse,
   type RecordInventoryMovementBody,
 } from "@/lib/inventory-api";
+import { useInventoryIdempotency } from "@/lib/inventory-idempotency";
 import { API_BASE } from "@/lib/server-api";
 
 const INPUT_CLASS =
@@ -69,23 +70,29 @@ export function InventoryMovementForm({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [success, setSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const keyRef = useRef<string | null>(null);
-  const pendingRef = useRef<{ key: string; body: RecordInventoryMovementBody } | null>(null);
-  const attemptGenerationRef = useRef(0);
-  const inFlightRef = useRef(false);
+  const idempotency = useInventoryIdempotency<RecordInventoryMovementBody>();
+  const formRef = useRef<HTMLFormElement>(null);
+  const hashScrolledRef = useRef(false);
+
+  useEffect(() => {
+    if (hashScrolledRef.current) {
+      return;
+    }
+    hashScrolledRef.current = true;
+    if (window.location.hash !== "#movimiento") {
+      return;
+    }
+    formRef.current?.scrollIntoView({ block: "start" });
+  }, []);
 
   const fieldsLocked = submitting || uncertain || archivedConflict;
 
   function currentKey(): string {
-    if (keyRef.current === null) {
-      keyRef.current = crypto.randomUUID();
-    }
-    return keyRef.current;
+    return idempotency.currentKey();
   }
 
   function startNewIntent() {
-    keyRef.current = null;
-    pendingRef.current = null;
+    idempotency.startNewIntent();
     setUncertain(false);
     setStockCheck("idle");
     setConfirmDiscard(false);
@@ -102,17 +109,14 @@ export function InventoryMovementForm({
   }
 
   async function sendMovement(body: RecordInventoryMovementBody, key: string) {
-    attemptGenerationRef.current += 1;
-    inFlightRef.current = true;
+    idempotency.beginAttempt();
     setErrors({});
     setSubmitting(true);
     const result = await recordInventoryMovement(API_BASE ?? "", presentationId, body, key);
-    attemptGenerationRef.current += 1;
-    inFlightRef.current = false;
+    idempotency.endAttempt();
     setSubmitting(false);
     if (result.ok) {
-      keyRef.current = null;
-      pendingRef.current = null;
+      idempotency.settleSuccess();
       setUncertain(false);
       setArchivedConflict(false);
       setStockCheck("idle");
@@ -130,7 +134,7 @@ export function InventoryMovementForm({
       return;
     }
     if (result.failure.kind === "forbidden") {
-      pendingRef.current = null;
+      idempotency.clearPending();
       setUncertain(false);
       setErrors({ form: "No tenés permiso para registrar movimientos." });
       return;
@@ -140,13 +144,13 @@ export function InventoryMovementForm({
       return;
     }
     if (result.failure.kind === "invalid") {
-      pendingRef.current = null;
+      idempotency.clearPending();
       setUncertain(false);
       setErrors({ form: "Revisá los datos del movimiento." });
       return;
     }
     if (result.failure.kind === "conflict") {
-      pendingRef.current = null;
+      idempotency.clearPending();
       setUncertain(false);
       if (result.failure.message === "Catalog presentation is archived") {
         setArchivedConflict(true);
@@ -156,7 +160,7 @@ export function InventoryMovementForm({
         return;
       }
       if (result.failure.message === "Idempotency key already used with a different request") {
-        keyRef.current = null;
+        idempotency.clearKey();
       }
       setErrors({ form: conflictMessageFor(result.failure.message) });
       return;
@@ -168,11 +172,11 @@ export function InventoryMovementForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || inFlightRef.current || stockCheck === "checking") {
+    if (submitting || idempotency.isInFlight() || stockCheck === "checking") {
       return;
     }
     if (uncertain) {
-      const pending = pendingRef.current;
+      const pending = idempotency.pendingIntent();
       if (pending === null) {
         return;
       }
@@ -210,18 +214,18 @@ export function InventoryMovementForm({
       return;
     }
     const key = currentKey();
-    pendingRef.current = { key, body: validated.data };
+    idempotency.rememberPending(key, validated.data);
     await sendMovement(validated.data, key);
   }
 
   async function handleCheckStock() {
-    if (inFlightRef.current || submitting || stockCheck === "checking") {
+    if (idempotency.isInFlight() || submitting || stockCheck === "checking") {
       return;
     }
-    const checkGeneration = attemptGenerationRef.current;
+    const checkGeneration = idempotency.generation();
     setStockCheck("checking");
     const ok = await onCheckStock();
-    if (checkGeneration !== attemptGenerationRef.current || inFlightRef.current) {
+    if (checkGeneration !== idempotency.generation() || idempotency.isInFlight()) {
       setStockCheck("idle");
       return;
     }
@@ -230,9 +234,11 @@ export function InventoryMovementForm({
 
   return (
     <form
+      ref={formRef}
+      id="movimiento"
       aria-label="Registrar movimiento"
       noValidate
-      className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground"
+      className="scroll-mt-16 space-y-4 rounded-xl border bg-card p-4 text-card-foreground"
       onSubmit={handleSubmit}
     >
       <h2 className="font-semibold">Registrar movimiento</h2>

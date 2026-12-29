@@ -48,6 +48,9 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const UNCERTAIN_MOVEMENT_MESSAGE =
   "No pudimos confirmar si se registró el movimiento. Reintentá; la misma clave evita duplicados.";
 
+const UNCERTAIN_OPENING_MESSAGE =
+  "No pudimos confirmar si se registró la apertura. Reintentá; la misma clave evita duplicados.";
+
 function presentationProduct(
   presentationId: string,
   name: string,
@@ -125,6 +128,7 @@ function movement(
     direction?: MockMovement["direction"];
     reason?: string | null;
     actorId?: string | null;
+    openingId?: string | null;
   } = {},
 ): MockMovement {
   return {
@@ -135,8 +139,101 @@ function movement(
     quantity,
     reason: options.reason ?? null,
     actorId: options.actorId ?? "user-1",
+    openingId: options.openingId ?? null,
     createdAt,
   };
+}
+
+function productWithPresentations(
+  productId: string,
+  variantId: string,
+  name: string,
+  presentations: Array<{
+    id: string;
+    packagingType: "closed_packaging" | "loose_units";
+    unitsPerPresentation: number;
+    soldOnlyComplete?: boolean;
+    archivedAt?: number | null;
+  }>,
+  archived: { product?: number; variant?: number } = {},
+) {
+  return {
+    id: productId,
+    name,
+    variantAttributes: [],
+    archivedAt: archived.product ?? null,
+    createdAt: 1000,
+    updatedAt: 1000,
+    variants: [
+      {
+        id: variantId,
+        productId,
+        attributes: [],
+        archivedAt: archived.variant ?? null,
+        createdAt: 1100,
+        updatedAt: 1100,
+        presentations: presentations.map((presentation, index) => ({
+          id: presentation.id,
+          variantId,
+          packagingType: presentation.packagingType,
+          unitsPerPresentation: presentation.unitsPerPresentation,
+          soldOnlyComplete: presentation.soldOnlyComplete ?? false,
+          sellingPriceCentavos: null,
+          costCentavos: null,
+          archivedAt: presentation.archivedAt ?? null,
+          createdAt: 1200 + index,
+          updatedAt: 1200 + index,
+        })),
+      },
+    ],
+  };
+}
+
+function openingProduct(options: {
+  productId?: string;
+  variantId?: string;
+  name?: string;
+  sourceId?: string;
+  targetId?: string;
+  sourceUnits?: number;
+  sourceSoldOnlyComplete?: boolean;
+  sourcePackagingType?: "closed_packaging" | "loose_units";
+  sourceArchivedAt?: number | null;
+  targetArchivedAt?: number | null;
+  includeTarget?: boolean;
+  productArchivedAt?: number;
+  variantArchivedAt?: number;
+} = {}) {
+  const presentations: Array<{
+    id: string;
+    packagingType: "closed_packaging" | "loose_units";
+    unitsPerPresentation: number;
+    soldOnlyComplete?: boolean;
+    archivedAt?: number | null;
+  }> = [
+    {
+      id: options.sourceId ?? "presentation-source",
+      packagingType: options.sourcePackagingType ?? "closed_packaging",
+      unitsPerPresentation: options.sourceUnits ?? 100,
+      soldOnlyComplete: options.sourceSoldOnlyComplete ?? false,
+      archivedAt: options.sourceArchivedAt ?? null,
+    },
+  ];
+  if (options.includeTarget !== false) {
+    presentations.push({
+      id: options.targetId ?? "presentation-target",
+      packagingType: "loose_units",
+      unitsPerPresentation: 1,
+      archivedAt: options.targetArchivedAt ?? null,
+    });
+  }
+  return productWithPresentations(
+    options.productId ?? "product-opening",
+    options.variantId ?? "variant-opening",
+    options.name ?? "Globo abierto",
+    presentations,
+    { product: options.productArchivedAt, variant: options.variantArchivedAt },
+  );
 }
 
 function stockValue(page: Page, term: string) {
@@ -162,6 +259,13 @@ async function movementRequests(page: Page) {
   const log = await page.evaluate(() => window.__inventoryFetchLog ?? []);
   return log.filter(
     (entry) => entry.method === "POST" && entry.url.includes("/movements"),
+  );
+}
+
+async function openingRequests(page: Page) {
+  const log = await page.evaluate(() => window.__inventoryFetchLog ?? []);
+  return log.filter(
+    (entry) => entry.method === "POST" && entry.url.includes("/openings"),
   );
 }
 
@@ -238,7 +342,7 @@ test("lists presentations from the inventory endpoint without actions or cost", 
     useInnerText: true,
   });
   await expect(stockRow.getByRole("cell").nth(4)).toHaveText("Con disponible");
-  await expect(page.getByRole("link", { name: "Registrar movimiento" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Agregar stock/ })).toHaveCount(0);
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
   const requests = await inventoryListRequests(page);
   expect(requests).toHaveLength(1);
@@ -258,12 +362,97 @@ test("shows manage actions for administration on the inventory list without cost
 
   await page.goto("/inventario");
 
-  await expect(page.getByRole("link", { name: "Registrar movimiento" })).toHaveAttribute(
-    "href",
-    "/inventario/presentation-1",
-  );
+  await expect(
+    page.getByRole("link", { name: /Agregar stock a Globo metálico/ }),
+  ).toHaveAttribute("href", "/inventario/presentation-1#movimiento");
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
   expect(await catalogProductRequests(page)).toHaveLength(0);
+});
+
+test("shows the stock action at every width and opens the receipt form in view", async ({ page }) => {
+  await openInventoryApi(page, { profile: ADMIN });
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/inventario");
+    const action = page.getByRole("link", { name: /Agregar stock a Globo metálico/ });
+    await expect(action).toBeVisible();
+    await expect(action).toHaveAttribute("href", "/inventario/presentation-1#movimiento");
+    if (width === 390) {
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+    }
+
+    await action.click();
+    await expect(page).toHaveURL(/\/inventario\/presentation-1#movimiento$/);
+    await expect(page.getByRole("heading", { name: "Registrar movimiento" })).toBeVisible();
+    await expect(page.getByRole("form", { name: "Registrar movimiento" })).toBeInViewport();
+    await expect(page.getByLabel("Tipo de movimiento")).toHaveValue("receipt");
+  }
+});
+
+test("scrolls the delayed movement form into view from the list action hash", async ({ page }) => {
+  const stockGate = deferred();
+  await openInventoryApi(page, { profile: ADMIN, stockGates: [stockGate.promise] });
+  await page.setViewportSize({ width: 390, height: 360 });
+
+  await page.goto("/inventario");
+  await page.getByRole("link", { name: /Agregar stock a Globo metálico/ }).click();
+  await expect(page).toHaveURL(/\/inventario\/presentation-1#movimiento$/);
+  await expect(page.getByText("Cargando stock…")).toBeVisible();
+  stockGate.resolve();
+
+  const heading = page.getByRole("heading", { name: "Registrar movimiento" });
+  await expect(heading).toBeVisible();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(async () => (await heading.boundingBox())?.y ?? Number.POSITIVE_INFINITY)
+    .toBeLessThan(160);
+});
+
+test("scrolls a directly loaded movement hash into view once without rescrolling after submit", async ({
+  page,
+}) => {
+  const stockGate = deferred();
+  await openInventoryApi(page, { profile: ADMIN, stockGates: [stockGate.promise] });
+  await page.setViewportSize({ width: 390, height: 360 });
+
+  await page.goto("/inventario/presentation-1#movimiento");
+  await expect(page.getByText("Cargando stock…")).toBeVisible();
+  stockGate.resolve();
+
+  const heading = page.getByRole("heading", { name: "Registrar movimiento" });
+  await expect(heading).toBeVisible();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(async () => (await heading.boundingBox())?.y ?? Number.POSITIVE_INFINITY)
+    .toBeLessThan(160);
+
+  await page.getByLabel("Cantidad").fill("1");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await page
+    .getByRole("button", { name: "Registrar movimiento" })
+    .evaluate((button) => (button as HTMLButtonElement).click());
+  await expect(page.getByText("Movimiento registrado.")).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("does not scroll the movement form without the movement hash", async ({ page }) => {
+  const stockGate = deferred();
+  await openInventoryApi(page, { profile: ADMIN, stockGates: [stockGate.promise] });
+  await page.setViewportSize({ width: 390, height: 360 });
+
+  await page.goto("/inventario/presentation-1");
+  await expect(page.getByText("Cargando stock…")).toBeVisible();
+  stockGate.resolve();
+
+  const heading = page.getByRole("heading", { name: "Registrar movimiento" });
+  await expect(heading).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(heading).not.toBeInViewport();
 });
 
 test("hides cost and keeps stock information without costs:read", async ({ page }) => {
@@ -279,7 +468,7 @@ test("hides cost and keeps stock information without costs:read", async ({ page 
   await expectAvailable(page, "6");
   await expect(page.getByText(/Costo/i)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Registrar movimiento" })).toBeVisible();
-  expect(await catalogProductRequests(page)).toHaveLength(0);
+  expect(await catalogProductRequests(page)).toHaveLength(1);
   expect(await movementHistoryRequests(page)).toHaveLength(1);
 });
 
@@ -342,12 +531,50 @@ test("shows the inventory denial when only stock access is denied", async ({ pag
   await expect(page.getByText("Globo metálico")).toHaveCount(0);
 });
 
-test("shows the empty inventory state when there are no presentations", async ({ page }) => {
+test("explains the empty inventory state and links to product creation with catalog:manage", async ({ page }) => {
   await openInventoryApi(page, { profile: ADMIN, products: [] });
 
   await page.goto("/inventario");
 
   await expect(page.getByText("Todavía no hay presentaciones para consultar stock.")).toBeVisible();
+  await expect(
+    page.getByText("Primero debe existir un producto con al menos una presentación en el catálogo."),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Nuevo producto" })).toHaveAttribute(
+    "href",
+    "/catalogo/nuevo",
+  );
+  await expect(page.getByRole("link", { name: "Ir al catálogo" })).toHaveCount(0);
+});
+
+test("links an empty inventory to the catalog for readers without catalog:manage", async ({ page }) => {
+  await openInventoryApi(page, { profile: SALES, products: [] });
+
+  await page.goto("/inventario");
+
+  await expect(
+    page.getByText("Primero debe existir un producto con al menos una presentación en el catálogo."),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ir al catálogo" })).toHaveAttribute(
+    "href",
+    "/catalogo",
+  );
+  await expect(page.getByRole("link", { name: "Nuevo producto" })).toHaveCount(0);
+});
+
+test("hides catalog links in an empty inventory without catalog access", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: { roles: ["administration"], capabilities: ["stock:read"] },
+    products: [],
+  });
+
+  await page.goto("/inventario");
+
+  await expect(
+    page.getByText("Primero debe existir un producto con al menos una presentación en el catálogo."),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ir al catálogo" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Nuevo producto" })).toHaveCount(0);
 });
 
 test("searches inventory presentations, validates the query and shows filtered empty state", async ({ page }) => {
@@ -422,7 +649,7 @@ test("shows archived presentations marked only with Mostrar archivados", async (
     const row = page.getByRole("row").filter({ hasText: name });
     await expect(row).toBeVisible();
     await expect(row.getByText("Archivado", { exact: true }).filter({ visible: true })).toHaveCount(1);
-    await expect(row.getByRole("link", { name: "Registrar movimiento" })).toHaveCount(0);
+    await expect(row.getByRole("link", { name: /Agregar stock/ })).toHaveCount(0);
   }
   const requests = await inventoryListRequests(page);
   const archivedUrl = new URL(requests[requests.length - 1]?.url ?? "");
@@ -431,7 +658,7 @@ test("shows archived presentations marked only with Mostrar archivados", async (
 
   await page.getByRole("button", { name: "Limpiar" }).click();
   await expect(page.getByLabel("Mostrar archivados")).not.toBeChecked();
-  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Producto archivado" })).toHaveCount(0);
 });
 
@@ -1286,7 +1513,7 @@ test("inventory route shows no protected content while the guard is unresolved",
   gate.resolve();
   await navigation;
   await expect(page.getByRole("heading", { name: "Inventario" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico", exact: true })).toBeVisible();
 });
 
 test("hides archived records from the inventory overview using the default listing", async ({ page }) => {
@@ -1357,6 +1584,9 @@ test("keeps archived presentations readable with history and hides the movement 
     await expect(page.getByText("Archivado", { exact: true })).toBeVisible();
     await expect(stockValue(page, "Existencia")).toBeVisible();
     await expect(page.getByText(item.reason)).toBeVisible();
+    await expect(
+      page.getByText("Esta presentación está archivada y no admite movimientos de stock."),
+    ).toBeVisible();
     await expect(page.getByRole("heading", { name: "Registrar movimiento" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Registrar movimiento" })).toHaveCount(0);
   }
@@ -1385,6 +1615,387 @@ test("shows archived movement conflict copy without offering a retry", async ({ 
   await expect(page.getByLabel("Cantidad")).toBeDisabled();
   expect(api.movements).toHaveLength(0);
   expect(await movementRequests(page)).toHaveLength(1);
+});
+
+test("records a package opening and refreshes stock and history with its label", async ({ page }) => {
+  const api = await openInventoryApi(page, {
+    profile: ADMIN,
+    products: [openingProduct()],
+    stock: {
+      "presentation-source": { onHand: 2, reserved: 0 },
+      "presentation-target": { onHand: 0, reserved: 0 },
+    },
+  });
+
+  await page.goto("/inventario/presentation-source");
+  await expect(page.getByRole("heading", { name: "Globo abierto" })).toBeVisible();
+  await expectStock(page, "2", "0", "2");
+  await expect(page.getByRole("heading", { name: "Abrir paquetes" })).toBeVisible();
+  const target = page.getByLabel("Presentación de destino");
+  await expect(target).toHaveValue("presentation-target");
+  await page.getByLabel("Paquetes a abrir").fill("1");
+  await expect(page.getByText("1 paquete menos, 100 unidades sueltas más.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Abrir paquetes" }).click();
+
+  await expect(
+    page.getByRole("status").filter({ hasText: "Apertura registrada" }),
+  ).toContainText("1 paquete menos, 100 unidades sueltas más");
+  await expectStock(page, "1", "0", "1");
+  const historyItem = page.locator("ol li").filter({ hasText: "Apertura de empaque" });
+  await expect(historyItem).toHaveCount(1);
+  await expect(historyItem).toContainText("-1");
+  await expect(historyItem).not.toContainText("Motivo: Apertura de empaque");
+  const historyRequests = await movementHistoryRequests(page);
+  expect(historyRequests.length).toBeGreaterThanOrEqual(2);
+  const requests = await openingRequests(page);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.credentials).toBe("include");
+  expect(requests[0]?.body).toBe(
+    JSON.stringify({ targetPresentationId: "presentation-target", quantity: 1 }),
+  );
+  expect(requests[0]?.headers["idempotency-key"] ?? "").toMatch(UUID_PATTERN);
+  expect(api.movements).toHaveLength(2);
+  expect(api.movements[0]).toMatchObject({
+    presentationId: "presentation-source",
+    kind: "adjustment",
+    direction: "decrease",
+    quantity: 1,
+    reason: "Apertura de empaque",
+  });
+  expect(api.movements[1]).toMatchObject({
+    presentationId: "presentation-target",
+    kind: "adjustment",
+    direction: "increase",
+    quantity: 100,
+    reason: "Apertura de empaque",
+  });
+  expect(api.movements[0]?.openingId).toBeTruthy();
+  expect(api.movements[0]?.openingId).toBe(api.movements[1]?.openingId);
+});
+
+test("requires choosing between multiple loose unit targets", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: ADMIN,
+    products: [
+      productWithPresentations("product-multi", "variant-multi", "Globo múltiple", [
+        {
+          id: "presentation-source",
+          packagingType: "closed_packaging",
+          unitsPerPresentation: 100,
+        },
+        {
+          id: "presentation-loose-a",
+          packagingType: "loose_units",
+          unitsPerPresentation: 1,
+          soldOnlyComplete: false,
+        },
+        {
+          id: "presentation-loose-b",
+          packagingType: "loose_units",
+          unitsPerPresentation: 1,
+          soldOnlyComplete: true,
+        },
+      ]),
+    ],
+    stock: {
+      "presentation-source": { onHand: 2, reserved: 0 },
+      "presentation-loose-a": { onHand: 0, reserved: 0 },
+      "presentation-loose-b": { onHand: 0, reserved: 0 },
+    },
+  });
+
+  await page.goto("/inventario/presentation-source");
+  await expect(page.getByRole("heading", { name: "Abrir paquetes" })).toBeVisible();
+  const target = page.getByLabel("Presentación de destino");
+  await expect(target).toHaveValue("");
+  await expect(target.locator("option")).toHaveCount(3);
+  await expect(target.locator("option[value='']")).toHaveText("Elegí una presentación");
+  const labels = await target.locator("option").allTextContents();
+  expect(new Set(labels).size).toBe(3);
+
+  await page.getByLabel("Paquetes a abrir").fill("1");
+  await page.getByRole("button", { name: "Abrir paquetes" }).click();
+  await expect(page.getByText("Elegí la presentación de destino.")).toBeVisible();
+  expect(await openingRequests(page)).toHaveLength(0);
+
+  await target.selectOption("presentation-loose-b");
+  await expect(target).toHaveValue("presentation-loose-b");
+  await page.getByRole("button", { name: "Abrir paquetes" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Apertura registrada" }),
+  ).toBeVisible();
+  const requests = await openingRequests(page);
+  expect(requests).toHaveLength(1);
+  expect(JSON.parse(requests[0]?.body ?? "{}")).toEqual({
+    targetPresentationId: "presentation-loose-b",
+    quantity: 1,
+  });
+});
+
+test("shows package opening guidance when the variant has no loose unit target", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: ADMIN,
+    products: [
+      openingProduct({
+        productId: "product-guide",
+        variantId: "variant-guide",
+        name: "Globo cerrado",
+        sourceId: "presentation-guide",
+        includeTarget: false,
+      }),
+    ],
+    stock: { "presentation-guide": { onHand: 2, reserved: 0 } },
+  });
+
+  await page.goto("/inventario/presentation-guide");
+
+  await expect(page.getByRole("heading", { name: "Abrir paquetes" })).toBeVisible();
+  await expect(
+    page.getByText(
+      "Esta variante necesita una presentación de unidades sueltas de 1 unidad en el catálogo para abrir paquetes.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ver producto en el catálogo" })).toHaveAttribute(
+    "href",
+    "/catalogo/product-guide",
+  );
+  await expect(page.getByRole("button", { name: "Abrir paquetes" })).toHaveCount(0);
+});
+
+test("does not offer package opening for ineligible presentations", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: ADMIN,
+    products: [
+      openingProduct({
+        productId: "product-sold",
+        variantId: "variant-sold",
+        name: "Venta solo completa",
+        sourceId: "presentation-sold",
+        targetId: "presentation-sold-target",
+        sourceSoldOnlyComplete: true,
+      }),
+      openingProduct({
+        productId: "product-loose",
+        variantId: "variant-loose",
+        name: "Ya suelto",
+        sourceId: "presentation-loose",
+        sourcePackagingType: "loose_units",
+        includeTarget: false,
+      }),
+      openingProduct({
+        productId: "product-archived",
+        variantId: "variant-archived",
+        name: "Archivado",
+        sourceId: "presentation-archived",
+        targetId: "presentation-archived-target",
+        sourceArchivedAt: 1500,
+      }),
+    ],
+    stock: {
+      "presentation-sold": { onHand: 2, reserved: 0 },
+      "presentation-loose": { onHand: 2, reserved: 0 },
+      "presentation-archived": { onHand: 2, reserved: 0 },
+    },
+  });
+
+  for (const presentationId of [
+    "presentation-sold",
+    "presentation-loose",
+    "presentation-archived",
+  ]) {
+    await page.goto(`/inventario/${presentationId}`);
+    await expect(page.getByRole("term").filter({ hasText: "Disponible" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Abrir paquetes" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Abrir paquetes" })).toHaveCount(0);
+  }
+  expect(await openingRequests(page)).toHaveLength(0);
+});
+
+test("does not offer package opening without stock:manage", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: SALES,
+    products: [openingProduct()],
+    stock: { "presentation-source": { onHand: 2, reserved: 0 } },
+  });
+
+  await page.goto("/inventario/presentation-source");
+
+  await expect(page.getByRole("heading", { name: "Globo abierto" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Abrir paquetes" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Abrir paquetes" })).toHaveCount(0);
+  await expect(
+    page.getByText("Solo Administración puede registrar movimientos de stock."),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Registrar movimiento" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Registrar movimiento" })).toHaveCount(0);
+  expect(await openingRequests(page)).toHaveLength(0);
+});
+
+test("limits package opening by available stock and shows the insufficient stock conflict", async ({ page }) => {
+  const api = await openInventoryApi(page, {
+    profile: ADMIN,
+    products: [openingProduct()],
+    stock: {
+      "presentation-source": { onHand: 2, reserved: 0 },
+      "presentation-target": { onHand: 0, reserved: 0 },
+    },
+    failures: {
+      openingFailures: [
+        { status: 409, message: "Available stock cannot cover the package opening" },
+      ],
+    },
+  });
+
+  await page.goto("/inventario/presentation-source");
+  await expect(page.getByRole("heading", { name: "Abrir paquetes" })).toBeVisible();
+  await page.getByLabel("Paquetes a abrir").fill("3");
+  await page.getByRole("button", { name: "Abrir paquetes" }).click();
+
+  await expect(page.getByText("Solo hay 2 paquetes disponibles para abrir.")).toBeVisible();
+  expect(await openingRequests(page)).toHaveLength(0);
+
+  await page.getByLabel("Paquetes a abrir").fill("2");
+  await page.getByRole("button", { name: "Abrir paquetes" }).click();
+
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "El stock disponible no alcanza para abrir esa cantidad de paquetes." }),
+  ).toBeVisible();
+  await expectStock(page, "2", "0", "2");
+  expect(await openingRequests(page)).toHaveLength(1);
+  expect(api.movements).toHaveLength(0);
+});
+
+test("refreshes available stock after insufficient stock conflict and keeps the error", async ({ page }) => {
+  const api = await openInventoryApi(page, {
+    profile: ADMIN,
+    products: [openingProduct()],
+    stock: {
+      "presentation-source": { onHand: 2, reserved: 0 },
+      "presentation-target": { onHand: 0, reserved: 0 },
+    },
+    failures: {
+      openingFailures: [
+        {
+          status: 409,
+          message: "Available stock cannot cover the package opening",
+          stock: { "presentation-source": { onHand: 1, reserved: 0 } },
+        },
+      ],
+    },
+  });
+
+  await page.goto("/inventario/presentation-source");
+  await expectStock(page, "2", "0", "2");
+  await page.getByLabel("Paquetes a abrir").fill("2");
+  await page.getByRole("button", { name: "Abrir paquetes" }).click();
+
+  const conflict = page
+    .getByRole("alert")
+    .filter({ hasText: "El stock disponible no alcanza para abrir esa cantidad de paquetes." });
+  await expect(conflict).toBeVisible();
+  await expectStock(page, "1", "0", "1");
+  await expect(page.getByText("Disponible para abrir: 1 paquete.")).toBeVisible();
+  await expect(conflict).toBeVisible();
+  expect(api.movements).toHaveLength(0);
+});
+
+test("retries catalog load failure for package opening targets", async ({ page }) => {
+  const api = await openInventoryApi(page, {
+    profile: ADMIN,
+    products: [openingProduct()],
+    stock: {
+      "presentation-source": { onHand: 2, reserved: 0 },
+      "presentation-target": { onHand: 0, reserved: 0 },
+    },
+    failures: { catalogFailures: [503] },
+  });
+
+  await page.goto("/inventario/presentation-source");
+  await expect(page.getByRole("heading", { name: "Abrir paquetes" })).toBeVisible();
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "No se pudieron cargar las presentaciones de destino. Intentá nuevamente." });
+  await expect(alert).toBeVisible();
+  await alert.getByRole("button", { name: "Reintentar" }).click();
+
+  await expect(page.getByLabel("Presentación de destino")).toHaveValue(
+    "presentation-target",
+  );
+  expect(api.products).toHaveLength(1);
+});
+
+test("explains missing catalog permission for package opening", async ({ page }) => {
+  await openInventoryApi(page, {
+    profile: {
+      roles: ["administration"],
+      capabilities: ["stock:read", "stock:manage"],
+    },
+    products: [openingProduct()],
+    stock: { "presentation-source": { onHand: 2, reserved: 0 } },
+  });
+
+  await page.goto("/inventario/presentation-source");
+
+  await expect(page.getByRole("heading", { name: "Abrir paquetes" })).toBeVisible();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({
+        hasText:
+          "No tenés permiso para consultar el catálogo y elegir el destino de la apertura.",
+      }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Presentación de destino")).toHaveCount(0);
+  expect(await catalogProductRequests(page)).toHaveLength(0);
+});
+
+test("retries an uncertain package opening with the same idempotency key", async ({ page }) => {
+  const api = await openInventoryApi(page, {
+    profile: ADMIN,
+    products: [openingProduct()],
+    stock: {
+      "presentation-source": { onHand: 3, reserved: 0 },
+      "presentation-target": { onHand: 0, reserved: 0 },
+    },
+    failures: { openingFailures: [{ status: 503, apply: true }] },
+  });
+
+  await page.goto("/inventario/presentation-source");
+  await page.getByLabel("Paquetes a abrir").fill("1");
+  await page.getByRole("button", { name: "Abrir paquetes" }).click();
+
+  await expect(
+    page.getByRole("alert").filter({ hasText: UNCERTAIN_OPENING_MESSAGE }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Paquetes a abrir")).toBeDisabled();
+  await expect(page.getByLabel("Presentación de destino")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Reintentar apertura" })).toBeEnabled();
+  await page.getByRole("button", { name: "Reintentar apertura" }).click();
+
+  await expect(
+    page.getByRole("status").filter({ hasText: "Apertura registrada" }),
+  ).toBeVisible();
+  await expectStock(page, "2", "0", "2");
+  expect(api.movements).toHaveLength(2);
+  const requests = await openingRequests(page);
+  expect(requests).toHaveLength(2);
+  expect(requests[0]?.headers["idempotency-key"]).toBe(
+    requests[1]?.headers["idempotency-key"],
+  );
+  expect(requests[0]?.body).toBe(requests[1]?.body);
+
+  await page.getByLabel("Paquetes a abrir").fill("1");
+  await page.getByRole("button", { name: "Abrir paquetes" }).click();
+  await expectStock(page, "1", "0", "1");
+  const afterNewIntent = await openingRequests(page);
+  expect(afterNewIntent).toHaveLength(3);
+  expect(afterNewIntent[2]?.headers["idempotency-key"]).not.toBe(
+    afterNewIntent[0]?.headers["idempotency-key"],
+  );
+  expect(api.movements).toHaveLength(4);
 });
 
 function sizedProduct(
@@ -1433,7 +2044,7 @@ for (const [role, profile] of [
       await openInventoryApi(page, { profile, products: wideProducts(), stock: WIDE_STOCK });
 
       await page.goto("/inventario");
-      const link = page.getByRole("link", { name: LONG_NAME });
+      const link = page.getByRole("link", { name: LONG_NAME, exact: true });
       await expect(link).toBeVisible();
       const row = page.getByRole("row").filter({ has: link });
       const available = row.getByText("1124", { exact: true });
@@ -1463,9 +2074,14 @@ test("keeps only product and available columns in a narrow container", async ({ 
 
   await page.goto("/inventario");
 
-  await expect(page.getByRole("link", { name: "Globo metálico" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Globo metálico", exact: true })).toBeVisible();
   await expect(page.getByRole("columnheader")).toHaveText(["Producto", "Disponible"]);
   await expect(page.getByRole("row", { name: /Globo metálico/ }).getByRole("cell")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: /Agregar stock a Globo metálico/ })).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
 });
 
 test("names the unit of available stock in the list and the detail", async ({ page }) => {
@@ -1588,7 +2204,7 @@ test("keeps the filters when opening a movement from the list", async ({ page })
   await openInventoryApi(page, { profile: ADMIN, products: searchProducts() });
   await page.goto("/inventario?q=verde");
 
-  await page.getByRole("link", { name: "Registrar movimiento" }).click();
+  await page.getByRole("link", { name: /Agregar stock a Serpentina verde/ }).click();
   await expect(page.getByRole("heading", { name: "Serpentina verde" })).toBeVisible();
   await page
     .getByRole("navigation", { name: /breadcrumb|ruta/i })
