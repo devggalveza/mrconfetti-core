@@ -6,7 +6,18 @@ import { logger } from "hono/logger";
 import type { StaffLookup } from "./lib/staff-authorization";
 import {
   registerCatalogRoutes,
+  type CatalogCategoryArchiver,
+  type CatalogCategoryCreator,
+  type CatalogCategoryLister,
+  type CatalogCategoryReader,
+  type CatalogCategoryUnarchiver,
+  type CatalogCategoryUpdater,
   type CatalogLister,
+  type CatalogTagArchiver,
+  type CatalogTagCreator,
+  type CatalogTagLister,
+  type CatalogTagUnarchiver,
+  type CatalogTagUpdater,
   type CatalogPresentationArchiver,
   type CatalogPresentationCreator,
   type CatalogPresentationPriceUpdater,
@@ -97,6 +108,17 @@ export type CreateAppDependencies = {
   unarchiveVariant?: CatalogVariantUnarchiver;
   archivePresentation?: CatalogPresentationArchiver;
   unarchivePresentation?: CatalogPresentationUnarchiver;
+  listCategories?: CatalogCategoryLister;
+  getCategory?: CatalogCategoryReader;
+  createCategory?: CatalogCategoryCreator;
+  updateCategory?: CatalogCategoryUpdater;
+  archiveCategory?: CatalogCategoryArchiver;
+  unarchiveCategory?: CatalogCategoryUnarchiver;
+  listTags?: CatalogTagLister;
+  createTag?: CatalogTagCreator;
+  updateTag?: CatalogTagUpdater;
+  archiveTag?: CatalogTagArchiver;
+  unarchiveTag?: CatalogTagUnarchiver;
   getPresentationStock?: InventoryStockReader;
   listInventoryStock?: InventoryLister;
   listInventoryMovements?: InventoryMovementHistoryReader;
@@ -199,6 +221,17 @@ export function createApp({
   unarchiveVariant = unavailableCatalogOperation,
   archivePresentation = unavailableCatalogOperation,
   unarchivePresentation = unavailableCatalogOperation,
+  listCategories = unavailableCatalogOperation,
+  getCategory = unavailableCatalogOperation,
+  createCategory = unavailableCatalogOperation,
+  updateCategory = unavailableCatalogOperation,
+  archiveCategory = unavailableCatalogOperation,
+  unarchiveCategory = unavailableCatalogOperation,
+  listTags = unavailableCatalogOperation,
+  createTag = unavailableCatalogOperation,
+  updateTag = unavailableCatalogOperation,
+  archiveTag = unavailableCatalogOperation,
+  unarchiveTag = unavailableCatalogOperation,
   getPresentationStock = unavailableInventoryOperation,
   listInventoryStock = unavailableInventoryOperation,
   listInventoryMovements = unavailableInventoryOperation,
@@ -273,6 +306,17 @@ export function createApp({
     unarchiveVariant,
     archivePresentation,
     unarchivePresentation,
+    listCategories,
+    getCategory,
+    createCategory,
+    updateCategory,
+    archiveCategory,
+    unarchiveCategory,
+    listTags,
+    createTag,
+    updateTag,
+    archiveTag,
+    unarchiveTag,
   });
   registerInventoryRoutes(openApiApp, {
     getSession: auth.getSession,
