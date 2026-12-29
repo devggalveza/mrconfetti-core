@@ -725,7 +725,7 @@ test("creates, edits, moves, orders, archives and recovers categories", async ({
   await page.getByLabel("Nombre de la categoría").fill("Juguetes de fiesta");
   await page.getByLabel("Categoría padre").selectOption("");
   await page.getByLabel("Orden").fill("4");
-  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await page.getByRole("button", { name: "Actualizar" }).click();
   await expect(page).toHaveURL(/\/catalogo\/categorias$/);
   await expect(
     page.getByRole("link", { name: "Ver 0 productos de Juguetes de fiesta" }),
@@ -840,7 +840,7 @@ test("creates, renames, archives and recovers tags with conflict feedback", asyn
   await expect(
     page.getByRole("alert").filter({ hasText: "Ya existe un registro con ese nombre." }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("button", { name: "Atrás" }).click();
   await expect(page).toHaveURL(/\/catalogo\/etiquetas$/);
 
   await page.getByRole("link", { name: "Editar Boda" }).click();
@@ -849,7 +849,7 @@ test("creates, renames, archives and recovers tags with conflict feedback", asyn
     page.getByRole("heading", { level: 1, name: "Editar etiqueta" }),
   ).toBeVisible();
   await page.getByLabel("Nombre de la etiqueta").fill("Bodas");
-  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await page.getByRole("button", { name: "Actualizar" }).click();
   await expect(page).toHaveURL(/\/catalogo\/etiquetas$/);
   await expect(
     page.getByRole("link", { name: "Ver 1 producto con la etiqueta Bodas" }),

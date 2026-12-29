@@ -114,12 +114,21 @@ test("opens a saved product with full-width tabs, a centered general form and re
   await expect(status).toHaveValue("active");
   await expect(status.locator("option")).toHaveText(["Activo", "Archivado"]);
 
+  const back = form.getByRole("button", { name: "Atrás", exact: true });
+  const update = form.getByRole("button", { name: "Actualizar", exact: true });
+  await expect(back).toBeVisible();
+  const left = (await back.boundingBox())!;
+  const right = (await update.boundingBox())!;
+  expect(right.x - left.x - left.width).toBeCloseTo(8, 0);
+  expect(right.y).toBeCloseTo(left.y, 0);
   await name.fill("Globo premium");
-  await form.getByRole("button", { name: "Cancelar" }).click();
+  await form.getByRole("button", { name: "Atrás" }).click();
+  await expect(page).toHaveURL(/\/catalogo$/);
+  await page.goto("/catalogo/product-1");
   await expect(name).toHaveValue("Globo metálico");
 
   await name.fill("Globo premium");
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Globo premium" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
   expect(api.products[0]?.name).toBe("Globo premium");
@@ -148,7 +157,9 @@ test("requires saving a dirty name before changing status and confirms archive a
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(api.products[0]?.archivedAt ?? null).toBeNull();
 
-  await form.getByRole("button", { name: "Cancelar" }).click();
+  await form.getByRole("button", { name: "Atrás" }).click();
+  await expect(page).toHaveURL(/\/catalogo$/);
+  await page.goto("/catalogo/product-1");
   await expect(name).toHaveValue("Globo metálico");
 
   await status.selectOption("archived");
@@ -164,7 +175,7 @@ test("requires saving a dirty name before changing status and confirms archive a
   await expect(page.getByText("Este producto está archivado y es de solo lectura.")).toBeVisible();
   await expect(status).toHaveValue("archived");
   await expect(name).toBeDisabled();
-  await expect(form.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(form.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
   expect(api.products[0]?.archivedAt).not.toBeNull();
 
   await status.selectOption("active");
@@ -206,7 +217,7 @@ test("keeps temporary product images across tab switches without mutating the ca
 
   const panel = page.getByRole("tabpanel", { name: "Imágenes" });
   await expect(panel.getByText("Vista previa temporal: las imágenes no se guardan.")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
   await panel.locator('input[type="file"]').setInputFiles([
     imageFile("globo.png", "image/png"),
     imageFile("confeti.webp", "image/webp"),
@@ -331,7 +342,7 @@ test("keeps read-only access disabled on every detail tab without mutations", as
   const form = page.getByRole("form", { name: "Datos del producto" });
   await expect(form.getByLabel("Nombre del producto")).toBeDisabled();
   await expect(form.getByLabel("Estado")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
 
   await openDetailTab(page, "Variantes");
   await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);

@@ -6,8 +6,7 @@ export function CatalogCreateActions({
   continueDisabled = false,
   continueLabel = "Continuar",
   pendingLabel = "Guardando…",
-  onCancel,
-  onPrevious,
+  onBack,
   onContinue,
 }: {
   status: string;
@@ -15,45 +14,31 @@ export function CatalogCreateActions({
   continueDisabled?: boolean;
   continueLabel?: string;
   pendingLabel?: string;
-  onCancel: () => void;
-  onPrevious?: () => void;
+  onBack: () => void;
   onContinue: () => void;
 }) {
   return (
     <div
       data-slot="form-action-bar"
-      className="flex flex-wrap items-center justify-between gap-3"
+      className="flex flex-wrap items-center justify-end gap-2"
     >
       <Button
         type="button"
         variant="outline"
         className="min-h-11"
         disabled={submitting}
-        onClick={onCancel}
+        onClick={onBack}
       >
-        Cancelar
+        Atrás
       </Button>
-      <div className="ml-auto flex flex-wrap justify-end gap-2">
-        {onPrevious ? (
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            disabled={submitting}
-            onClick={onPrevious}
-          >
-            Anterior
-          </Button>
-        ) : null}
-        <Button
-          type="button"
-          className="min-h-11"
-          disabled={submitting || continueDisabled}
-          onClick={onContinue}
-        >
-          {submitting ? pendingLabel : continueLabel}
-        </Button>
-      </div>
+      <Button
+        type="button"
+        className="min-h-11"
+        disabled={submitting || continueDisabled}
+        onClick={onContinue}
+      >
+        {submitting ? pendingLabel : continueLabel}
+      </Button>
       <p className="sr-only">{status}</p>
     </div>
   );

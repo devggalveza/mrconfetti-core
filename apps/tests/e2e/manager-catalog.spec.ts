@@ -126,7 +126,7 @@ const ARCHIVE_TARGETS: Record<
     unarchiveUncertain:
       "No pudimos confirmar si el producto quedó desarchivado. Reintentá; la operación es segura de repetir.",
     archiveMarker: "Este producto está archivado y es de solo lectura.",
-    unarchiveMarker: "Guardar cambios",
+    unarchiveMarker: "Actualizar",
   },
   variant: {
     archiveButton: "Archivar variante",
@@ -640,7 +640,7 @@ test("edits product name, variant attributes and presentation packaging with abs
 
   const productForm = await openProductEditor(page);
   await productForm.getByLabel("Nombre del producto").fill("Globo premium");
-  await productForm.getByRole("button", { name: "Guardar cambios" }).click();
+  await productForm.getByRole("button", { name: "Actualizar" }).click();
   await expect(page.getByRole("heading", { name: "Globo premium" })).toBeVisible();
   expect(api.products[0]?.name).toBe("Globo premium");
 
@@ -709,22 +709,22 @@ test("validates product edit and retries the same body after ambiguous and inval
   await page.goto("/catalogo/product-1");
   const form = await openProductEditor(page);
   await form.getByLabel("Nombre del producto").fill("");
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
   await expect(form.getByText("Ingresá un nombre para el producto.")).toBeVisible();
 
   await form.getByLabel("Nombre del producto").fill("Globo nuevo");
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
   await expect(
     form.getByRole("alert").filter({ hasText: "No pudimos guardar el nombre del producto. Intentá nuevamente." }),
   ).toBeVisible();
   await expect(page.getByText(/No pudimos confirmar si se guardó/)).toHaveCount(0);
 
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
   await expect(
     form.getByRole("alert").filter({ hasText: "Revisá el nombre del producto." }),
   ).toBeVisible();
 
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
   await expect(page.getByRole("heading", { name: "Globo nuevo" })).toBeVisible();
   const bodies = (await api.fetchLog())
     .filter((entry) => entry.method === "PATCH" && entry.url.includes("/api/catalog/products/product-1"))
@@ -745,17 +745,17 @@ test("maps product edit denial and neutral conflict feedback then allows retry",
   await page.goto("/catalogo/product-1");
   const form = await openProductEditor(page);
   await form.getByLabel("Nombre del producto").fill("Globo nuevo");
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
   await expect(
     form.getByRole("alert").filter({ hasText: "No tenés permiso para editar productos." }),
   ).toBeVisible();
 
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
   await expect(
     form.getByRole("alert").filter({ hasText: "Otro cambio se guardó al mismo tiempo; intentá de nuevo." }),
   ).toBeVisible();
 
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
   await expect(page.getByRole("heading", { name: "Globo nuevo" })).toBeVisible();
 });
 
@@ -768,7 +768,7 @@ test("maps product edit 404 to the not found state", async ({ page }) => {
   await page.goto("/catalogo/product-1");
   const form = await openProductEditor(page);
   await form.getByLabel("Nombre del producto").fill("Globo nuevo");
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
   await expect(page.getByText("No encontramos el producto solicitado.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toHaveCount(0);
 });
@@ -782,7 +782,7 @@ test("redirects to login on a product edit 401", async ({ page }) => {
   await page.goto("/catalogo/product-1");
   const form = await openProductEditor(page);
   await form.getByLabel("Nombre del producto").fill("Globo nuevo");
-  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await form.getByRole("button", { name: "Actualizar" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
 });
@@ -1064,10 +1064,10 @@ test("locks catalog edit actions while the post-mutation reload is pending", asy
 
   const productForm = await openProductEditor(page);
   await productForm.getByLabel("Nombre del producto").fill("Globo premium");
-  await productForm.getByRole("button", { name: "Guardar cambios" }).click();
+  await productForm.getByRole("button", { name: "Actualizar" }).click();
   await expect(productForm.getByLabel("Nombre del producto")).toBeDisabled();
   await expect(productForm.getByLabel("Estado")).toBeDisabled();
-  await expect(productForm.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+  await expect(productForm.getByRole("button", { name: "Actualizar" })).toBeDisabled();
   await openDetailTab(page, "Variantes");
   await expect(page.getByRole("button", { name: "Editar variante" })).toBeDisabled();
   productGate.resolve();
@@ -1106,7 +1106,7 @@ test("views detail read-only for sales without sending or showing costs", async 
   await expect(page.getByRole("heading", { name: "Globo metálico" })).toBeVisible();
   await expect(page.getByLabel("Nombre del producto")).toBeDisabled();
   await expect(page.getByLabel("Estado")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Archivar producto" })).toHaveCount(0);
   await openDetailTab(page, "Variantes");
   await expect(page.getByRole("button", { name: "Editar variante" })).toHaveCount(0);
@@ -1452,7 +1452,7 @@ for (const target of ["product", "variant", "presentation"] as const) {
       await expect(page.getByLabel("Estado")).toHaveValue("archived");
       const form = page.getByRole("form", { name: "Datos del producto" });
       await expect(form.getByLabel("Nombre del producto")).toBeDisabled();
-      await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
       await openDetailTab(page, "Variantes");
       await expect(page.getByText("Variante archivada", { exact: true }).first()).toBeVisible();
       await expect(page.getByRole("button", { name: "Agregar variante" })).toHaveCount(0);
@@ -1677,13 +1677,15 @@ test("maps archived conflict copy across edit and price forms", async ({ page })
   await page.goto("/catalogo/product-1");
   const productForm = await openProductEditor(page);
   await productForm.getByLabel("Nombre del producto").fill("Globo nuevo");
-  await productForm.getByRole("button", { name: "Guardar cambios" }).click();
+  await productForm.getByRole("button", { name: "Actualizar" }).click();
   await expect(
     productForm
       .getByRole("alert")
       .filter({ hasText: "El producto está archivado y no se puede modificar." }),
   ).toBeVisible();
-  await productForm.getByRole("button", { name: "Cancelar" }).click();
+  await productForm.getByRole("button", { name: "Atrás" }).click();
+  await expect(page).toHaveURL(/\/catalogo$/);
+  await page.goto("/catalogo/product-1");
 
   const variantForm = await openVariantEditor(page);
   await variantForm.getByLabel("Color").fill("Azul");

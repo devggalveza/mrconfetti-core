@@ -147,7 +147,7 @@ test("creates and edits categories from dedicated page routes", async ({ page })
   await page.getByLabel("Nombre de la categoría").fill("Globos de látex premium");
   await page.getByLabel("Categoría padre").selectOption("");
   await page.getByLabel("Orden").fill("4");
-  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await page.getByRole("button", { name: "Actualizar" }).click();
 
   await expect(page).toHaveURL(/\/catalogo\/categorias$/);
   const editEntry = (await api.fetchLog()).find(
@@ -170,7 +170,7 @@ test("creates and edits categories from dedicated page routes", async ({ page })
   await expect(
     page.getByText("No podés cambiar la categoría padre mientras tenga subcategorías."),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("button", { name: "Atrás" }).click();
   await expect(page).toHaveURL(/\/catalogo\/categorias$/);
 });
 
@@ -192,7 +192,7 @@ test("validates category forms and handles missing and archived records", async 
   await page.goto("/catalogo/categorias/missing");
   await expect(page.getByRole("heading", { level: 1, name: "Editar categoría" })).toBeVisible();
   await expect(page.getByText("No encontramos la categoría solicitada.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
 
   await page.goto("/catalogo/categorias/cat-4");
   await expect(
@@ -201,8 +201,8 @@ test("validates category forms and handles missing and archived records", async 
   await expect(page.getByLabel("Nombre de la categoría")).toBeDisabled();
   await expect(page.getByLabel("Categoría padre")).toBeDisabled();
   await expect(page.getByLabel("Orden")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Atrás" }).click();
   await expect(page).toHaveURL(/\/catalogo\/categorias$/);
 });
 
@@ -251,7 +251,7 @@ test("creates and edits tags from dedicated page routes", async ({ page }) => {
   );
   await expect(page.getByLabel("Nombre de la etiqueta")).toHaveValue("Boda");
   await page.getByLabel("Nombre de la etiqueta").fill("Bodas");
-  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await page.getByRole("button", { name: "Actualizar" }).click();
 
   await expect(page).toHaveURL(/\/catalogo\/etiquetas$/);
   const editEntry = (await api.fetchLog()).find(
@@ -262,13 +262,13 @@ test("creates and edits tags from dedicated page routes", async ({ page }) => {
   await page.goto("/catalogo/etiquetas/missing");
   await expect(page.getByRole("heading", { level: 1, name: "Editar etiqueta" })).toBeVisible();
   await expect(page.getByText("No encontramos la etiqueta solicitada.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
 
   await page.goto("/catalogo/etiquetas/tag-3");
   await expect(page.getByText("Esta etiqueta está archivada y es de solo lectura.")).toBeVisible();
   await expect(page.getByLabel("Nombre de la etiqueta")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Atrás" }).click();
   await expect(page).toHaveURL(/\/catalogo\/etiquetas$/);
 });
 
@@ -289,7 +289,7 @@ test("preserves permissions and recovers from classification page errors", async
 
   await page.goto("/catalogo/categorias/cat-1");
   await expect(page.getByLabel("Nombre de la categoría")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actualizar" })).toHaveCount(0);
 
   await page.unrouteAll();
   await openPages(page, { profile: NO_CATALOG });
@@ -321,6 +321,39 @@ test("preserves permissions and recovers from classification page errors", async
   await page.goto("/catalogo/categorias/nueva");
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+});
+
+test("keeps classification actions flat and in the form flow", async ({ page }) => {
+  await openPages(page);
+  for (const path of ["categorias/nueva", "categorias/cat-1", "etiquetas/nueva", "etiquetas/tag-2"]) {
+    await page.goto(`/catalogo/${path}`);
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const back = page.getByRole("button", { name: "Atrás" });
+      await expect(back).toBeVisible();
+      const primary = page.getByRole("button", { name: /^(Crear categoría|Crear etiqueta|Actualizar)$/ });
+      await expect(primary).toBeVisible();
+      const left = (await back.boundingBox())!;
+      const right = (await primary.boundingBox())!;
+      expect(right.x - left.x - left.width).toBeCloseTo(8, 0);
+      expect(right.y).toBeCloseTo(left.y, 0);
+      const framed = await back.evaluate((button) => {
+        for (let el = button.parentElement; el && el.tagName !== "FORM"; el = el.parentElement) {
+          const style = getComputedStyle(el);
+          if (
+            style.borderTopWidth !== "0px" ||
+            style.boxShadow !== "none" ||
+            style.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+            ["sticky", "fixed"].includes(style.position)
+          ) {
+            return el.className;
+          }
+        }
+        return null;
+      });
+      expect(framed, `${path} at ${width}px`).toBeNull();
+    }
+  }
 });
 
 test("keeps classification form breadcrumbs contained on mobile", async ({ page }) => {

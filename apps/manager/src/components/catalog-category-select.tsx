@@ -1,19 +1,5 @@
-import { useState } from "react";
-import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/field";
+import { SearchSelect } from "@/components/ui/search-select";
 import type { CatalogCategory, CatalogCategoryRef } from "@/lib/catalog-contracts";
-import { cn } from "@/lib/utils";
-
-function normalizeSearchText(value: string): string {
-  return value
-    .trim()
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase();
-}
-
-function searchWords(query: string): string[] {
-  return normalizeSearchText(query).split(/\s+/).filter(Boolean);
-}
 
 function compareCategories(first: CatalogCategory, second: CatalogCategory): number {
   return (
@@ -90,9 +76,6 @@ export function CatalogCategorySelect({
   emptyLabel?: string;
   onChange: (value: string | null) => void;
 }) {
-  const [search, setSearch] = useState("");
-  const searchId = `${idPrefix}-search`;
-  const selectId = `${idPrefix}-select`;
   const labelById = new Map<string, Pick<CatalogCategory, "id" | "name" | "parentId">>();
   for (const category of categories) {
     labelById.set(category.id, {
@@ -123,72 +106,20 @@ export function CatalogCategorySelect({
       )
       .map(categoryOptionFromRef),
   ];
-  const ordered = orderCatalogCategories(options);
-  const words = searchWords(search);
-  const optionLabel = (category: CatalogCategory) => {
-    const labelText = catalogCategoryLabel(category, labelCategories);
-    return category.archivedAt === null ? labelText : `${labelText} (archivada)`;
-  };
-  const filtered =
-    words.length === 0
-      ? ordered
-      : ordered.filter((category) => {
-          const text = normalizeSearchText(
-            catalogCategoryLabel(category, labelCategories),
-          );
-          return words.every((word) => text.includes(word));
-        });
-  const selected =
-    value === null ? undefined : options.find((category) => category.id === value);
-  const listed =
-    selected !== undefined && !filtered.some((category) => category.id === selected.id)
-      ? [selected, ...filtered]
-      : filtered;
+  const choices = orderCatalogCategories(options).map((category) => {
+    const text = catalogCategoryLabel(category, labelCategories);
+    return { id: category.id, label: category.archivedAt === null ? text : `${text} (archivada)` };
+  });
 
   return (
-    <div className="space-y-2">
-      <label htmlFor={selectId} className={FIELD_LABEL_CLASS}>
-        {label}
-      </label>
-      <input
-        id={searchId}
-        type="search"
-        autoComplete="off"
-        aria-label={searchLabel}
-        placeholder={searchLabel}
-        value={search}
-        disabled={disabled}
-        onChange={(event) => setSearch(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-          }
-        }}
-        className={cn(FIELD_INPUT_CLASS, "h-9")}
-      />
-      <select
-        id={selectId}
-        name="categoryId"
-        value={value ?? ""}
-        disabled={disabled}
-        onChange={(event) => {
-          const next = event.target.value;
-          onChange(next.length > 0 ? next : null);
-        }}
-        className={cn(FIELD_INPUT_CLASS)}
-      >
-        <option value="">{emptyLabel}</option>
-        {listed.map((category) => (
-          <option key={category.id} value={category.id}>
-            {optionLabel(category)}
-          </option>
-        ))}
-      </select>
-      {search.trim().length > 0 && filtered.length === 0 ? (
-        <p role="status" className="text-xs text-muted-foreground">
-          No encontramos categorías con esa búsqueda.
-        </p>
-      ) : null}
-    </div>
+    <SearchSelect
+      id={`${idPrefix}-select`}
+      label={label}
+      placeholder={searchLabel}
+      options={[{ id: "", label: emptyLabel }, ...choices]}
+      value={choices.find((option) => option.id === value) ?? null}
+      disabled={disabled}
+      onChange={onChange}
+    />
   );
 }
