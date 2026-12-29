@@ -68,6 +68,36 @@ export function categoryHasChildren(
   return categories.some((category) => category.parentId === categoryId);
 }
 
+export type ClassificationPage<T> = {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+};
+
+export function paginateClassification<T>(
+  items: readonly T[],
+  page: number,
+  pageSize: number,
+): ClassificationPage<T> {
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const clampedPage = Math.min(Math.max(1, Math.trunc(page)), totalPages);
+  const start = (clampedPage - 1) * pageSize;
+  return {
+    items: items.slice(start, start + pageSize),
+    page: clampedPage,
+    pageSize,
+    totalItems,
+    totalPages,
+    hasPrevious: clampedPage > 1,
+    hasNext: clampedPage < totalPages,
+  };
+}
+
 export function classificationConflictCopy(message: string | null): string {
   const normalized = (message ?? "").toLowerCase();
   if (normalized.includes("children")) {

@@ -1,28 +1,38 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Pencil, Plus, Tag } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { Plus, Tag } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  CLASSIFICATION_DEFAULT_SKELETON_ROWS,
+  CLASSIFICATION_FRAMED_LIST_CLASSES,
+  CLASSIFICATION_MINIMUM_LOADING_MS,
+  ClassificationListEmptyRow,
+  ClassificationListFilters,
+  ClassificationListLoadingStatus,
+  ClassificationListSkeleton,
+  useClassificationListState,
+} from "@/components/catalog-classification-list";
 import { ClassificationArchiveAction } from "@/components/catalog-classification-admin";
+import { CatalogListPagination } from "@/components/catalog-list-pagination";
 import {
   CatalogDenied,
   CatalogFormAlert,
   CatalogRetry,
 } from "@/components/catalog-states";
-import { TagFormModal } from "@/components/catalog-tag-admin-form";
 import { DataTable, DataTableCell, DataTableTitle, type DataTableColumn } from "@/components/data-table";
-import { ListFilters } from "@/components/list-filters";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
-import { ModalTrigger } from "@/components/ui/modal";
+import { buttonVariants } from "@/components/ui/button";
+import { useMinimumLoading } from "@/hooks/use-minimum-loading";
 import {
   ListClassificationQuerySchema,
   classificationQueryFailure,
   classificationTagsQueryOptions,
-  type CatalogTag,
 } from "@/lib/catalog-classification";
+import { paginateClassification } from "@/lib/catalog-classification-model";
 
-type TagFilters = { query: string; includeArchived: boolean };
+type ListPhase = "loading" | "denied" | "invalid" | "error" | "ready";
 
 function productsText(count: number): string {
   return `${count} ${count === 1 ? "producto" : "productos"}`;
@@ -34,13 +44,26 @@ export function CatalogTagAdmin() {
   const profile = useStaffProfile();
   const canRead = profile.capabilities.includes("catalog:read");
   const canManage = profile.capabilities.includes("catalog:manage");
-  const [queryInput, setQueryInput] = useState("");
-  const [includeArchivedInput, setIncludeArchivedInput] = useState(false);
-  const [filters, setFilters] = useState<TagFilters>({ query: "", includeArchived: false });
-  const [editor, setEditor] = useState<{ tag: CatalogTag | null } | null>(null);
+  const {
+    queryInput,
+    query,
+    includeArchived,
+    page,
+    pageSize,
+    pendingSearch,
+    hasActiveFilters,
+    setQueryInput,
+    setIncludeArchived,
+    clearFilters,
+    setPage,
+    setPageSize,
+  } = useClassificationListState();
+  const [displayedRows, setDisplayedRows] = useState(CLASSIFICATION_DEFAULT_SKELETON_ROWS);
+  const [lastHasPrevious, setLastHasPrevious] = useState(false);
+  const [lastHasNext, setLastHasNext] = useState(false);
   const parsedQuery = ListClassificationQuerySchema.safeParse({
-    query: filters.query.length > 0 ? filters.query : undefined,
-    includeArchived: filters.includeArchived ? "true" : undefined,
+    query: query.length > 0 ? query : undefined,
+    includeArchived: includeArchived ? "true" : undefined,
   });
   const queryFilters = parsedQuery.success
     ? {
@@ -61,88 +84,237 @@ export function CatalogTagAdmin() {
     }
   }, [isUnauthenticated, navigate]);
 
-  const loading = isUnauthenticated || (canRead && parsedQuery.success && tagsQuery.isLoading);
-  const denied = !canRead || failure?.kind === "forbidden";
-  const invalid = !parsedQuery.success || failure?.kind === "invalid";
-  const errored =
-    failure !== null &&
-    failure.kind !== "unauthenticated" &&
-    failure.kind !== "forbidden" &&
-    failure.kind !== "invalid";
-  const ready = !loading && !denied && !invalid && !errored && tagsQuery.data !== undefined;
+  const baseLoading =
+    isUnauthenticated ||
+    (canRead &&
+      (pendingSearch ||
+        (parsedQuery.success &&
+          (tagsQuery.isFetching ||
+            (tagsQuery.data === undefined && failure === null)))));
+  const tableLoading = useMinimumLoading(baseLoading, CLASSIFICATION_MINIMUM_LOADING_MS);
+  const resolvedPhase: ListPhase = !parsedQuery.success
+    ? "invalid"
+    : !canRead
+      ? "denied"
+      : isUnauthenticated
+        ? "loading"
+        : failure?.kind === "forbidden"
+          ? "denied"
+          : failure?.kind === "invalid"
+            ? "invalid"
+            : failure !== null
+              ? "error"
+              : tagsQuery.data !== undefined
+                ? "ready"
+                : "loading";
+  const loading = tableLoading || resolvedPhase === "loading";
+  const ready = !loading && resolvedPhase === "ready";
   const tags = tagsQuery.data ?? [];
-  const filtered = filters.query.length > 0 || filters.includeArchived;
+  const pagination = paginateClassification(tags, page, pageSize);
+  const pageTags = pagination.items;
+  const displayPage = loading ? page : pagination.page;
+  const visualHasPrevious = loading ? lastHasPrevious : pagination.hasPrevious;
+  const visualHasNext = loading ? lastHasNext : pagination.hasNext;
+  const filtered = query.length > 0 || includeArchived;
   const columns: DataTableColumn[] = [
     { label: "Etiqueta", className: "w-1/2" },
-    { label: "Productos", align: "end", className: "w-28" },
-    { label: "Estado", className: "w-28 text-center" },
+    { label: "Productos", className: `text-center ${canManage ? "w-[13%]" : "w-[25%]"}` },
+    { label: "Estado", className: `text-center ${canManage ? "w-[13%]" : "w-[25%]"}` },
     ...(canManage ? [{ label: "Acciones", align: "end" as const, className: "w-32" }] : []),
   ];
 
-  function handleFilterSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFilters({ query: queryInput.trim(), includeArchived: includeArchivedInput });
+  useEffect(() => {
+    if (loading || resolvedPhase !== "ready") {
+      return;
+    }
+    setDisplayedRows(Math.max(1, pageTags.length));
+    setLastHasPrevious(pagination.hasPrevious);
+    setLastHasNext(pagination.hasNext);
+  }, [
+    loading,
+    resolvedPhase,
+    pageTags.length,
+    pagination.hasPrevious,
+    pagination.hasNext,
+  ]);
+
+  useEffect(() => {
+    if (loading || resolvedPhase !== "ready") {
+      return;
+    }
+    if (page !== pagination.page) {
+      setPage(pagination.page);
+    }
+  }, [loading, resolvedPhase, page, pagination.page, setPage]);
+
+  function handlePreviousPage() {
+    if (loading || pagination.page <= 1) {
+      return;
+    }
+    setPage(pagination.page - 1);
   }
 
-  function handleFilterClear() {
-    setQueryInput("");
-    setIncludeArchivedInput(false);
-    setFilters({ query: "", includeArchived: false });
+  function handleNextPage() {
+    if (loading || !pagination.hasNext) {
+      return;
+    }
+    setPage(pagination.page + 1);
   }
 
   return (
-    <section aria-labelledby="tags-title" className="space-y-6">
+    <section aria-labelledby="tags-title" className="space-y-10">
       <PageHeader
         title="Etiquetas"
         titleId="tags-title"
-        description="Gestioná las etiquetas que agrupan productos del catálogo."
+        description="Gestioná las etiquetas del catálogo."
         breadcrumb={[
           { label: "Inicio", to: "/" },
           { label: "Catálogo", to: "/catalogo" },
           { label: "Etiquetas" },
         ]}
-        actions={
-          canManage ? (
-            <ModalTrigger
-              label="Nueva etiqueta"
-              icon={Plus}
-              variant="default"
-              size="default"
-              onClick={() => setEditor({ tag: null })}
-            />
-          ) : undefined
-        }
       />
 
       <div className="space-y-4">
-        <ListFilters
+        <ClassificationListFilters
           idPrefix="tag"
           label="Filtrar etiquetas"
           searchLabel="Buscar etiquetas"
-          archivedLabel="Incluir archivadas"
+          archivedLabel="Mostrar archivadas"
           query={queryInput}
-          includeArchived={includeArchivedInput}
+          includeArchived={includeArchived}
+          hasActiveFilters={hasActiveFilters}
           onQueryChange={setQueryInput}
-          onIncludeArchivedChange={setIncludeArchivedInput}
-          onSubmit={handleFilterSubmit}
-          onClear={handleFilterClear}
+          onIncludeArchivedChange={setIncludeArchived}
+          onClearFilters={clearFilters}
+          action={
+            canManage ? (
+              <Link
+                to="/catalogo/etiquetas/nueva"
+                className={buttonVariants({ className: "min-h-11 w-full sm:w-auto" })}
+              >
+                <Plus aria-hidden="true" />
+                Nueva etiqueta
+              </Link>
+            ) : undefined
+          }
         />
 
-        {loading ? (
-          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-            Cargando etiquetas…
-          </p>
+        {loading ? <ClassificationListLoadingStatus label="Cargando etiquetas" /> : null}
+
+        {loading || ready ? (
+          <div className={CLASSIFICATION_FRAMED_LIST_CLASSES}>
+            <DataTable
+              variant="framed"
+              label="Etiquetas del catálogo"
+              className="min-w-xl table-fixed"
+              columns={columns}
+              footer={
+                <CatalogListPagination
+                  page={displayPage}
+                  hasPrevious={visualHasPrevious}
+                  hasNext={visualHasNext}
+                  pageSize={pageSize}
+                  onPrevious={handlePreviousPage}
+                  onNext={handleNextPage}
+                  onPageSizeChange={setPageSize}
+                  navLabel="Paginación de etiquetas"
+                  pageSizeLabel="Etiquetas por página"
+                  pageSizeId="tags-page-size"
+                />
+              }
+            >
+              {loading ? (
+                <ClassificationListSkeleton
+                  rows={displayedRows}
+                  columns={columns.length}
+                  hasActions={canManage}
+                />
+              ) : pageTags.length === 0 ? (
+                <ClassificationListEmptyRow
+                  colSpan={columns.length}
+                  message={
+                    filtered
+                      ? "No encontramos etiquetas con esos criterios."
+                      : "Todavía no hay etiquetas en el catálogo."
+                  }
+                />
+              ) : (
+                pageTags.map((tag) => {
+                  const archived = tag.archivedAt !== null;
+                  return (
+                    <tr
+                      key={tag.id}
+                      className="transition-colors hover:bg-muted/50 motion-reduce:transition-none"
+                    >
+                      <DataTableTitle icon={<Tag />}>
+                        {canManage && !archived ? (
+                          <Link
+                            to="/catalogo/etiquetas/$tagId"
+                            params={{ tagId: tag.id }}
+                            className="block min-w-0 break-words underline-offset-4 hover:underline"
+                          >
+                            {tag.name}
+                          </Link>
+                        ) : (
+                          <span className="min-w-0 break-words">{tag.name}</span>
+                        )}
+                      </DataTableTitle>
+                      <DataTableCell className="text-center">
+                        <Link
+                          to="/catalogo"
+                          search={{ tagId: tag.id }}
+                          aria-label={`Ver ${productsText(tag.productCount)} con la etiqueta ${tag.name}`}
+                          className="tabular-nums underline-offset-4 hover:underline"
+                        >
+                          {tag.productCount}
+                        </Link>
+                      </DataTableCell>
+                      <DataTableCell className="text-center">
+                        {archived ? (
+                          <StatusBadge tone="neutral">Archivada</StatusBadge>
+                        ) : (
+                          <StatusBadge tone="success">Activa</StatusBadge>
+                        )}
+                      </DataTableCell>
+                      {canManage ? (
+                        <DataTableCell align="end">
+                          <div className="flex items-center justify-end gap-1">
+                            {archived ? null : (
+                              <Link
+                                to="/catalogo/etiquetas/$tagId"
+                                params={{ tagId: tag.id }}
+                                aria-label={`Editar ${tag.name}`}
+                                className={buttonVariants({ variant: "outline", size: "sm" })}
+                              >
+                                Editar
+                              </Link>
+                            )}
+                            <ClassificationArchiveAction
+                              target="tag"
+                              id={tag.id}
+                              name={tag.name}
+                              archived={archived}
+                            />
+                          </div>
+                        </DataTableCell>
+                      ) : null}
+                    </tr>
+                  );
+                })
+              )}
+            </DataTable>
+          </div>
         ) : null}
 
-        {!loading && denied ? (
+        {!loading && resolvedPhase === "denied" ? (
           <CatalogDenied message="No tenés permiso para consultar las etiquetas." />
         ) : null}
 
-        {!loading && !denied && invalid ? (
+        {!loading && resolvedPhase === "invalid" ? (
           <CatalogFormAlert message="El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." />
         ) : null}
 
-        {!loading && !denied && !invalid && errored ? (
+        {!loading && resolvedPhase === "error" ? (
           <CatalogRetry
             message="No pudimos cargar las etiquetas. Intentá nuevamente."
             onRetry={() => {
@@ -150,76 +322,7 @@ export function CatalogTagAdmin() {
             }}
           />
         ) : null}
-
-        {ready && tags.length === 0 ? (
-          <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-            {filtered
-              ? "No encontramos etiquetas con esos criterios."
-              : "Todavía no hay etiquetas en el catálogo."}
-          </p>
-        ) : null}
-
-        {ready && tags.length > 0 ? (
-          <DataTable variant="framed" label="Etiquetas del catálogo" className="min-w-xl" columns={columns}>
-            {tags.map((tag) => {
-              const archived = tag.archivedAt !== null;
-              return (
-                <tr
-                  key={tag.id}
-                  className="transition-colors hover:bg-muted/50 motion-reduce:transition-none"
-                >
-                  <DataTableTitle icon={<Tag />}>{tag.name}</DataTableTitle>
-                  <DataTableCell align="end">
-                    <Link
-                      to="/catalogo"
-                      search={{ tagId: tag.id }}
-                      aria-label={`Ver ${productsText(tag.productCount)} con la etiqueta ${tag.name}`}
-                      className="tabular-nums underline-offset-4 hover:underline"
-                    >
-                      {tag.productCount}
-                    </Link>
-                  </DataTableCell>
-                  <DataTableCell className="text-center">
-                    {archived ? (
-                      <StatusBadge tone="neutral">Archivada</StatusBadge>
-                    ) : (
-                      <StatusBadge tone="success">Activa</StatusBadge>
-                    )}
-                  </DataTableCell>
-                  {canManage ? (
-                    <DataTableCell align="end">
-                      <div className="flex items-center justify-end gap-1">
-                        {archived ? null : (
-                          <ModalTrigger
-                            label={`Editar ${tag.name}`}
-                            icon={Pencil}
-                            iconOnly
-                            onClick={() => setEditor({ tag })}
-                          />
-                        )}
-                        <ClassificationArchiveAction
-                          target="tag"
-                          id={tag.id}
-                          name={tag.name}
-                          archived={archived}
-                        />
-                      </div>
-                    </DataTableCell>
-                  ) : null}
-                </tr>
-              );
-            })}
-          </DataTable>
-        ) : null}
       </div>
-
-      {editor ? (
-        <TagFormModal
-          key={editor.tag?.id ?? "new"}
-          tag={editor.tag}
-          onClose={() => setEditor(null)}
-        />
-      ) : null}
     </section>
   );
 }

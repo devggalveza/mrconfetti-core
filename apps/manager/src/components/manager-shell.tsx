@@ -106,6 +106,7 @@ function SidebarContent({
       <Link
         key={href}
         to={href}
+        activeOptions={{ exact: true }}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         className={cn(LINK_CLASS, active ? ACTIVE_LINK_CLASS : IDLE_LINK_CLASS)}
