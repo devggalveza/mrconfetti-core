@@ -41,6 +41,8 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
   const profile = useStaffProfile();
   const canReadCosts = profile.capabilities.includes("costs:read");
   const canManage = profile.capabilities.includes("catalog:manage");
+  const canManageStock = profile.capabilities.includes("stock:manage");
+  const canReadStock = profile.capabilities.includes("stock:read");
   const [notFound, setNotFound] = useState(false);
   const [tab, setTab] = useState<CatalogProductTab>("general");
   const imagesStore = useCatalogFormStore<{ images: CatalogDraftImage[] }>(
@@ -225,6 +227,8 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
                         productArchived={readyProduct.archivedAt !== null}
                         canManage={canManage}
                         canReadCosts={canReadCosts}
+                        canManageStock={canManageStock}
+                        canReadStock={canReadStock}
                         disabled={detailLocked}
                         mode="variants"
                         onChanged={reloadProduct}
@@ -287,6 +291,8 @@ export function CatalogProductDetail({ productId }: { productId: string }) {
                         productArchived={readyProduct.archivedAt !== null}
                         canManage={canManage}
                         canReadCosts={canReadCosts}
+                        canManageStock={canManageStock}
+                        canReadStock={canReadStock}
                         disabled={detailLocked}
                         mode="presentations"
                         onChanged={reloadProduct}
