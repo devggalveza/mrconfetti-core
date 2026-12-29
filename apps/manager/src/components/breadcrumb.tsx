@@ -22,6 +22,7 @@ export type BreadcrumbTarget =
 export type BreadcrumbEntry = {
   label: string;
   to?: BreadcrumbTarget;
+  hideOnMobile?: boolean;
 };
 
 const TARGET_ICONS: Record<BreadcrumbTarget, LucideIcon> = {
@@ -49,10 +50,23 @@ export function Breadcrumb({
           const target = isCurrent ? undefined : item.to;
           const Icon = item.to ? TARGET_ICONS[item.to] : null;
           const icon = Icon ? <Icon aria-hidden="true" className="size-4 shrink-0" /> : null;
+          const showMobileSeparator =
+            index > 0 &&
+            item.hideOnMobile !== true &&
+            items.slice(0, index).some((entry) => entry.hideOnMobile !== true);
           return (
             <Fragment key={`${item.label}-${index}`}>
-              {index > 0 ? <BreadcrumbSeparator /> : null}
-              <BreadcrumbItem className={isCurrent ? undefined : "shrink-0"}>
+              {index > 0 ? (
+                <BreadcrumbSeparator
+                  className={showMobileSeparator ? undefined : "hidden sm:block"}
+                />
+              ) : null}
+              <BreadcrumbItem
+                className={cn(
+                  isCurrent ? undefined : "shrink-0",
+                  item.hideOnMobile ? "hidden sm:flex" : undefined,
+                )}
+              >
                 {target ? (
                   <Link
                     to={target}

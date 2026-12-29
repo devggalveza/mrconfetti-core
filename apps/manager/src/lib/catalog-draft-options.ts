@@ -78,6 +78,8 @@ export type CatalogDraftVariantGenerationOptions = {
 export type CatalogDraftCreateProductBodyInput = {
   name: string;
   model: CatalogDraftOptionsModel;
+  categoryId?: string | null;
+  tagIds?: string[];
   maxVariants?: number;
 };
 
@@ -457,6 +459,12 @@ export function catalogDraftCreateProductBody(
         }
       : {}),
     ...(variantBodies.length > 0 ? { variants: variantBodies } : {}),
+    ...(input.categoryId !== undefined && input.categoryId !== null
+      ? { categoryId: input.categoryId }
+      : {}),
+    ...(input.tagIds !== undefined && input.tagIds.length > 0
+      ? { tagIds: input.tagIds }
+      : {}),
   };
   return { ok: true, body, generatedVariants: generation.variants };
 }

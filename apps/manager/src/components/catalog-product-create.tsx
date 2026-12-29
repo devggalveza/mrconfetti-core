@@ -1,6 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
+import { CatalogClassificationFields } from "@/components/catalog-classification-fields";
+import { catalogCategoryLabel } from "@/components/catalog-category-select";
 import { CatalogCreateActions } from "@/components/catalog-create-step-actions";
 import { useCatalogDraftStore } from "@/components/catalog-draft-store-context";
 import {
@@ -35,6 +37,7 @@ import {
   createCatalogProduct,
   type CreateCatalogProductBody,
 } from "@/lib/catalog-api";
+import { useClassification } from "@/lib/catalog-classification";
 import { catalogDraftSelectors } from "@/lib/catalog-draft-store";
 import {
   catalogDraftCreateProductBody,
@@ -89,6 +92,8 @@ export function CatalogProductCreate() {
   const canManage = profile.capabilities.includes("catalog:manage");
   const step = useCatalogDraftStore(catalogDraftSelectors.step);
   const name = useCatalogDraftStore(catalogDraftSelectors.name);
+  const categoryId = useCatalogDraftStore(catalogDraftSelectors.categoryId);
+  const tagIds = useCatalogDraftStore(catalogDraftSelectors.tagIds);
   const optionsModel = useCatalogDraftStore(catalogDraftSelectors.optionsModel);
   const images = useCatalogDraftStore(catalogDraftSelectors.images);
   const presentations = useCatalogDraftStore(catalogDraftSelectors.presentations);
@@ -96,6 +101,8 @@ export function CatalogProductCreate() {
   const uncertain = useCatalogDraftStore(catalogDraftSelectors.uncertain);
   const confirmingExtras = useCatalogDraftStore(catalogDraftSelectors.confirmingExtras);
   const setName = useCatalogDraftStore(catalogDraftSelectors.setName);
+  const setCategoryId = useCatalogDraftStore(catalogDraftSelectors.setCategoryId);
+  const setTagIds = useCatalogDraftStore(catalogDraftSelectors.setTagIds);
   const setStep = useCatalogDraftStore(catalogDraftSelectors.setStep);
   const goToStep = useCatalogDraftStore(catalogDraftSelectors.goToStep);
   const setErrors = useCatalogDraftStore(catalogDraftSelectors.setErrors);
@@ -110,6 +117,7 @@ export function CatalogProductCreate() {
   const submittingRef = useRef(false);
   const headerRef = useRef<HTMLDivElement>(null);
   const stepDescriptionId = `stepper-${step}-description`;
+  const classification = useClassification();
 
   const createProduct = useMutation({
     mutationKey: catalogMutationKeys.createProduct(),
@@ -238,6 +246,8 @@ export function CatalogProductCreate() {
     const bodyResult = catalogDraftCreateProductBody({
       name: parsedName.data.name,
       model: optionsModel,
+      categoryId,
+      tagIds,
     });
     if (!bodyResult.ok) {
       setStep(2);
@@ -285,6 +295,19 @@ export function CatalogProductCreate() {
       ? optionsModel.options.map((option) => ({ label: option.name }))
       : [{ label: "Variante" }];
   const targetLabels = new Map(presentationTargets.map((target) => [target.key, target.label]));
+  const selectedCategory =
+    categoryId === null
+      ? undefined
+      : classification.categories.find((category) => category.id === categoryId);
+  const selectedCategoryLabel =
+    categoryId === null
+      ? "Sin categoría"
+      : selectedCategory === undefined
+        ? "Categoría seleccionada"
+        : catalogCategoryLabel(selectedCategory, classification.categories);
+  const selectedTagNames = tagIds
+    .map((id) => classification.tags.find((tag) => tag.id === id)?.name)
+    .filter((tagName): tagName is string => tagName !== undefined);
   const extraKind =
     images.length > 0 && presentations.length > 0
       ? "imágenes ni presentaciones"
@@ -352,6 +375,17 @@ export function CatalogProductCreate() {
                         {errors.name}
                       </p>
                     ) : null}
+                  </div>
+                  <div className="border-t pt-6">
+                    <CatalogClassificationFields
+                      idPrefix="create-product"
+                      classification={classification}
+                      categoryId={categoryId}
+                      tagIds={tagIds}
+                      disabled={submitting}
+                      onCategoryChange={setCategoryId}
+                      onTagIdsChange={setTagIds}
+                    />
                   </div>
                 </form>
                 <CatalogCreateActions
@@ -446,6 +480,18 @@ export function CatalogProductCreate() {
                     <div className="space-y-1">
                       <p className="text-xs text-muted-foreground">Nombre del producto</p>
                       <p className="text-sm font-medium break-words">{name}</p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground">Categoría</p>
+                      <p className="text-sm font-medium break-words">{selectedCategoryLabel}</p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground">Etiquetas</p>
+                      <p className="text-sm font-medium break-words">
+                        {selectedTagNames.length > 0
+                          ? selectedTagNames.join(", ")
+                          : "Sin etiquetas"}
+                      </p>
                     </div>
                   </section>
 

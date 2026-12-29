@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import type { FormEvent } from "react";
 import { CatalogArchiveAction } from "@/components/catalog-archive-action";
+import { CatalogClassificationFields } from "@/components/catalog-classification-fields";
 import { CatalogFormAlert } from "@/components/catalog-states";
 import { Button } from "@/components/ui/button";
 import { FIELD_INPUT_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/field";
@@ -11,7 +12,9 @@ import {
   UpdateCatalogProductBodySchema,
   catalogConflictCopy,
   type CatalogProductResponse,
+  type UpdateCatalogProductBody,
 } from "@/lib/catalog-api";
+import { useClassification } from "@/lib/catalog-classification";
 import { catalogMutationFailure } from "@/lib/catalog-mutations";
 import { API_BASE } from "@/lib/server-api";
 import { cn } from "@/lib/utils";
@@ -24,10 +27,21 @@ type ProductGeneralErrors = {
 
 type ProductGeneralFields = {
   name: string;
+  categoryId: string | null;
+  tagIds: string[];
   errors: ProductGeneralErrors;
 };
 
-const STATUS_DIRTY_MESSAGE = "Guardá el nombre del producto antes de cambiar el estado.";
+const NAME_STATUS_DIRTY_MESSAGE = "Guardá el nombre del producto antes de cambiar el estado.";
+const STATUS_DIRTY_MESSAGE = "Guardá los cambios del producto antes de cambiar el estado.";
+
+function sameTagIds(first: readonly string[], second: readonly string[]): boolean {
+  if (first.length !== second.length) {
+    return false;
+  }
+  const expected = new Set(second);
+  return first.every((id) => expected.has(id));
+}
 
 function ProductStatusField({
   id,
@@ -98,16 +112,26 @@ export function CatalogProductGeneral({
 }) {
   const navigate = useNavigate();
   const archived = product.archivedAt !== null;
+  const classification = useClassification();
+  const currentCategoryId = product.category?.id ?? null;
+  const currentTagIds = (product.tags ?? []).map((tag) => tag.id);
   const form = useCatalogFormStore<ProductGeneralFields>(() => ({
     name: product.name,
+    categoryId: currentCategoryId,
+    tagIds: currentTagIds,
     errors: {},
   }));
   const name = useCatalogFormValue(form, (state) => state.name);
+  const categoryId = useCatalogFormValue(form, (state) => state.categoryId);
+  const tagIds = useCatalogFormValue(form, (state) => state.tagIds);
   const errors = useCatalogFormValue(form, (state) => state.errors);
   const updateProduct = useUpdateCatalogProduct();
   const submitting = updateProduct.isPending;
   const locked = submitting || disabled;
-  const dirty = name !== product.name;
+  const nameChanged = name !== product.name;
+  const categoryChanged = categoryId !== currentCategoryId;
+  const tagsChanged = !sameTagIds(tagIds, currentTagIds);
+  const dirty = nameChanged || categoryChanged || tagsChanged;
   const nameId = `edit-product-${product.id}-name`;
   const statusId = `edit-product-${product.id}-status`;
   const nameErrorId = `${nameId}-error`;
@@ -129,10 +153,30 @@ export function CatalogProductGeneral({
       });
       return;
     }
+    const body: UpdateCatalogProductBody = {};
+    if (nameChanged || (!categoryChanged && !tagsChanged)) {
+      body.name = parsed.data.name;
+    }
+    if (categoryChanged) {
+      body.categoryId = categoryId;
+    }
+    if (tagsChanged) {
+      body.tagIds = [...tagIds];
+    }
+    const parsedBody = UpdateCatalogProductBodySchema.safeParse(body);
+    if (!parsedBody.success) {
+      form.getState().setFields({ errors: { form: "Revisá los datos del producto." } });
+      return;
+    }
     form.getState().setFields({ errors: {} });
     try {
-      await updateProduct.mutateAsync({ productId: product.id, body: parsed.data });
-      form.getState().setFields({ name: parsed.data.name, errors: {} });
+      await updateProduct.mutateAsync({ productId: product.id, body: parsedBody.data });
+      form.getState().setFields({
+        name: parsedBody.data.name ?? name,
+        categoryId,
+        tagIds: [...tagIds],
+        errors: {},
+      });
       onChanged();
     } catch (error) {
       const failure = catalogMutationFailure(error);
@@ -163,7 +207,11 @@ export function CatalogProductGeneral({
   }
 
   function resetName() {
-    form.getState().reset({ name: product.name });
+    form.getState().reset({
+      name: product.name,
+      categoryId: currentCategoryId,
+      tagIds: currentTagIds,
+    });
   }
 
   function handleStatusChange(nextArchived: boolean, openConfirm: () => void) {
@@ -171,7 +219,9 @@ export function CatalogProductGeneral({
       return;
     }
     if (dirty) {
-      form.getState().setFields({ errors: { status: STATUS_DIRTY_MESSAGE } });
+      form.getState().setFields({
+        errors: { status: nameChanged ? NAME_STATUS_DIRTY_MESSAGE : STATUS_DIRTY_MESSAGE },
+      });
       return;
     }
     const current = form.getState().errors;
@@ -243,6 +293,23 @@ export function CatalogProductGeneral({
             onChange={() => {}}
           />
         )}
+      </div>
+      <div className="border-t pt-6">
+        <CatalogClassificationFields
+          idPrefix={`edit-product-${product.id}`}
+          classification={classification}
+          categoryId={categoryId}
+          tagIds={tagIds}
+          knownCategories={product.category ? [product.category] : []}
+          knownTags={product.tags ?? []}
+          disabled={locked || !editable}
+          onCategoryChange={(nextCategoryId) => {
+            form.getState().setFields({ categoryId: nextCategoryId, errors: {} });
+          }}
+          onTagIdsChange={(nextTagIds) => {
+            form.getState().setFields({ tagIds: nextTagIds, errors: {} });
+          }}
+        />
       </div>
       {editable ? (
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   addCatalogDraftOption,
   addCatalogDraftOptionValue,
+  catalogDraftCreateProductBody,
   createCatalogDraftOptions,
   generateCatalogDraftVariants,
   type CatalogDraftOptionsChange,
@@ -180,6 +181,39 @@ describe("catalog draft store", () => {
     });
     expect(invalid).toBe(false);
     expect(store.getState().errors).toEqual({ form: "Revisá las opciones del producto." });
+  });
+
+  it("keeps optional classification in draft state and create payloads", () => {
+    const store = createCatalogDraftStore();
+
+    expect(catalogDraftSelectors.categoryId(store.getState())).toBeNull();
+    expect(catalogDraftSelectors.tagIds(store.getState())).toEqual([]);
+
+    store.getState().setCategoryId("cat-1");
+    store.getState().setTagIds(["tag-1", "tag-2"]);
+
+    expect(catalogDraftSelectors.categoryId(store.getState())).toBe("cat-1");
+    expect(catalogDraftSelectors.tagIds(store.getState())).toEqual(["tag-1", "tag-2"]);
+
+    const result = catalogDraftCreateProductBody({
+      name: "Globo",
+      model: store.getState().optionsModel,
+      categoryId: store.getState().categoryId,
+      tagIds: store.getState().tagIds,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error("Expected draft payload");
+    }
+    expect(result.body).toEqual({
+      name: "Globo",
+      categoryId: "cat-1",
+      tagIds: ["tag-1", "tag-2"],
+    });
+
+    store.getState().reset();
+    expect(catalogDraftSelectors.categoryId(store.getState())).toBeNull();
+    expect(catalogDraftSelectors.tagIds(store.getState())).toEqual([]);
   });
 
   it("clears only the matching error state while editing the draft", () => {

@@ -14,6 +14,9 @@ export function CatalogListPagination({
   onPrevious,
   onNext,
   onPageSizeChange,
+  navLabel = "Paginación del catálogo",
+  pageSizeLabel = "Productos por página",
+  pageSizeId = "catalog-page-size",
 }: {
   page: number;
   hasPrevious: boolean;
@@ -22,10 +25,13 @@ export function CatalogListPagination({
   onPrevious: () => void;
   onNext: () => void;
   onPageSizeChange: (value: CatalogPageSize) => void;
+  navLabel?: string;
+  pageSizeLabel?: string;
+  pageSizeId?: string;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <nav aria-label="Paginación del catálogo" className="flex items-center gap-2">
+      <nav aria-label={navLabel} className="flex items-center gap-2">
         <Button
           type="button"
           variant="outline"
@@ -51,11 +57,11 @@ export function CatalogListPagination({
         </Button>
       </nav>
       <div className="flex items-center gap-2">
-        <label htmlFor="catalog-page-size" className="text-sm text-muted-foreground">
-          Productos por página
+        <label htmlFor={pageSizeId} className="text-sm text-muted-foreground">
+          {pageSizeLabel}
         </label>
         <select
-          id="catalog-page-size"
+          id={pageSizeId}
           name="pageSize"
           value={String(pageSize)}
           onChange={(event) => {

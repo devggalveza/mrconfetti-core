@@ -21,8 +21,23 @@ import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { useMinimumLoading } from "@/hooks/use-minimum-loading";
-import { ListCatalogQuerySchema } from "@/lib/catalog-contracts";
+import { ListCatalogQuerySchema, type CatalogCategoryRef } from "@/lib/catalog-contracts";
 import { catalogListQueryOptions, catalogQueryFailure } from "@/lib/catalog-queries";
+
+export type CatalogSearch = {
+  categoryId?: string;
+  tagId?: string;
+  uncategorized?: true;
+};
+
+function productCategoryLabel(category: CatalogCategoryRef | null): string {
+  if (category === null) {
+    return "Sin categoría";
+  }
+  return category.parent === null
+    ? category.name
+    : `${category.parent.name} / ${category.name}`;
+}
 
 const SEARCH_DEBOUNCE_MS = 300;
 const MINIMUM_LOADING_MS = 400;
@@ -32,10 +47,13 @@ const FRAMED_LIST_CLASSES =
 
 type ListPhase = "loading" | "denied" | "invalid" | "error" | "ready";
 
-export function CatalogProductList() {
+export function CatalogProductList({ search }: { search: CatalogSearch }) {
   const navigate = useNavigate();
   const profile = useStaffProfile();
   const canManage = profile.capabilities.includes("catalog:manage");
+  const categoryId = search.categoryId;
+  const tagId = search.tagId;
+  const uncategorized = search.uncategorized === true;
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -64,6 +82,9 @@ export function CatalogProductList() {
   const parsedQuery = ListCatalogQuerySchema.safeParse({
     query: query.length > 0 ? query : undefined,
     includeArchived: includeArchived ? "true" : undefined,
+    categoryId: categoryId ?? undefined,
+    tagId: tagId ?? undefined,
+    uncategorized: uncategorized ? "true" : undefined,
     limit: pageSize + 1,
     after: currentCursor,
   });
@@ -121,6 +142,56 @@ export function CatalogProductList() {
     setCursors([undefined]);
   }
 
+  function navigateClassificationSearch(
+    next: {
+      categoryId?: string;
+      tagId?: string;
+      uncategorized?: boolean;
+    },
+    nextQuery: string = queryInput.trim(),
+  ) {
+    setQuery(nextQuery);
+    setCursors([undefined]);
+    void navigate({
+      to: "/catalogo",
+      search: {
+        categoryId: next.categoryId,
+        tagId: next.tagId,
+        uncategorized: next.uncategorized === true ? true : undefined,
+      },
+    });
+  }
+
+  function handleCategoryChange(nextCategoryId: string | undefined) {
+    navigateClassificationSearch({
+      categoryId: nextCategoryId,
+      tagId,
+      uncategorized: false,
+    });
+  }
+
+  function handleTagChange(nextTagId: string | undefined) {
+    navigateClassificationSearch({
+      categoryId,
+      tagId: nextTagId,
+      uncategorized,
+    });
+  }
+
+  function handleUncategorizedChange(checked: boolean) {
+    navigateClassificationSearch({
+      categoryId: checked ? undefined : categoryId,
+      tagId,
+      uncategorized: checked,
+    });
+  }
+
+  function handleClearFilters() {
+    setQueryInput("");
+    setIncludeArchived(false);
+    navigateClassificationSearch({}, "");
+  }
+
   function handlePageSizeChange(nextPageSize: CatalogPageSize) {
     if (nextPageSize === pageSize) {
       return;
@@ -152,7 +223,13 @@ export function CatalogProductList() {
     void listQuery.refetch();
   }
 
-  const filtered = query.length > 0 || includeArchived;
+  const filtered =
+    query.length > 0 ||
+    includeArchived ||
+    categoryId !== undefined ||
+    tagId !== undefined ||
+    uncategorized;
+  const hasActiveFilters = filtered || queryInput.trim().length > 0;
 
   const columns: DataTableColumn[] = [
     { label: "Producto", className: "w-1/2" },
@@ -186,8 +263,16 @@ export function CatalogProductList() {
         <CatalogListFilters
           query={queryInput}
           includeArchived={includeArchived}
+          categoryId={categoryId}
+          tagId={tagId}
+          uncategorized={uncategorized}
+          hasActiveFilters={hasActiveFilters}
           onQueryChange={setQueryInput}
           onIncludeArchivedChange={handleIncludeArchivedChange}
+          onCategoryChange={handleCategoryChange}
+          onTagChange={handleTagChange}
+          onUncategorizedChange={handleUncategorizedChange}
+          onClearFilters={handleClearFilters}
           action={
             canManage ? (
               <Link
@@ -252,13 +337,18 @@ export function CatalogProductList() {
                     className="transition-colors hover:bg-muted/50 motion-reduce:transition-none"
                   >
                     <DataTableTitle icon={<Package />}>
-                      <Link
-                        to="/catalogo/$productId"
-                        params={{ productId: product.id }}
-                        className="min-w-0 break-words underline-offset-4 hover:underline"
-                      >
-                        {product.name}
-                      </Link>
+                      <div className="min-w-0 space-y-0.5">
+                        <Link
+                          to="/catalogo/$productId"
+                          params={{ productId: product.id }}
+                          className="block min-w-0 break-words underline-offset-4 hover:underline"
+                        >
+                          {product.name}
+                        </Link>
+                        <p className="text-xs font-normal text-muted-foreground">
+                          {productCategoryLabel(product.category ?? null)}
+                        </p>
+                      </div>
                     </DataTableTitle>
                     <DataTableCell className="text-center tabular-nums">
                       {product.variants.length}

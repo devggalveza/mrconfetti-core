@@ -25,6 +25,10 @@ import { Route as ManagerClientesCustomerIdRouteImport } from './routes/_manager
 import { Route as ManagerClientesNuevoRouteImport } from './routes/_manager.clientes.nuevo'
 import { Route as ManagerInventarioIndexRouteImport } from './routes/_manager.inventario.index'
 import { Route as ManagerInventarioPresentationIdRouteImport } from './routes/_manager.inventario.$presentationId'
+import { Route as ManagerCatalogoCategoriasCategoryIdRouteImport } from './routes/_manager.catalogo.categorias_.$categoryId'
+import { Route as ManagerCatalogoCategoriasNuevaRouteImport } from './routes/_manager.catalogo.categorias_.nueva'
+import { Route as ManagerCatalogoEtiquetasTagIdRouteImport } from './routes/_manager.catalogo.etiquetas_.$tagId'
+import { Route as ManagerCatalogoEtiquetasNuevaRouteImport } from './routes/_manager.catalogo.etiquetas_.nueva'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -110,6 +114,30 @@ const ManagerInventarioPresentationIdRoute =
     path: '/inventario/$presentationId',
     getParentRoute: () => ManagerRoute,
   } as any)
+const ManagerCatalogoCategoriasCategoryIdRoute =
+  ManagerCatalogoCategoriasCategoryIdRouteImport.update({
+    id: '/catalogo/categorias_/$categoryId',
+    path: '/catalogo/categorias/$categoryId',
+    getParentRoute: () => ManagerRoute,
+  } as any)
+const ManagerCatalogoCategoriasNuevaRoute =
+  ManagerCatalogoCategoriasNuevaRouteImport.update({
+    id: '/catalogo/categorias_/nueva',
+    path: '/catalogo/categorias/nueva',
+    getParentRoute: () => ManagerRoute,
+  } as any)
+const ManagerCatalogoEtiquetasTagIdRoute =
+  ManagerCatalogoEtiquetasTagIdRouteImport.update({
+    id: '/catalogo/etiquetas_/$tagId',
+    path: '/catalogo/etiquetas/$tagId',
+    getParentRoute: () => ManagerRoute,
+  } as any)
+const ManagerCatalogoEtiquetasNuevaRoute =
+  ManagerCatalogoEtiquetasNuevaRouteImport.update({
+    id: '/catalogo/etiquetas_/nueva',
+    path: '/catalogo/etiquetas/nueva',
+    getParentRoute: () => ManagerRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -127,6 +155,10 @@ export interface FileRoutesByFullPath {
   '/catalogo/': typeof ManagerCatalogoIndexRoute
   '/clientes/': typeof ManagerClientesIndexRoute
   '/inventario/': typeof ManagerInventarioIndexRoute
+  '/catalogo/categorias/$categoryId': typeof ManagerCatalogoCategoriasCategoryIdRoute
+  '/catalogo/categorias/nueva': typeof ManagerCatalogoCategoriasNuevaRoute
+  '/catalogo/etiquetas/$tagId': typeof ManagerCatalogoEtiquetasTagIdRoute
+  '/catalogo/etiquetas/nueva': typeof ManagerCatalogoEtiquetasNuevaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -144,6 +176,10 @@ export interface FileRoutesByTo {
   '/catalogo': typeof ManagerCatalogoIndexRoute
   '/clientes': typeof ManagerClientesIndexRoute
   '/inventario': typeof ManagerInventarioIndexRoute
+  '/catalogo/categorias/$categoryId': typeof ManagerCatalogoCategoriasCategoryIdRoute
+  '/catalogo/categorias/nueva': typeof ManagerCatalogoCategoriasNuevaRoute
+  '/catalogo/etiquetas/$tagId': typeof ManagerCatalogoEtiquetasTagIdRoute
+  '/catalogo/etiquetas/nueva': typeof ManagerCatalogoEtiquetasNuevaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -163,6 +199,10 @@ export interface FileRoutesById {
   '/_manager/catalogo/': typeof ManagerCatalogoIndexRoute
   '/_manager/clientes/': typeof ManagerClientesIndexRoute
   '/_manager/inventario/': typeof ManagerInventarioIndexRoute
+  '/_manager/catalogo/categorias_/$categoryId': typeof ManagerCatalogoCategoriasCategoryIdRoute
+  '/_manager/catalogo/categorias_/nueva': typeof ManagerCatalogoCategoriasNuevaRoute
+  '/_manager/catalogo/etiquetas_/$tagId': typeof ManagerCatalogoEtiquetasTagIdRoute
+  '/_manager/catalogo/etiquetas_/nueva': typeof ManagerCatalogoEtiquetasNuevaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -182,6 +222,10 @@ export interface FileRouteTypes {
     | '/catalogo/'
     | '/clientes/'
     | '/inventario/'
+    | '/catalogo/categorias/$categoryId'
+    | '/catalogo/categorias/nueva'
+    | '/catalogo/etiquetas/$tagId'
+    | '/catalogo/etiquetas/nueva'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -199,6 +243,10 @@ export interface FileRouteTypes {
     | '/catalogo'
     | '/clientes'
     | '/inventario'
+    | '/catalogo/categorias/$categoryId'
+    | '/catalogo/categorias/nueva'
+    | '/catalogo/etiquetas/$tagId'
+    | '/catalogo/etiquetas/nueva'
   id:
     | '__root__'
     | '/'
@@ -217,6 +265,10 @@ export interface FileRouteTypes {
     | '/_manager/catalogo/'
     | '/_manager/clientes/'
     | '/_manager/inventario/'
+    | '/_manager/catalogo/categorias_/$categoryId'
+    | '/_manager/catalogo/categorias_/nueva'
+    | '/_manager/catalogo/etiquetas_/$tagId'
+    | '/_manager/catalogo/etiquetas_/nueva'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -342,6 +394,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagerInventarioPresentationIdRouteImport
       parentRoute: typeof ManagerRoute
     }
+    '/_manager/catalogo/categorias_/$categoryId': {
+      id: '/_manager/catalogo/categorias_/$categoryId'
+      path: '/catalogo/categorias/$categoryId'
+      fullPath: '/catalogo/categorias/$categoryId'
+      preLoaderRoute: typeof ManagerCatalogoCategoriasCategoryIdRouteImport
+      parentRoute: typeof ManagerRoute
+    }
+    '/_manager/catalogo/categorias_/nueva': {
+      id: '/_manager/catalogo/categorias_/nueva'
+      path: '/catalogo/categorias/nueva'
+      fullPath: '/catalogo/categorias/nueva'
+      preLoaderRoute: typeof ManagerCatalogoCategoriasNuevaRouteImport
+      parentRoute: typeof ManagerRoute
+    }
+    '/_manager/catalogo/etiquetas_/$tagId': {
+      id: '/_manager/catalogo/etiquetas_/$tagId'
+      path: '/catalogo/etiquetas/$tagId'
+      fullPath: '/catalogo/etiquetas/$tagId'
+      preLoaderRoute: typeof ManagerCatalogoEtiquetasTagIdRouteImport
+      parentRoute: typeof ManagerRoute
+    }
+    '/_manager/catalogo/etiquetas_/nueva': {
+      id: '/_manager/catalogo/etiquetas_/nueva'
+      path: '/catalogo/etiquetas/nueva'
+      fullPath: '/catalogo/etiquetas/nueva'
+      preLoaderRoute: typeof ManagerCatalogoEtiquetasNuevaRouteImport
+      parentRoute: typeof ManagerRoute
+    }
   }
 }
 
@@ -356,6 +436,10 @@ interface ManagerRouteChildren {
   ManagerCatalogoIndexRoute: typeof ManagerCatalogoIndexRoute
   ManagerClientesIndexRoute: typeof ManagerClientesIndexRoute
   ManagerInventarioIndexRoute: typeof ManagerInventarioIndexRoute
+  ManagerCatalogoCategoriasCategoryIdRoute: typeof ManagerCatalogoCategoriasCategoryIdRoute
+  ManagerCatalogoCategoriasNuevaRoute: typeof ManagerCatalogoCategoriasNuevaRoute
+  ManagerCatalogoEtiquetasTagIdRoute: typeof ManagerCatalogoEtiquetasTagIdRoute
+  ManagerCatalogoEtiquetasNuevaRoute: typeof ManagerCatalogoEtiquetasNuevaRoute
 }
 
 const ManagerRouteChildren: ManagerRouteChildren = {
@@ -369,6 +453,11 @@ const ManagerRouteChildren: ManagerRouteChildren = {
   ManagerCatalogoIndexRoute: ManagerCatalogoIndexRoute,
   ManagerClientesIndexRoute: ManagerClientesIndexRoute,
   ManagerInventarioIndexRoute: ManagerInventarioIndexRoute,
+  ManagerCatalogoCategoriasCategoryIdRoute:
+    ManagerCatalogoCategoriasCategoryIdRoute,
+  ManagerCatalogoCategoriasNuevaRoute: ManagerCatalogoCategoriasNuevaRoute,
+  ManagerCatalogoEtiquetasTagIdRoute: ManagerCatalogoEtiquetasTagIdRoute,
+  ManagerCatalogoEtiquetasNuevaRoute: ManagerCatalogoEtiquetasNuevaRoute,
 }
 
 const ManagerRouteWithChildren =

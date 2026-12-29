@@ -5,32 +5,44 @@ import {
   ChevronRight,
   CornerDownRight,
   FolderTree,
-  Pencil,
   Plus,
 } from "lucide-react";
-import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { CategoryFormModal } from "@/components/catalog-category-admin-form";
+import { Fragment, useEffect, useState } from "react";
+import {
+  CLASSIFICATION_DEFAULT_SKELETON_ROWS,
+  CLASSIFICATION_FRAMED_LIST_CLASSES,
+  CLASSIFICATION_MINIMUM_LOADING_MS,
+  ClassificationListEmptyRow,
+  ClassificationListFilters,
+  ClassificationListLoadingStatus,
+  ClassificationListSkeleton,
+  useClassificationListState,
+} from "@/components/catalog-classification-list";
 import { ClassificationArchiveAction } from "@/components/catalog-classification-admin";
+import { CatalogListPagination } from "@/components/catalog-list-pagination";
 import {
   CatalogDenied,
   CatalogFormAlert,
   CatalogRetry,
 } from "@/components/catalog-states";
 import { DataTable, DataTableCell, type DataTableColumn } from "@/components/data-table";
-import { ListFilters } from "@/components/list-filters";
 import { useStaffProfile } from "@/components/manager-access-guard";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
-import { ModalTrigger } from "@/components/ui/modal";
+import { buttonVariants } from "@/components/ui/button";
+import { useMinimumLoading } from "@/hooks/use-minimum-loading";
 import {
   ListClassificationQuerySchema,
   classificationCategoriesQueryOptions,
   classificationQueryFailure,
   type CatalogCategory,
 } from "@/lib/catalog-classification";
-import { buildCategoryForest } from "@/lib/catalog-classification-model";
+import {
+  buildCategoryForest,
+  paginateClassification,
+} from "@/lib/catalog-classification-model";
 
-type CategoryFilters = { query: string; includeArchived: boolean };
+type ListPhase = "loading" | "denied" | "invalid" | "error" | "ready";
 
 function productsText(count: number): string {
   return `${count} ${count === 1 ? "producto" : "productos"}`;
@@ -41,14 +53,17 @@ function CategoryName({
   depth,
   hasChildren,
   expanded,
+  canManage,
   onToggle,
 }: {
   category: CatalogCategory;
   depth: number;
   hasChildren: boolean;
   expanded: boolean;
+  canManage: boolean;
   onToggle: () => void;
 }) {
+  const editable = canManage && category.archivedAt === null;
   return (
     <th scope="row" className="px-3 py-3.5 font-medium text-foreground">
       <div className={depth === 0 ? "flex items-center gap-3" : "flex items-center gap-3 pl-8"}>
@@ -58,7 +73,17 @@ function CategoryName({
         >
           {depth === 0 ? <FolderTree /> : <CornerDownRight />}
         </span>
-        <span className="min-w-0 break-words">{category.name}</span>
+        {editable ? (
+          <Link
+            to="/catalogo/categorias/$categoryId"
+            params={{ categoryId: category.id }}
+            className="block min-w-0 break-words underline-offset-4 hover:underline"
+          >
+            {category.name}
+          </Link>
+        ) : (
+          <span className="min-w-0 break-words">{category.name}</span>
+        )}
         {depth === 0 && hasChildren ? (
           <button
             type="button"
@@ -95,7 +120,6 @@ function CategoryRow({
   expanded,
   onToggle,
   canManage,
-  onEdit,
 }: {
   category: CatalogCategory;
   depth: number;
@@ -103,7 +127,6 @@ function CategoryRow({
   expanded: boolean;
   onToggle: () => void;
   canManage: boolean;
-  onEdit: () => void;
 }) {
   const archived = category.archivedAt !== null;
   return (
@@ -113,10 +136,11 @@ function CategoryRow({
         depth={depth}
         hasChildren={hasChildren}
         expanded={expanded}
+        canManage={canManage}
         onToggle={onToggle}
       />
-      <DataTableCell align="end">{category.sortOrder}</DataTableCell>
-      <DataTableCell align="end">
+      <DataTableCell className="text-center tabular-nums">{category.sortOrder}</DataTableCell>
+      <DataTableCell className="text-center">
         <Link
           to="/catalogo"
           search={{ categoryId: category.id }}
@@ -137,12 +161,14 @@ function CategoryRow({
         <DataTableCell align="end">
           <div className="flex items-center justify-end gap-1">
             {archived ? null : (
-              <ModalTrigger
-                label={`Editar ${category.name}`}
-                icon={Pencil}
-                iconOnly
-                onClick={onEdit}
-              />
+              <Link
+                to="/catalogo/categorias/$categoryId"
+                params={{ categoryId: category.id }}
+                aria-label={`Editar ${category.name}`}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                Editar
+              </Link>
             )}
             <ClassificationArchiveAction
               target="category"
@@ -163,17 +189,27 @@ export function CatalogCategoryAdmin() {
   const profile = useStaffProfile();
   const canRead = profile.capabilities.includes("catalog:read");
   const canManage = profile.capabilities.includes("catalog:manage");
-  const [queryInput, setQueryInput] = useState("");
-  const [includeArchivedInput, setIncludeArchivedInput] = useState(false);
-  const [filters, setFilters] = useState<CategoryFilters>({
-    query: "",
-    includeArchived: false,
-  });
+  const {
+    queryInput,
+    query,
+    includeArchived,
+    page,
+    pageSize,
+    pendingSearch,
+    hasActiveFilters,
+    setQueryInput,
+    setIncludeArchived,
+    clearFilters,
+    setPage,
+    setPageSize,
+  } = useClassificationListState();
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const [editor, setEditor] = useState<{ category: CatalogCategory | null } | null>(null);
+  const [displayedRows, setDisplayedRows] = useState(CLASSIFICATION_DEFAULT_SKELETON_ROWS);
+  const [lastHasPrevious, setLastHasPrevious] = useState(false);
+  const [lastHasNext, setLastHasNext] = useState(false);
   const parsedQuery = ListClassificationQuerySchema.safeParse({
-    query: filters.query.length > 0 ? filters.query : undefined,
-    includeArchived: filters.includeArchived ? "true" : undefined,
+    query: query.length > 0 ? query : undefined,
+    includeArchived: includeArchived ? "true" : undefined,
   });
   const queryFilters = parsedQuery.success
     ? {
@@ -184,12 +220,6 @@ export function CatalogCategoryAdmin() {
   const categoriesQuery = useQuery({
     ...classificationCategoriesQueryOptions(queryFilters, queryClient),
     enabled: canRead && parsedQuery.success,
-  });
-  const usingAllCategories =
-    filters.query.length === 0 && !filters.includeArchived;
-  const parentOptionsQuery = useQuery({
-    ...classificationCategoriesQueryOptions({}, queryClient),
-    enabled: canRead && canManage && editor !== null && !usingAllCategories,
   });
   const failure = categoriesQuery.isError
     ? classificationQueryFailure(categoriesQuery.error)
@@ -202,42 +232,70 @@ export function CatalogCategoryAdmin() {
     }
   }, [isUnauthenticated, navigate]);
 
-  const loading =
+  const baseLoading =
     isUnauthenticated ||
-    (canRead && parsedQuery.success && categoriesQuery.isLoading);
-  const denied = !canRead || failure?.kind === "forbidden";
-  const invalid = !parsedQuery.success || failure?.kind === "invalid";
-  const errored =
-    failure !== null &&
-    failure.kind !== "unauthenticated" &&
-    failure.kind !== "forbidden" &&
-    failure.kind !== "invalid";
-  const ready =
-    !loading && !denied && !invalid && !errored && categoriesQuery.data !== undefined;
+    (canRead &&
+      (pendingSearch ||
+        (parsedQuery.success &&
+          (categoriesQuery.isFetching ||
+            (categoriesQuery.data === undefined && failure === null)))));
+  const tableLoading = useMinimumLoading(baseLoading, CLASSIFICATION_MINIMUM_LOADING_MS);
+  const resolvedPhase: ListPhase = !parsedQuery.success
+    ? "invalid"
+    : !canRead
+      ? "denied"
+      : isUnauthenticated
+        ? "loading"
+        : failure?.kind === "forbidden"
+          ? "denied"
+          : failure?.kind === "invalid"
+            ? "invalid"
+            : failure !== null
+              ? "error"
+              : categoriesQuery.data !== undefined
+                ? "ready"
+                : "loading";
+  const loading = tableLoading || resolvedPhase === "loading";
+  const ready = !loading && resolvedPhase === "ready";
   const categories = categoriesQuery.data ?? [];
   const forest = buildCategoryForest(categories);
-  const allCategories = usingAllCategories
-    ? categories
-    : (parentOptionsQuery.data ?? categories);
-  const filtered = filters.query.length > 0 || filters.includeArchived;
+  const pagination = paginateClassification(forest, page, pageSize);
+  const pageRoots = pagination.items;
+  const displayPage = loading ? page : pagination.page;
+  const visualHasPrevious = loading ? lastHasPrevious : pagination.hasPrevious;
+  const visualHasNext = loading ? lastHasNext : pagination.hasNext;
+  const filtered = query.length > 0 || includeArchived;
   const columns: DataTableColumn[] = [
     { label: "Categoría", className: "w-1/2" },
-    { label: "Orden", align: "end", className: "w-20" },
-    { label: "Productos", align: "end", className: "w-28" },
-    { label: "Estado", className: "w-28 text-center" },
+    { label: "Orden", className: `text-center ${canManage ? "w-[8%]" : "w-[14%]"}` },
+    { label: "Productos", className: `text-center ${canManage ? "w-[11%]" : "w-[18%]"}` },
+    { label: "Estado", className: `text-center ${canManage ? "w-[11%]" : "w-[18%]"}` },
     ...(canManage ? [{ label: "Acciones", align: "end" as const, className: "w-32" }] : []),
   ];
 
-  function handleFilterSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFilters({ query: queryInput.trim(), includeArchived: includeArchivedInput });
-  }
+  useEffect(() => {
+    if (loading || resolvedPhase !== "ready") {
+      return;
+    }
+    setDisplayedRows(Math.max(1, pageRoots.length));
+    setLastHasPrevious(pagination.hasPrevious);
+    setLastHasNext(pagination.hasNext);
+  }, [
+    loading,
+    resolvedPhase,
+    pageRoots.length,
+    pagination.hasPrevious,
+    pagination.hasNext,
+  ]);
 
-  function handleFilterClear() {
-    setQueryInput("");
-    setIncludeArchivedInput(false);
-    setFilters({ query: "", includeArchived: false });
-  }
+  useEffect(() => {
+    if (loading || resolvedPhase !== "ready") {
+      return;
+    }
+    if (page !== pagination.page) {
+      setPage(pagination.page);
+    }
+  }, [loading, resolvedPhase, page, pagination.page, setPage]);
 
   function toggleCollapsed(categoryId: string) {
     setCollapsed((current) => {
@@ -251,8 +309,22 @@ export function CatalogCategoryAdmin() {
     });
   }
 
+  function handlePreviousPage() {
+    if (loading || pagination.page <= 1) {
+      return;
+    }
+    setPage(pagination.page - 1);
+  }
+
+  function handleNextPage() {
+    if (loading || !pagination.hasNext) {
+      return;
+    }
+    setPage(pagination.page + 1);
+  }
+
   return (
-    <section aria-labelledby="categories-title" className="space-y-6">
+    <section aria-labelledby="categories-title" className="space-y-10">
       <PageHeader
         title="Categorías"
         titleId="categories-title"
@@ -262,48 +334,115 @@ export function CatalogCategoryAdmin() {
           { label: "Catálogo", to: "/catalogo" },
           { label: "Categorías" },
         ]}
-        actions={
-          canManage ? (
-            <ModalTrigger
-              label="Nueva categoría"
-              icon={Plus}
-              variant="default"
-              size="default"
-              onClick={() => setEditor({ category: null })}
-            />
-          ) : undefined
-        }
       />
 
       <div className="space-y-4">
-        <ListFilters
+        <ClassificationListFilters
           idPrefix="category"
           label="Filtrar categorías"
           searchLabel="Buscar categorías"
-          archivedLabel="Incluir archivadas"
+          archivedLabel="Mostrar archivadas"
           query={queryInput}
-          includeArchived={includeArchivedInput}
+          includeArchived={includeArchived}
+          hasActiveFilters={hasActiveFilters}
           onQueryChange={setQueryInput}
-          onIncludeArchivedChange={setIncludeArchivedInput}
-          onSubmit={handleFilterSubmit}
-          onClear={handleFilterClear}
+          onIncludeArchivedChange={setIncludeArchived}
+          onClearFilters={clearFilters}
+          action={
+            canManage ? (
+              <Link
+                to="/catalogo/categorias/nueva"
+                className={buttonVariants({ className: "min-h-11 w-full sm:w-auto" })}
+              >
+                <Plus aria-hidden="true" />
+                Nueva categoría
+              </Link>
+            ) : undefined
+          }
         />
 
-        {loading ? (
-          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-            Cargando categorías…
-          </p>
+        {loading ? <ClassificationListLoadingStatus label="Cargando categorías" /> : null}
+
+        {loading || ready ? (
+          <div className={CLASSIFICATION_FRAMED_LIST_CLASSES}>
+            <DataTable
+              variant="framed"
+              label="Categorías del catálogo"
+              className="min-w-2xl table-fixed"
+              columns={columns}
+              footer={
+                <CatalogListPagination
+                  page={displayPage}
+                  hasPrevious={visualHasPrevious}
+                  hasNext={visualHasNext}
+                  pageSize={pageSize}
+                  onPrevious={handlePreviousPage}
+                  onNext={handleNextPage}
+                  onPageSizeChange={setPageSize}
+                  navLabel="Paginación de categorías"
+                  pageSizeLabel="Categorías por página"
+                  pageSizeId="categories-page-size"
+                />
+              }
+            >
+              {loading ? (
+                <ClassificationListSkeleton
+                  rows={displayedRows}
+                  columns={columns.length}
+                  hasActions={canManage}
+                />
+              ) : pageRoots.length === 0 ? (
+                <ClassificationListEmptyRow
+                  colSpan={columns.length}
+                  message={
+                    filtered
+                      ? "No encontramos categorías con esos criterios."
+                      : "Todavía no hay categorías en el catálogo."
+                  }
+                />
+              ) : (
+                pageRoots.map(({ category, children }) => {
+                  const expanded = !collapsed.has(category.id);
+                  return (
+                    <Fragment key={category.id}>
+                      <CategoryRow
+                        category={category}
+                        depth={0}
+                        hasChildren={children.length > 0}
+                        expanded={expanded}
+                        onToggle={() => toggleCollapsed(category.id)}
+                        canManage={canManage}
+                      />
+                      {children.length > 0 && expanded
+                        ? children.map((child) => (
+                            <CategoryRow
+                              key={child.id}
+                              category={child}
+                              depth={1}
+                              hasChildren={false}
+                              expanded={false}
+                              onToggle={() => {}}
+                              canManage={canManage}
+                            />
+                          ))
+                        : null}
+                    </Fragment>
+                  );
+                })
+              )}
+            </DataTable>
+          </div>
         ) : null}
 
-        {!loading && denied ? (
+        {!loading && resolvedPhase === "denied" ? (
           <CatalogDenied message="No tenés permiso para consultar las categorías." />
         ) : null}
 
-        {!loading && !denied && invalid ? (
+        {!loading && resolvedPhase === "invalid" ? (
           <CatalogFormAlert message="El criterio de búsqueda no es válido. Corregilo e intentá de nuevo." />
         ) : null}
 
-        {!loading && !denied && !invalid && errored ? (
+        {!loading && resolvedPhase === "error" ? (
           <CatalogRetry
             message="No pudimos cargar las categorías. Intentá nuevamente."
             onRetry={() => {
@@ -311,59 +450,7 @@ export function CatalogCategoryAdmin() {
             }}
           />
         ) : null}
-
-        {ready && forest.length === 0 ? (
-          <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-            {filtered
-              ? "No encontramos categorías con esos criterios."
-              : "Todavía no hay categorías en el catálogo."}
-          </p>
-        ) : null}
-
-        {ready && forest.length > 0 ? (
-          <DataTable variant="framed" label="Categorías del catálogo" className="min-w-2xl" columns={columns}>
-            {forest.map(({ category, children }) => {
-              const expanded = !collapsed.has(category.id);
-              return (
-                <Fragment key={category.id}>
-                  <CategoryRow
-                    category={category}
-                    depth={0}
-                    hasChildren={children.length > 0}
-                    expanded={expanded}
-                    onToggle={() => toggleCollapsed(category.id)}
-                    canManage={canManage}
-                    onEdit={() => setEditor({ category })}
-                  />
-                  {children.length > 0 && expanded
-                    ? children.map((child) => (
-                        <CategoryRow
-                          key={child.id}
-                          category={child}
-                          depth={1}
-                          hasChildren={false}
-                          expanded={false}
-                          onToggle={() => {}}
-                          canManage={canManage}
-                          onEdit={() => setEditor({ category: child })}
-                        />
-                      ))
-                    : null}
-                </Fragment>
-              );
-            })}
-          </DataTable>
-        ) : null}
       </div>
-
-      {editor ? (
-        <CategoryFormModal
-          key={editor.category?.id ?? "new"}
-          category={editor.category}
-          allCategories={allCategories}
-          onClose={() => setEditor(null)}
-        />
-      ) : null}
     </section>
   );
 }

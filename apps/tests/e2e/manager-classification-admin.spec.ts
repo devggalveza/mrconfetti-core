@@ -36,6 +36,12 @@ type MockFailure = { status: number; message?: string };
 
 type MockClassificationOptions = {
   profile: MockProfile;
+  categories?: MockCategory[];
+  tags?: MockTag[];
+  gates?: {
+    categories?: (Promise<void> | undefined)[];
+    tags?: (Promise<void> | undefined)[];
+  };
   failures?: {
     listCategories?: MockFailure[];
     listTags?: MockFailure[];
@@ -99,6 +105,40 @@ function seedTags(): MockTag[] {
     { id: "tag-2", name: "Boda", productCount: 1, archivedAt: null },
     { id: "tag-3", name: "Vieja", productCount: 1, archivedAt: 1400 },
   ];
+}
+
+function manyCategories(count: number): MockCategory[] {
+  return Array.from({ length: count }, (_, index) => {
+    const number = index + 1;
+    return {
+      id: `cat-${number}`,
+      name: `Categoría ${number}`,
+      parentId: null,
+      sortOrder: number,
+      productCount: 1,
+      archivedAt: null,
+    };
+  });
+}
+
+function manyTags(count: number): MockTag[] {
+  return Array.from({ length: count }, (_, index) => {
+    const number = index + 1;
+    return {
+      id: `tag-${number}`,
+      name: `Etiqueta ${number}`,
+      productCount: 1,
+      archivedAt: null,
+    };
+  });
+}
+
+function deferred() {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -176,8 +216,12 @@ async function fulfillFailure(route: Route, failure: MockFailure) {
 }
 
 async function installClassificationMock(page: Page, options: MockClassificationOptions) {
-  const categories = seedCategories();
-  const tags = seedTags();
+  const categories = (options.categories ?? seedCategories()).map((category) => ({ ...category }));
+  const tags = (options.tags ?? seedTags()).map((tag) => ({ ...tag }));
+  const gates = {
+    categories: [...(options.gates?.categories ?? [])],
+    tags: [...(options.gates?.tags ?? [])],
+  };
   const failures = {
     listCategories: [...(options.failures?.listCategories ?? [])],
     listTags: [...(options.failures?.listTags ?? [])],
@@ -229,6 +273,10 @@ async function installClassificationMock(page: Page, options: MockClassification
         }
         const query = normalize(url.searchParams.get("query") ?? "");
         const includeArchived = url.searchParams.get("includeArchived") === "true";
+        const gate = gates.categories.shift();
+        if (gate) {
+          await gate;
+        }
         const result = categories.filter(
           (category) =>
             (includeArchived || category.archivedAt === null) &&
@@ -287,6 +335,10 @@ async function installClassificationMock(page: Page, options: MockClassification
       const category = categories.find((item) => item.id === id);
       if (!category) {
         await fulfillJson(route, 404, { message: "Catalog record not found" });
+        return;
+      }
+      if (id !== null && action === null && method === "GET") {
+        await fulfillJson(route, 200, category);
         return;
       }
       if (id !== null && action === null && method === "PATCH") {
@@ -364,6 +416,10 @@ async function installClassificationMock(page: Page, options: MockClassification
         }
         const query = normalize(url.searchParams.get("query") ?? "");
         const includeArchived = url.searchParams.get("includeArchived") === "true";
+        const gate = gates.tags.shift();
+        if (gate) {
+          await gate;
+        }
         const result = tags.filter(
           (tag) =>
             (includeArchived || tag.archivedAt === null) &&
@@ -405,6 +461,10 @@ async function installClassificationMock(page: Page, options: MockClassification
       const tag = tags.find((item) => item.id === id);
       if (!tag) {
         await fulfillJson(route, 404, { message: "Catalog record not found" });
+        return;
+      }
+      if (id !== null && action === null && method === "GET") {
+        await fulfillJson(route, 200, tag);
         return;
       }
       if (id !== null && action === null && method === "PATCH") {
@@ -458,6 +518,95 @@ async function openAdmin(page: Page, options: MockClassificationOptions) {
   return api;
 }
 
+async function expectClassificationListGeometry(
+  page: Page,
+  config: {
+    titleId: string;
+    listLabel: string;
+    searchLabel: string;
+    createLabel: string;
+    createHref: string;
+    pageSizeLabel: string;
+    pageSizeId: string;
+    navLabel: string;
+    centeredHeaders: string[];
+  },
+) {
+  const section = page.locator(`section[aria-labelledby="${config.titleId}"]`);
+  const header = section.locator(":scope > div").first();
+  await expect(header).toHaveCSS("border-bottom-width", "0px");
+
+  const searchBox = (await page.getByLabel(config.searchLabel).boundingBox())!;
+  const createLink = page.getByRole("link", { name: config.createLabel });
+  await expect(createLink).toHaveAttribute("href", config.createHref);
+  const createBox = (await createLink.boundingBox())!;
+  expect(
+    Math.abs(searchBox.y + searchBox.height / 2 - (createBox.y + createBox.height / 2)),
+  ).toBeLessThanOrEqual(2);
+  expect(searchBox.height).toBeGreaterThanOrEqual(44);
+  expect(createBox.height).toBeGreaterThanOrEqual(44);
+
+  const framed = page.locator('[data-slot="framed-table"]');
+  const region = page.getByRole("region", { name: config.listLabel });
+  const regionBox = (await region.boundingBox())!;
+  expect(createBox.x + createBox.width).toBeCloseTo(regionBox.x + regionBox.width, 0);
+
+  await expect(framed).toHaveCSS("border-top-width", "0px");
+  await expect(region).toHaveCSS("border-top-width", "1px");
+  for (const headerLabel of config.centeredHeaders) {
+    await expect(page.getByRole("columnheader", { name: headerLabel })).toHaveCSS(
+      "text-align",
+      "center",
+    );
+  }
+
+  const tableHeader = framed.locator("thead");
+  const headerStyle = await tableHeader.evaluate((element) => {
+    const header = getComputedStyle(element);
+    const label = element.querySelector("th");
+    return {
+      background: header.backgroundColor,
+      weight: label === null ? "0" : getComputedStyle(label).fontWeight,
+    };
+  });
+  expect(headerStyle.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(headerStyle.background).not.toBe("rgb(255, 255, 255)");
+  expect(Number(headerStyle.weight)).toBeGreaterThanOrEqual(600);
+
+  const columnWidths = await page.getByRole("table").evaluate((table) => {
+    const headers = [...table.querySelectorAll("thead th")];
+    return {
+      first: headers[0]?.getBoundingClientRect().width ?? 0,
+      total: table.getBoundingClientRect().width,
+    };
+  });
+  expect(columnWidths.first / columnWidths.total).toBeGreaterThan(0.45);
+  expect(columnWidths.first / columnWidths.total).toBeLessThan(0.55);
+
+  const nav = page.getByRole("navigation", { name: config.navLabel });
+  const previous = nav.getByRole("button", { name: "Anterior" });
+  const next = nav.getByRole("button", { name: "Siguiente" });
+  await expect(previous.locator("svg")).toBeVisible();
+  await expect(next.locator("svg")).toBeVisible();
+  expect((await previous.textContent())?.trim()).toBe("");
+  expect((await next.textContent())?.trim()).toBe("");
+
+  const frameFooter = framed.locator(":scope > div").last();
+  await expect(frameFooter).toHaveCSS("border-top-width", "0px");
+  const navBox = (await nav.boundingBox())!;
+  const sizeSelect = page.getByLabel(config.pageSizeLabel);
+  await expect(sizeSelect).toHaveValue("20");
+  await expect(sizeSelect.locator("option")).toHaveText(["10", "20", "50"]);
+  expect(await sizeSelect.getAttribute("id")).toBe(config.pageSizeId);
+  const sizeBox = (await sizeSelect.boundingBox())!;
+  expect(navBox.y).toBeGreaterThanOrEqual(regionBox.y + regionBox.height);
+  expect(
+    Math.abs(navBox.y + navBox.height / 2 - (sizeBox.y + sizeBox.height / 2)),
+  ).toBeLessThanOrEqual(2);
+  expect(sizeBox.x + sizeBox.width).toBeCloseTo(regionBox.x + regionBox.width, 0);
+  expect(navBox.x).toBeCloseTo(regionBox.x, 0);
+}
+
 test("shows classification navigation, hierarchy and filtered listing links", async ({ page }) => {
   await openAdmin(page, { profile: ADMIN });
 
@@ -488,6 +637,21 @@ test("shows classification navigation, hierarchy and filtered listing links", as
 
   const parentCount = page.getByRole("link", { name: "Ver 4 productos de Globos" });
   await expect(parentCount).toHaveAttribute("href", "/catalogo?categoryId=cat-1");
+  await expect(page.getByRole("link", { name: "Globos", exact: true })).toHaveAttribute(
+    "href",
+    "/catalogo/categorias/cat-1",
+  );
+  await expect(
+    page.getByRole("link", { name: "Globos de látex", exact: true }),
+  ).toHaveAttribute("href", "/catalogo/categorias/cat-2");
+  await expect(page.getByRole("link", { name: "Nueva categoría" })).toHaveAttribute(
+    "href",
+    "/catalogo/categorias/nueva",
+  );
+  await expect(page.getByRole("link", { name: "Editar Globos", exact: true })).toHaveAttribute(
+    "href",
+    "/catalogo/categorias/cat-1",
+  );
   await expect(page.getByRole("link", { name: "Ver 2 productos de Globos de látex" })).toBeVisible();
 
   const collapse = page.getByRole("button", { name: "Contraer subcategorías de Globos" });
@@ -503,6 +667,18 @@ test("shows classification navigation, hierarchy and filtered listing links", as
     name: "Ver 3 productos con la etiqueta Cumpleaños",
   });
   await expect(tagCount).toHaveAttribute("href", "/catalogo?tagId=tag-1");
+  await expect(page.getByRole("link", { name: "Cumpleaños", exact: true })).toHaveAttribute(
+    "href",
+    "/catalogo/etiquetas/tag-1",
+  );
+  await expect(page.getByRole("link", { name: "Nueva etiqueta" })).toHaveAttribute(
+    "href",
+    "/catalogo/etiquetas/nueva",
+  );
+  await expect(page.getByRole("link", { name: "Editar Cumpleaños" })).toHaveAttribute(
+    "href",
+    "/catalogo/etiquetas/tag-1",
+  );
 
   await tagCount.click();
   await expect(page).toHaveURL(/\/catalogo\?tagId=tag-1$/);
@@ -515,8 +691,11 @@ test("creates, edits, moves, orders, archives and recovers categories", async ({
   await page.goto("/catalogo/categorias");
   await expect(page.getByRole("link", { name: "Ver 4 productos de Globos" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Nueva categoría" }).click();
-  await expect(page.getByRole("dialog").getByRole("heading", { name: "Nueva categoría" })).toBeVisible();
+  await page.getByRole("link", { name: "Nueva categoría" }).click();
+  await expect(page).toHaveURL(/\/catalogo\/categorias\/nueva$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Nueva categoría" }),
+  ).toBeVisible();
   await expect(page.getByText("Ingresá el nombre de la categoría.")).toHaveCount(0);
   await page.getByRole("button", { name: "Crear categoría" }).click();
   await expect(page.getByText("Ingresá el nombre de la categoría.")).toBeVisible();
@@ -525,6 +704,7 @@ test("creates, edits, moves, orders, archives and recovers categories", async ({
   await page.getByLabel("Orden").fill("3");
   await page.getByRole("button", { name: "Crear categoría" }).click();
 
+  await expect(page).toHaveURL(/\/catalogo\/categorias$/);
   await expect(page.getByRole("link", { name: "Ver 0 productos de Juguetes" })).toBeVisible();
   const logAfterCreate = await api.fetchLog();
   const createEntry = logAfterCreate.find(
@@ -537,12 +717,16 @@ test("creates, edits, moves, orders, archives and recovers categories", async ({
     sortOrder: 3,
   });
 
-  await page.getByRole("button", { name: "Editar Juguetes" }).click();
-  await expect(page.getByRole("dialog").getByRole("heading", { name: "Editar categoría" })).toBeVisible();
+  await page.getByRole("link", { name: "Editar Juguetes" }).click();
+  await expect(page).toHaveURL(/\/catalogo\/categorias\/cat-\d+$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Editar categoría" }),
+  ).toBeVisible();
   await page.getByLabel("Nombre de la categoría").fill("Juguetes de fiesta");
   await page.getByLabel("Categoría padre").selectOption("");
   await page.getByLabel("Orden").fill("4");
   await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(page).toHaveURL(/\/catalogo\/categorias$/);
   await expect(
     page.getByRole("link", { name: "Ver 0 productos de Juguetes de fiesta" }),
   ).toBeVisible();
@@ -574,8 +758,7 @@ test("creates, edits, moves, orders, archives and recovers categories", async ({
   );
   expect(archived?.credentials).toBe("include");
 
-  await page.getByLabel("Incluir archivadas").check();
-  await page.getByRole("button", { name: "Buscar" }).click();
+  await page.getByLabel("Mostrar archivadas").check();
   await expect(page.getByRole("link", { name: "Ver 0 productos de Temporada" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Desarchivar Temporada" })).toBeVisible();
   await page.getByRole("button", { name: "Desarchivar Temporada" }).click();
@@ -597,7 +780,6 @@ test("filters categories and tags through the API and recovers from failures", a
   await expect(page.getByRole("link", { name: "Ver 4 productos de Globos" })).toBeVisible();
 
   await page.getByLabel("Buscar categorías").fill("Temporada");
-  await page.getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByRole("link", { name: "Ver 0 productos de Temporada" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ver 4 productos de Globos" })).toHaveCount(0);
   const searchLog = await api.fetchLog();
@@ -609,14 +791,13 @@ test("filters categories and tags through the API and recovers from failures", a
     }),
   );
 
-  await page.getByRole("button", { name: "Limpiar" }).click();
+  await page.getByRole("button", { name: "Limpiar filtros" }).click();
   await expect(page.getByRole("link", { name: "Ver 4 productos de Globos" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ver 0 productos de Temporada" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ver 1 producto de Categoría vieja" })).toHaveCount(0);
 
   await page.goto("/catalogo/etiquetas");
   await page.getByLabel("Buscar etiquetas").fill("Cumple");
-  await page.getByRole("button", { name: "Buscar" }).click();
   await expect(
     page.getByRole("link", { name: "Ver 3 productos con la etiqueta Cumpleaños" }),
   ).toBeVisible();
@@ -634,12 +815,16 @@ test("creates, renames, archives and recovers tags with conflict feedback", asyn
   const api = await openAdmin(page, { profile: ADMIN });
 
   await page.goto("/catalogo/etiquetas");
-  await page.getByRole("button", { name: "Nueva etiqueta" }).click();
-  await expect(page.getByRole("dialog").getByRole("heading", { name: "Nueva etiqueta" })).toBeVisible();
+  await page.getByRole("link", { name: "Nueva etiqueta" }).click();
+  await expect(page).toHaveURL(/\/catalogo\/etiquetas\/nueva$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Nueva etiqueta" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Crear etiqueta" }).click();
   await expect(page.getByText("Ingresá el nombre de la etiqueta.")).toBeVisible();
   await page.getByLabel("Nombre de la etiqueta").fill("Navidad");
   await page.getByRole("button", { name: "Crear etiqueta" }).click();
+  await expect(page).toHaveURL(/\/catalogo\/etiquetas$/);
   await expect(
     page.getByRole("link", { name: "Ver 0 productos con la etiqueta Navidad" }),
   ).toBeVisible();
@@ -648,17 +833,24 @@ test("creates, renames, archives and recovers tags with conflict feedback", asyn
   );
   expect(JSON.parse(createEntry?.body ?? "{}")).toEqual({ name: "Navidad" });
 
-  await page.getByRole("button", { name: "Nueva etiqueta" }).click();
+  await page.getByRole("link", { name: "Nueva etiqueta" }).click();
+  await expect(page).toHaveURL(/\/catalogo\/etiquetas\/nueva$/);
   await page.getByLabel("Nombre de la etiqueta").fill("Cumpleaños");
   await page.getByRole("button", { name: "Crear etiqueta" }).click();
   await expect(
-    page.getByRole("dialog").getByRole("alert").filter({ hasText: "Ya existe un registro con ese nombre." }),
+    page.getByRole("alert").filter({ hasText: "Ya existe un registro con ese nombre." }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page).toHaveURL(/\/catalogo\/etiquetas$/);
 
-  await page.getByRole("button", { name: "Editar Boda" }).click();
+  await page.getByRole("link", { name: "Editar Boda" }).click();
+  await expect(page).toHaveURL(/\/catalogo\/etiquetas\/tag-2$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Editar etiqueta" }),
+  ).toBeVisible();
   await page.getByLabel("Nombre de la etiqueta").fill("Bodas");
   await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(page).toHaveURL(/\/catalogo\/etiquetas$/);
   await expect(
     page.getByRole("link", { name: "Ver 1 producto con la etiqueta Bodas" }),
   ).toBeVisible();
@@ -675,8 +867,7 @@ test("creates, renames, archives and recovers tags with conflict feedback", asyn
     page.getByRole("link", { name: "Ver 1 producto con la etiqueta Bodas" }),
   ).toHaveCount(0);
 
-  await page.getByLabel("Incluir archivadas").check();
-  await page.getByRole("button", { name: "Buscar" }).click();
+  await page.getByLabel("Mostrar archivadas").check();
   await expect(page.getByRole("button", { name: "Desarchivar Bodas" })).toBeVisible();
   await page.getByRole("button", { name: "Desarchivar Bodas" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Confirmar desarchivo" }).click();
@@ -688,15 +879,16 @@ test("respects read-only and denied classification permissions", async ({ page }
 
   await page.goto("/catalogo/categorias");
   await expect(page.getByRole("link", { name: "Ver 4 productos de Globos" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Nueva categoría" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Editar / })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Nueva categoría" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Editar / })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Archivar / })).toHaveCount(0);
 
   await page.goto("/catalogo/etiquetas");
   await expect(
     page.getByRole("link", { name: "Ver 3 productos con la etiqueta Cumpleaños" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Nueva etiqueta" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Nueva etiqueta" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Editar / })).toHaveCount(0);
 
   await page.unrouteAll();
   await openAdmin(page, { profile: NO_CATALOG });
@@ -711,6 +903,285 @@ test("respects read-only and denied classification permissions", async ({ page }
   await expect(
     page.getByRole("alert").filter({ hasText: "No tenés permiso para consultar las etiquetas." }),
   ).toBeVisible();
+});
+
+test("aligns category and tag lists with the catalog reference layout", async ({ page }) => {
+  await openAdmin(page, { profile: ADMIN });
+
+  await page.goto("/catalogo/categorias");
+  await expect(page.getByRole("link", { name: "Ver 4 productos de Globos" })).toBeVisible();
+  await expectClassificationListGeometry(page, {
+    titleId: "categories-title",
+    listLabel: "Categorías del catálogo",
+    searchLabel: "Buscar categorías",
+    createLabel: "Nueva categoría",
+    createHref: "/catalogo/categorias/nueva",
+    pageSizeLabel: "Categorías por página",
+    pageSizeId: "categories-page-size",
+    navLabel: "Paginación de categorías",
+    centeredHeaders: ["Orden", "Productos", "Estado"],
+  });
+
+  await page.goto("/catalogo/etiquetas");
+  await expect(
+    page.getByRole("link", { name: "Ver 3 productos con la etiqueta Cumpleaños" }),
+  ).toBeVisible();
+  await expectClassificationListGeometry(page, {
+    titleId: "tags-title",
+    listLabel: "Etiquetas del catálogo",
+    searchLabel: "Buscar etiquetas",
+    createLabel: "Nueva etiqueta",
+    createHref: "/catalogo/etiquetas/nueva",
+    pageSizeLabel: "Etiquetas por página",
+    pageSizeId: "tags-page-size",
+    navLabel: "Paginación de etiquetas",
+    centeredHeaders: ["Productos", "Estado"],
+  });
+});
+
+test("paginates categories by roots and tags locally with shared page sizes", async ({
+  page,
+}) => {
+  const categories = manyCategories(25);
+  categories.push({
+    id: "cat-25-child",
+    name: "Subcategoría 25",
+    parentId: "cat-25",
+    sortOrder: 0,
+    productCount: 1,
+    archivedAt: null,
+  });
+  const api = await openAdmin(page, {
+    profile: ADMIN,
+    categories,
+    tags: manyTags(25),
+  });
+
+  const categoryCount = (name: string) =>
+    page.getByRole("link", { name: `Ver 1 producto de ${name}`, exact: true });
+  const tagCount = (name: string) =>
+    page.getByRole("link", { name: `Ver 1 producto con la etiqueta ${name}`, exact: true });
+
+  await page.goto("/catalogo/categorias");
+  const categoryNav = page.getByRole("navigation", { name: "Paginación de categorías" });
+  await expect(categoryCount("Categoría 1")).toBeVisible();
+  await expect(categoryCount("Categoría 20")).toBeVisible();
+  await expect(categoryCount("Categoría 21")).toHaveCount(0);
+  await expect(categoryCount("Subcategoría 25")).toHaveCount(0);
+  await expect(categoryNav.getByText("Página 1", { exact: true })).toBeVisible();
+  await expect(categoryNav.getByRole("button", { name: "Anterior" })).toBeDisabled();
+  await categoryNav.getByRole("button", { name: "Siguiente" }).click();
+  await expect(categoryCount("Categoría 21")).toBeVisible();
+  await expect(categoryCount("Categoría 25")).toBeVisible();
+  await expect(categoryCount("Subcategoría 25")).toBeVisible();
+  await expect(categoryCount("Categoría 1")).toHaveCount(0);
+  await expect(categoryNav.getByText("Página 2", { exact: true })).toBeVisible();
+  await expect(categoryNav.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+  await expect(categoryNav.getByRole("button", { name: "Anterior" })).toBeEnabled();
+
+  await page.getByLabel("Categorías por página").selectOption("10");
+  await expect(categoryCount("Categoría 1")).toBeVisible();
+  await expect(categoryCount("Categoría 10")).toBeVisible();
+  await expect(categoryCount("Categoría 11")).toHaveCount(0);
+  await expect(categoryNav.getByText("Página 1", { exact: true })).toBeVisible();
+  await expect(categoryNav.getByRole("button", { name: "Anterior" })).toBeDisabled();
+
+  await categoryNav.getByRole("button", { name: "Siguiente" }).click();
+  await expect(categoryNav.getByText("Página 2", { exact: true })).toBeVisible();
+  await page.getByLabel("Buscar categorías").fill("Categoría 25");
+  await expect(categoryCount("Categoría 25")).toBeVisible();
+  await expect(categoryCount("Subcategoría 25")).toBeVisible();
+  await expect(categoryCount("Categoría 1")).toHaveCount(0);
+  await expect(categoryNav.getByText("Página 1", { exact: true })).toBeVisible();
+  await expect(categoryNav.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Limpiar filtros" }).click();
+  await expect(categoryCount("Categoría 1")).toBeVisible();
+  await expect(categoryCount("Categoría 11")).toHaveCount(0);
+
+  await page.goto("/catalogo/etiquetas");
+  const tagNav = page.getByRole("navigation", { name: "Paginación de etiquetas" });
+  await expect(tagCount("Etiqueta 1")).toBeVisible();
+  await expect(tagCount("Etiqueta 20")).toBeVisible();
+  await expect(tagCount("Etiqueta 21")).toHaveCount(0);
+  await tagNav.getByRole("button", { name: "Siguiente" }).click();
+  await expect(tagCount("Etiqueta 21")).toBeVisible();
+  await expect(tagCount("Etiqueta 25")).toBeVisible();
+  await expect(tagCount("Etiqueta 1")).toHaveCount(0);
+  await expect(tagNav.getByText("Página 2", { exact: true })).toBeVisible();
+  await page.getByLabel("Etiquetas por página").selectOption("10");
+  await expect(tagCount("Etiqueta 1")).toBeVisible();
+  await expect(tagCount("Etiqueta 10")).toBeVisible();
+  await expect(tagCount("Etiqueta 11")).toHaveCount(0);
+  await expect(tagNav.getByText("Página 1", { exact: true })).toBeVisible();
+
+  const log = await api.fetchLog();
+  const classificationLists = log.filter((entry) => {
+    if (entry.method !== "GET") {
+      return false;
+    }
+    const pathname = new URL(entry.url).pathname;
+    return pathname === "/api/catalog/categories" || pathname === "/api/catalog/tags";
+  });
+  expect(classificationLists.length).toBeGreaterThan(0);
+  for (const entry of classificationLists) {
+    const params = new URL(entry.url).searchParams;
+    expect(params.has("limit")).toBe(false);
+    expect(params.has("after")).toBe(false);
+  }
+});
+
+test("shows an accessible classification skeleton while the list loads", async ({ page }) => {
+  const gate = deferred();
+  await openAdmin(page, { profile: ADMIN, gates: { categories: [gate.promise] } });
+  const listRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      new URL(request.url()).pathname === "/api/catalog/categories",
+  );
+
+  await page.goto("/catalogo/categorias");
+  await listRequest;
+  const status = page.getByRole("status", { name: "Cargando categorías" });
+  await expect(status).toBeVisible();
+  await expect(status).toHaveAttribute("aria-busy", "true");
+  const region = page.getByRole("region", { name: "Categorías del catálogo" });
+  await expect(region).toBeVisible();
+  await expect(region.locator('tbody tr[aria-hidden="true"]')).not.toHaveCount(0);
+  const skeletonBlock = region.locator('[data-slot="skeleton"]').first();
+  await expect(skeletonBlock).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ver 4 productos de Globos" })).toHaveCount(0);
+
+  gate.resolve();
+  await expect(page.getByRole("link", { name: "Ver 4 productos de Globos" })).toBeVisible();
+  await expect(status).toHaveCount(0);
+});
+
+test("renders empty classification lists inside the framed table", async ({ page }) => {
+  await openAdmin(page, { profile: ADMIN, categories: [], tags: [] });
+
+  await page.goto("/catalogo/categorias");
+  const categoryFrame = page.locator('[data-slot="framed-table"]');
+  await expect(categoryFrame).toBeVisible();
+  const categoryTable = categoryFrame.getByRole("table");
+  await expect(categoryTable.getByText("Todavía no hay categorías en el catálogo.")).toBeVisible();
+  const categoryEmptyRow = categoryTable
+    .getByRole("row")
+    .filter({ hasText: "Todavía no hay categorías en el catálogo." });
+  await expect(categoryEmptyRow.locator("td")).toHaveAttribute("colspan", "5");
+  await expect(page.getByLabel("Categorías por página")).toHaveValue("20");
+
+  await page.goto("/catalogo/etiquetas");
+  const tagFrame = page.locator('[data-slot="framed-table"]');
+  await expect(tagFrame).toBeVisible();
+  const tagTable = tagFrame.getByRole("table");
+  await expect(tagTable.getByText("Todavía no hay etiquetas en el catálogo.")).toBeVisible();
+  const tagEmptyRow = tagTable
+    .getByRole("row")
+    .filter({ hasText: "Todavía no hay etiquetas en el catálogo." });
+  await expect(tagEmptyRow.locator("td")).toHaveAttribute("colspan", "4");
+  await expect(page.getByLabel("Etiquetas por página")).toHaveValue("20");
+});
+
+test("keeps classification lists and pagination usable on a phone viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openAdmin(page, { profile: ADMIN });
+
+  const pages = [
+    {
+      path: "/catalogo/categorias",
+      title: "Categorías",
+      description: "Organizá las categorías del catálogo en dos niveles.",
+      searchId: "category-search",
+      createLabel: "Nueva categoría",
+      listLabel: "Categorías del catálogo",
+      rowText: "Globos",
+    },
+    {
+      path: "/catalogo/etiquetas",
+      title: "Etiquetas",
+      description: "Gestioná las etiquetas del catálogo.",
+      searchId: "tag-search",
+      createLabel: "Nueva etiqueta",
+      listLabel: "Etiquetas del catálogo",
+      rowText: "Cumpleaños",
+    },
+  ];
+
+  for (const config of pages) {
+    await page.goto(config.path);
+    await expect(
+      page.getByRole("heading", { level: 1, name: config.title }),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: config.createLabel })).toBeVisible();
+    const descriptionBox = (await page.getByText(config.description, { exact: true }).boundingBox())!;
+    expect(descriptionBox.height).toBeLessThanOrEqual(21);
+    const fits = await page.evaluate(
+      ({ searchId, createLabel }) => {
+        const inside = (element: Element | null) => {
+          if (element === null) {
+            return false;
+          }
+          const rect = element.getBoundingClientRect();
+          return rect.left >= -1 && rect.right <= window.innerWidth + 1;
+        };
+        const create = [...document.querySelectorAll("a")].find(
+          (link) => link.textContent?.includes(createLabel) ?? false,
+        );
+        return {
+          search: inside(document.getElementById(searchId)),
+          create: inside(create ?? null),
+          size: inside(document.querySelector('select[name="pageSize"]')),
+          overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        };
+      },
+      { searchId: config.searchId, createLabel: config.createLabel },
+    );
+    expect(fits).toEqual({ search: true, create: true, size: true, overflow: true });
+    const region = page.getByRole("region", { name: config.listLabel });
+    const scrolled = await region.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth;
+      return {
+        scrollLeft: element.scrollLeft,
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+      };
+    });
+    expect(scrolled.scrollWidth).toBeGreaterThan(scrolled.clientWidth);
+    expect(scrolled.scrollLeft).toBeGreaterThan(0);
+    const row = page.getByRole("row").filter({ hasText: config.rowText }).first();
+    const actionCheck = await row.evaluate((element) => {
+      const cells = [...element.querySelectorAll("td")];
+      const action = cells.at(-1);
+      const previous = cells.at(-2);
+      if (!action || !previous) {
+        return null;
+      }
+      const actionRect = action.getBoundingClientRect();
+      const previousRect = previous.getBoundingClientRect();
+      const controls = [...action.querySelectorAll("a, button")].map((control) =>
+        control.getBoundingClientRect(),
+      );
+      return {
+        overflow: action.scrollWidth > action.clientWidth + 1,
+        controlCount: controls.length,
+        inside: controls.every(
+          (rect) => rect.left >= actionRect.left - 1 && rect.right <= actionRect.right + 1,
+        ),
+        noOverlap: controls.every((rect) => rect.left >= previousRect.right - 1),
+        withinViewport: actionRect.left >= -1 && actionRect.right <= window.innerWidth + 1,
+      };
+    });
+    expect(actionCheck).toEqual({
+      overflow: false,
+      controlCount: 2,
+      inside: true,
+      noOverlap: true,
+      withinViewport: true,
+    });
+  }
 });
 
 test("redirects classification administration to login when the session expires", async ({ page }) => {
